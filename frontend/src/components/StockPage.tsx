@@ -19,6 +19,8 @@ interface Props {
   backLabel: string | null
   /** Appelé à chaque réponse : marché et indices de la valeur (ouverture directe par l'URL). */
   onLoaded: (market: string, indices: string[]) => void
+  /** Passerelle vers le Terminal (spec ai-terminal) : contexte de la valeur préchargé. */
+  onAnalyzeInTerminal?: (stock: Stock) => void
 }
 
 // Colonnes déjà présentes dans l'en-tête de la page.
@@ -29,7 +31,7 @@ const FAMILIES = [...new Set(INDICATORS.map((c) => c.family))] as Family[]
 const ALWAYS_SHOW_CURRENCY: CurrencyContext = { quote: '', accounts: '' }
 
 /** Page individuelle d'une valeur (spec stock-page). */
-export function StockPage({ ticker, backTo, backLabel, onLoaded }: Props) {
+export function StockPage({ ticker, backTo, backLabel, onLoaded, onAnalyzeInTerminal }: Props) {
   const { data, error, notFound, retry } = useStock(ticker)
 
   useEffect(() => {
@@ -67,7 +69,7 @@ export function StockPage({ ticker, backTo, backLabel, onLoaded }: Props) {
     <div className="stock-page">
       {back}
       {error && <p className="topbar-error" role="alert">Données indisponibles : {error} <button type="button" onClick={retry}>Réessayer</button></p>}
-      <StockHeader stock={s} />
+      <StockHeader stock={s} onAnalyzeInTerminal={onAnalyzeInTerminal} />
       <Indicators stock={s} />
       <div className="stock-columns">
         <PriceChart history={data.history} currency={s.currency} />
@@ -83,7 +85,7 @@ export function StockPage({ ticker, backTo, backLabel, onLoaded }: Props) {
   )
 }
 
-function StockHeader({ stock: s }: { stock: Stock }) {
+function StockHeader({ stock: s, onAnalyzeInTerminal }: { stock: Stock; onAnalyzeInTerminal?: (stock: Stock) => void }) {
   const close = formatNumber(s.lastClose, 2)
   return (
     <header className="stock-header">
@@ -95,6 +97,9 @@ function StockHeader({ stock: s }: { stock: Stock }) {
         <span className="stock-close num">{close != null ? `${close}${s.currency ? ` ${s.currency}` : ''}` : ABSENT}</span>
         {s.dayChangePct != null && <DayChange pct={s.dayChangePct} />}
         {s.lastCloseDate && <span className="micro">Clôture du <span className="num">{formatDate(s.lastCloseDate)}</span></span>}
+        {onAnalyzeInTerminal && (
+          <button type="button" className="news-terminal-btn" onClick={() => onAnalyzeInTerminal(s)}>Analyser dans Terminal</button>
+        )}
       </div>
     </header>
   )

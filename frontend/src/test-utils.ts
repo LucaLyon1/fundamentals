@@ -11,12 +11,15 @@ type Handler = (url: string, init?: RequestInit) => unknown | Promise<unknown>
 /**
  * Remplace `fetch` : chaque URL est servie par `handlers[chemin]`, query ignorée (sinon 404).
  * Un handler fonction reçoit l'URL complète et les options de la requête (corps d'un POST). Renvoie le mock.
+ * Un handler qui renvoie une `Response` (flux SSE, 204) la sert telle quelle.
  */
 export function mockApi(handlers: Record<string, Handler | unknown>) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const h = handlers[url.split('?')[0]]
     if (h === undefined) return { ok: false, status: 404, json: async () => ({}) } as Response
     const body = typeof h === 'function' ? await (h as Handler)(url, init) : h
+    // Une vraie réponse (flux SSE, statut 204…) est servie telle quelle.
+    if (body instanceof Response) return body
     return { ok: true, status: 200, json: async () => body } as Response
   })
   vi.stubGlobal('fetch', fetchMock)

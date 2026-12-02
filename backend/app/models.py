@@ -524,3 +524,40 @@ class MarketNewsOut(ApiModel):
     total_count: int
     match_count: int
     items: list[MarketNewsItemOut]
+
+
+# --- Terminal (spec ai-terminal) --------------------------------------------------
+
+class Provenance(ApiModel):
+    """Origine d'un chiffre du Terminal : sources, date de la dernière récupération réussie, péremption."""
+    sources: list[str]
+    as_of: datetime | None = None
+    stale: bool = False
+
+
+class TerminalMessage(ApiModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=8000)
+
+
+class TerminalCardState(ApiModel):
+    """Ce que le serveur doit savoir d'une carte du canvas pour décider de l'élaguer ou la modifier."""
+    id: str
+    type: str
+    title: str
+    pinned: bool = False
+    subjects: list[str] = []
+    content: dict | None = None  # la carte complète (JSON du catalogue) : validée seulement pour la modifier
+
+
+class TerminalContext(ApiModel):
+    """Contexte préchargé par une passerelle d'un autre onglet (page d'une valeur, Screener, Macro, News)."""
+    source: Literal["stock", "screener", "macro", "news"] | None = None
+    tickers: list[str] = Field(default_factory=list, max_length=20)
+
+
+class TerminalStreamRequest(ApiModel):
+    prompt: str = Field(min_length=1, max_length=2000)
+    history: list[TerminalMessage] = Field(default_factory=list, max_length=40)
+    cards: list[TerminalCardState] = Field(default_factory=list, max_length=60)
+    context: TerminalContext | None = None

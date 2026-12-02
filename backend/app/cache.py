@@ -4,14 +4,20 @@ La couche légère de l'univers a ses propres tables (`universe_quotes`, `fx_rat
 est rangée dans `market_refresh` sous la clé `universe`. Les séries macro sont dans `macro_series`,
 leur fraîcheur sous la clé `macro`.
 
+Le Terminal (spec ai-terminal) ajoute `on_demand_cache` (données récupérées à la demande, TTL géré par
+l'appelant) et `terminal_views` (vues sauvegardées).
+
 Une connexion par opération et une transaction par écriture : chaque valeur écrite est
 immédiatement visible des lectures concurrentes (affichage progressif).
 """
+import json
 import os
 import sqlite3
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
 from app.models import (
     EconomySeriesOut, FxOut, MarketNewsItemOut, MarketSeriesOut, NewsRecord, StockDetailsRecord, StockSnapshot,
@@ -66,11 +72,40 @@ CREATE TABLE IF NOT EXISTS market_news (
     category TEXT NOT NULL,
     payload TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS on_demand_cache (
+    key TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    as_of TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS terminal_views (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 UNIVERSE_KEY = "universe"  # clé de fraîcheur de l'univers dans `market_refresh`
 MACRO_KEY = "macro"  # clé de fraîcheur des données macro dans `market_refresh`
 MARKET_NEWS_KEY = "market_news"  # clé de fraîcheur des actualités marché dans `market_refresh`
+
+
+@dataclass(frozen=True)
+class OnDemandEntry:
+    kind: str
+    payload: Any  # JSON décodé
+    as_of: datetime
+
+
+@dataclass(frozen=True)
+class TerminalViewRecord:
+    id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+    payload: Any | None = None  # JSON décodé ; omis dans la liste des vues
 
 
 def db_path() -> Path:
@@ -226,3 +261,63 @@ class Cache:
                 "SELECT payload FROM market_news ORDER BY importance DESC, published_at DESC"
             ).fetchall()
         return [MarketNewsItemOut.model_validate_json(p) for (p,) in rows]
+
+    # --- Terminal : cache à la demande (spec ai-terminal) ----------------------------
+
+    def read_on_demand(self, key: str) -> OnDemandEntry | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT kind, payload, as_of FROM on_demand_cache WHERE key = ?", (key,)).fetchone()
+        return OnDemandEntry(row[0], json.loads(row[1]), datetime.fromisoformat(row[2])) if row else None
+
+    def write_on_demand(self, key: str, kind: str, payload: Any, as_of: datetime) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "INSERT INTO on_demand_cache (key, kind, payload, as_of) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT (key) DO UPDATE SET kind = excluded.kind, payload = excluded.payload, as_of = excluded.as_of",
+                (key, kind, json.dumps(payload), as_of.isoformat()),
+            )
+
+    # --- Terminal : vues sauvegardées --------------------------------------------------
+
+    def list_terminal_views(self) -> list[TerminalViewRecord]:
+        """Vues sauvegardées, de la plus récemment modifiée à la plus ancienne, sans leur contenu."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT id, title, created_at, updated_at FROM terminal_views ORDER BY updated_at DESC").fetchall()
+        return [TerminalViewRecord(i, t, datetime.fromisoformat(c), datetime.fromisoformat(u)) for i, t, c, u in rows]
+
+    def read_terminal_view(self, view_id: str) -> TerminalViewRecord | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT id, title, created_at, updated_at, payload FROM terminal_views WHERE id = ?",
+                (view_id,)).fetchone()
+        if row is None:
+            return None
+        return TerminalViewRecord(row[0], row[1], datetime.fromisoformat(row[2]), datetime.fromisoformat(row[3]),
+                                  json.loads(row[4]))
+
+    def create_terminal_view(self, view_id: str, title: str, payload: Any, now: datetime) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "INSERT INTO terminal_views (id, title, payload, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (view_id, title, json.dumps(payload), now.isoformat(), now.isoformat()),
+            )
+
+    def update_terminal_view(self, view_id: str, now: datetime, title: str | None = None,
+                             payload: Any | None = None) -> bool:
+        """Renomme et/ou remplace le contenu d'une vue ; False si elle n'existe pas."""
+        sets, params = ["updated_at = ?"], [now.isoformat()]
+        if title is not None:
+            sets.append("title = ?")
+            params.append(title)
+        if payload is not None:
+            sets.append("payload = ?")
+            params.append(json.dumps(payload))
+        with closing(self._connect()) as conn, conn:
+            cur = conn.execute(f"UPDATE terminal_views SET {', '.join(sets)} WHERE id = ?", (*params, view_id))
+        return cur.rowcount > 0
+
+    def delete_terminal_view(self, view_id: str) -> bool:
+        with closing(self._connect()) as conn, conn:
+            cur = conn.execute("DELETE FROM terminal_views WHERE id = ?", (view_id,))
+        return cur.rowcount > 0

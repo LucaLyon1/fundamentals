@@ -1,6 +1,8 @@
 import type { IndexInfo, IndexStocks, MacroStatus, Market, MarketNewsStatus, UniverseStatus } from '../api'
 import { APP_NAME } from '../config'
 import { formatDate, formatDateTime } from '../format'
+import { systemOneLabel, terminalProblems } from '../terminalLabels'
+import type { TerminalStatus } from '../terminalTypes'
 
 interface Props {
   markets: Market[] | null
@@ -20,9 +22,11 @@ interface Props {
   macro?: { status: MacroStatus | null }
   /** News tab (spec index-navigation): selectors hidden, market news freshness in English. */
   news?: { status: MarketNewsStatus | null }
+  /** Onglet Terminal (spec index-navigation) : sélecteurs masqués, état des moteurs IA et vue sauvegardée active. */
+  terminal?: { status: TerminalStatus | null; viewTitle: string | null }
 }
 
-export function TopBar({ markets, market, index, data, error, onMarketChange, onIndexChange, onRetry, universe, macro, news }: Props) {
+export function TopBar({ markets, market, index, data, error, onMarketChange, onIndexChange, onRetry, universe, macro, news, terminal }: Props) {
   // Clôture et progression viennent de l'API : elles portent sur tout l'indice, pas sur les lignes chargées.
   const close = data?.lastCloseDate ?? null
   const status = universe?.status ?? null
@@ -31,7 +35,7 @@ export function TopBar({ markets, market, index, data, error, onMarketChange, on
     <header className="topbar">
       <span className="topbar-name">{APP_NAME}</span>
 
-      {!universe && !macro && !news && (
+      {!universe && !macro && !news && !terminal && (
         <>
           <label className="topbar-select">
             <span>Marché</span>
@@ -49,7 +53,14 @@ export function TopBar({ markets, market, index, data, error, onMarketChange, on
         </>
       )}
 
-      {news ? (
+      {terminal ? (
+        <div className="topbar-status">
+          {terminal.viewTitle && <span>Vue « {terminal.viewTitle} »</span>}
+          {terminal.status && (terminal.status.ready
+            ? <span className="topbar-ready">{systemOneLabel(terminal.status)} · Claude prêts</span>
+            : <span className="topbar-missing">{terminalProblems(terminal.status).join(' · ')}</span>)}
+        </div>
+      ) : news ? (
         <div className="topbar-status">
           {news.status?.refreshing && (
             <span className="topbar-loading" role="status">

@@ -7,7 +7,7 @@ Permet à l'utilisateur de choisir le marché puis l'indice qu'il veut consulter
 ## Requirements
 
 ### Requirement: Choix du marché puis de l'indice
-La barre supérieure SHALL proposer un sélecteur de marché et un sélecteur d'indice, alimentés par `GET /api/markets`. Le sélecteur d'indice ne liste que les indices du marché choisi. Changer d'indice remplace le contenu du tableau par celui du nouvel indice. Sur l'onglet Screener, qui couvre tous les marchés (spec `stock-screener`), la barre n'affiche pas ces sélecteurs ; le marché et l'indice choisis sont conservés pour le retour aux onglets d'un indice.
+La barre supérieure SHALL proposer un sélecteur de marché puis un sélecteur d'indice (`GET /api/markets`) ; changer d'indice remplace le tableau. Sur les onglets globaux (`Screener`, `Macro`, `News`, `Terminal`), ces sélecteurs sont masqués tout en conservant le choix courant pour le retour aux onglets d'indice.
 
 #### Scenario: Ouverture de l'écran
 - **WHEN** l'utilisateur ouvre l'application
@@ -24,6 +24,18 @@ La barre supérieure SHALL proposer un sélecteur de marché et un sélecteur d'
 #### Scenario: Onglet Screener
 - **WHEN** l'utilisateur a choisi le FTSE 100, passe au Screener, puis revient au Dashboard
 - **THEN** les sélecteurs sont masqués sur le Screener, et le Dashboard affiche de nouveau le FTSE 100
+
+#### Scenario: Onglet Macro
+- **WHEN** l'utilisateur a choisi le Nikkei 225, passe à Macro, puis revient à Secteurs
+- **THEN** les sélecteurs sont masqués sur Macro, et Secteurs affiche de nouveau le Nikkei 225
+
+#### Scenario: Onglet News
+- **WHEN** l'utilisateur a choisi le Nikkei 225, passe à News, puis revient à Secteurs
+- **THEN** les sélecteurs sont masqués sur News, et Secteurs affiche de nouveau le Nikkei 225
+
+#### Scenario: Onglet Terminal
+- **WHEN** l'utilisateur a choisi l'Euro Stoxx 50, passe à Terminal, puis revient à Secteurs
+- **THEN** les sélecteurs sont masqués sur Terminal, et Secteurs affiche de nouveau l'Euro Stoxx 50
 
 ### Requirement: Seul l'indice affiché est demandé
 Le frontend SHALL n'interroger que l'indice actuellement sélectionné. Il ne demande jamais les valeurs des autres indices, ni celles des autres marchés, par anticipation.
@@ -68,3 +80,32 @@ Si l'API ne répond pas ou renvoie une erreur, le frontend SHALL afficher un mes
 #### Scenario: Backend arrêté
 - **WHEN** le backend n'est pas lancé au moment où l'utilisateur ouvre l'application
 - **THEN** un message indique que les données sont indisponibles et propose de réessayer
+
+### Requirement: Fraîcheur des données macro
+Sur l'onglet Macro, la barre supérieure SHALL afficher l'heure du dernier rafraîchissement des données macro (`lastRefreshedAt` de `GET /api/macro`), en heure locale du navigateur et au format français, et un indicateur de chargement tant que ce rafraîchissement est en cours.
+
+#### Scenario: Fraîcheur des données macro
+- **WHEN** l'onglet Macro est affiché et que les données macro ont été rafraîchies le 01/12/2026 à 08:30
+- **THEN** la barre affiche « Macro mise à jour le 01 dec 26 08:30 »
+
+#### Scenario: Rafraîchissement macro en cours
+- **WHEN** l'onglet Macro est affiché et qu'un rafraîchissement macro est en cours
+- **THEN** la barre affiche un indicateur de chargement « Chargement des données macro… »
+
+### Requirement: News freshness in TopBar
+On the `News` tab (`/news`), the top bar SHALL display the last successful market news refresh timestamp (`lastRefreshedAt` from `GET /api/news`) in English and a loading indicator while `refreshing` is `true`.
+
+#### Scenario: News freshness displayed
+- **WHEN** the `News` tab is active and `lastRefreshedAt` is `2026-12-02T10:15:00Z`
+- **THEN** the top bar displays `"News updated 02 dec 26 10:15"` (in browser local time)
+
+#### Scenario: News refresh in progress
+- **WHEN** the `News` tab is active and `refreshing` is `true`
+- **THEN** the top bar displays a loading indicator `"Refreshing market news…"`
+
+### Requirement: État du Terminal dans la barre supérieure
+Sur l'onglet Terminal (`/terminal`), la barre supérieure SHALL afficher l'état de disponibilité des moteurs IA (Laya ou Jev + Claude, ou indication d'une clé manquante ou d'un serveur Laya injoignable) ainsi que le nom de la vue sauvegardée active le cas échéant.
+
+#### Scenario: Terminal prêt sans vue sauvegardée
+- **WHEN** l'onglet Terminal est actif avec les deux moteurs configurés sur un canvas vierge
+- **THEN** la barre supérieure affiche l'état prêt (Laya · Claude, ou Jev · Claude selon le moteur System One) sans sélecteurs marché/indice

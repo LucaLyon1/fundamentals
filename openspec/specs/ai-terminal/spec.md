@@ -1,13 +1,13 @@
-# Spec Delta
+# ai-terminal Specification
 
 ## Purpose
 
 Fournit un espace de travail conversationnel et génératif dans l'onglet « Terminal » (`/terminal`). Un moteur System One (**TypeSafe Jev**) pilote le routage, l'élagage et la sélection d'une interface générative typée (**Option A**), alimentée par des agents spécialisés (**Analyst**, **Economist**, **Trader Mentor**) et ancrée sur des outils Python déterministes.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Configuration des clients IA hybrides
-Le backend SHALL lire `ANTHROPIC_API_KEY` et `TYPESAFE_API_KEY` depuis l'environnement (`.env`) sans jamais les exposer au frontend. **Jev** (`JEV_MODEL`) assure les décisions System One, et **Anthropic** utilise deux niveaux configurables : `TERMINAL_FAST_MODEL` (utilitaire) et `TERMINAL_REASONING_MODEL` (Analyst, Economist, Trader Mentor).
+Le backend SHALL lire `ANTHROPIC_API_KEY` et `TYPESAFE_API_KEY` depuis l'environnement (`.env`) sans jamais les exposer au frontend. **Jev** (`JEV_MODEL`) ou Laya (voir « Moteur System One local Laya ») assure les décisions System One, et **Anthropic** utilise deux niveaux configurables : `TERMINAL_FAST_MODEL` (utilitaire) et `TERMINAL_REASONING_MODEL` (Analyst, Economist, Trader Mentor).
 
 #### Scenario: Clés configurées dans .env
 - **WHEN** `ANTHROPIC_API_KEY` et `TYPESAFE_API_KEY` sont présentes dans `.env`
@@ -16,6 +16,13 @@ Le backend SHALL lire `ANTHROPIC_API_KEY` et `TYPESAFE_API_KEY` depuis l'environ
 #### Scenario: Clé manquante au lancement d'une requête
 - **WHEN** l'utilisateur soumet un prompt sans `ANTHROPIC_API_KEY` configurée
 - **THEN** le flux renvoie un événement `error` explicite précisant la variable manquante
+
+### Requirement: Moteur System One local Laya
+Le moteur System One SHALL être **Laya** (modèle local servi par `laya-serve` à `LAYA_URL`, par défaut) ou **Jev**, choisi par `SYSTEM_ONE`, avec les mêmes questions (`noul`, `choice`, `score`). Les exigences qui nomment Jev s'appliquent au moteur choisi, y compris le scoring des news.
+
+#### Scenario: Serveur Laya injoignable
+- **WHEN** `SYSTEM_ONE` vaut `laya` et que `laya-serve` ne répond pas à `LAYA_URL`
+- **THEN** `GET /api/terminal/status` retourne `jevConfigured: false`, et un prompt soumis renvoie un événement `error` qui indique de lancer `laya-serve`
 
 ### Requirement: Routage et décision System One par Jev
 À chaque tour sur `/terminal`, l'Orchestrator SHALL interroger Jev en un appel parallèle (`Choice`, `Noul`) sur le prompt, l'historique récent et les cartes du canvas pour décider l'intention principale, les agents à activer (`analyst`, `economist`, `trader_mentor`), le besoin de fetch à la demande, et le maintien de chaque carte non épinglée.
@@ -53,8 +60,37 @@ Chaque carte GenUI SHALL injecter ses valeurs numériques exclusivement depuis l
 - **WHEN** `Trader Mentor` affiche ses réserves comportementales et critères d'invalidation
 - **THEN** la carte affiche un badge explicite « Opinion IA · Trader Mentor » distinct des blocs de métriques vérifiées
 
+### Requirement: Détection d'une demande de screening des baisses
+Quand la demande ne cite aucune valeur, le modèle léger SHALL dire, en parallèle du routage, si elle cherche des valeurs en baisse sans justification économique, et en lire la période, la baisse minimale, les marchés et les secteurs. Une demande qui cite une valeur n'est jamais traitée comme un screening.
+
+#### Scenario: Valeur citée
+- **WHEN** l'utilisateur cite une valeur, par exemple « Pourquoi NVDA a-t-elle baissé sans raison ? »
+- **THEN** aucun screening n'est lancé et la valeur est analysée comme d'ordinaire
+
+### Requirement: Screening des baisses sans justification visible
+Un outil déterministe SHALL parcourir tout l'univers en cache et ne garder que les valeurs en baisse dont le chiffre d'affaires et les bénéfices croissent, la marge opérationnelle est positive et le consensus reste à l'achat avec un upside d'au moins 10 % ; une donnée manquante exclut la valeur. L'Analyst SHALL en tirer un panier de 4 à 6 valeurs et écarter celles dont la baisse a une cause visible.
+
+#### Scenario: Panier de baisses injustifiées
+- **WHEN** l'utilisateur demande un panier d'actions qui ont baissé sans justification économique, sans citer de valeur
+- **THEN** le flux annonce l'intention `drop_screen`, une étape « Screening de l'univers », puis une `DropScreenCard` (critères en clair, variation comparée à la médiane du secteur, panier de l'Analyst en tête et marqué « Panier IA ») et la synthèse de l'Analyst
+
+### Requirement: Modification des cartes du canvas
+Une demande qui porte sur les cartes affichées (lignes, colonnes, tri, suppression d'une carte) SHALL les modifier sur place, d'après leur contenu envoyé par le client : la carte garde son `id` et est revalidée, et ses nouvelles valeurs viennent des outils Python. Une demande qui ne fait que modifier le canvas SHALL n'ajouter aucune carte et ne lancer aucun agent.
+
+#### Scenario: Retirer une ligne et ajouter une colonne
+- **WHEN** le canvas montre une `DropScreenCard` et l'utilisateur demande « Retire NVDA du tableau et ajoute une colonne bêta »
+- **THEN** le flux annonce l'intention `canvas_edit` sans agent, renvoie la carte en `card_ready` avec le même `id`, sans NVDA et avec la colonne `beta`, et la réponse décrit ces changements
+
+#### Scenario: Modification et nouvelle question
+- **WHEN** la demande retire une carte et pose une nouvelle question d'analyse
+- **THEN** la carte est retirée (`card_pruned`), puis le tour se poursuit normalement avec agents et nouvelles cartes
+
+#### Scenario: Tableau vidé
+- **WHEN** une modification retire toutes les lignes d'un tableau
+- **THEN** la carte est retirée du canvas
+
 ### Requirement: Catalogue GenUI typé (Option A)
-Le backend SHALL valider chaque carte avant envoi via un schéma Pydantic strict (union discriminée par `type`) couvrant : `KpiStripCard`, `FundamentalsTableCard`, `PriceChartCard`, `ConsensusCard`, `FinancialStatementsCard`, `MacroContextCard`, `RiskProfileCard`, `NewsImpactCard`, `ThesisSynthesisCard` et `MentorCritiqueCard`. Le frontend SHALL les rendre conformément à `DESIGN.md`.
+Le backend SHALL valider chaque carte avant envoi via un schéma Pydantic strict (union discriminée par `type`) couvrant : `KpiStripCard`, `FundamentalsTableCard`, `PriceChartCard`, `ConsensusCard`, `FinancialStatementsCard`, `MacroContextCard`, `RiskProfileCard`, `NewsImpactCard`, `DropScreenCard`, `ThesisSynthesisCard` et `MentorCritiqueCard`. Le frontend SHALL les rendre conformément à `DESIGN.md`.
 
 #### Scenario: Validation stricte d'une carte
 - **WHEN** le backend assemble un payload GenUI contenant une carte `FundamentalsTableCard`

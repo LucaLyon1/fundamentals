@@ -55,6 +55,14 @@ describe('routeur', () => {
     expect(isIndexTab({ name: 'news' })).toBe(false)
   })
 
+  it('Terminal est un onglet global, pas un onglet de l’indice', () => {
+    expect(parseRoute('/terminal')).toEqual({ name: 'terminal' })
+    expect(parseRoute('/terminal/')).toEqual({ name: 'terminal' })
+    expect(parseRoute('/terminal/x')).toEqual({ name: 'table' })
+    expect(isTab({ name: 'terminal' })).toBe(true)
+    expect(isIndexTab({ name: 'terminal' })).toBe(false)
+  })
+
   it('encode le ticker dans le chemin', () => {
     expect(stockPath('AAPL')).toBe('/valeur/AAPL')
     expect(parseRoute(stockPath('A/B'))).toEqual({ name: 'stock', ticker: 'A/B' })

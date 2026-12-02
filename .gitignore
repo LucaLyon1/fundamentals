@@ -4,5 +4,6 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 backend/data/cache.sqlite3
+.env
 node_modules/
 frontend/dist/

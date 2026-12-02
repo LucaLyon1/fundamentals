@@ -78,6 +78,6 @@ Prompt utilisateur + État canvas (cartes + épinglages) + Contexte inter-onglet
   - `ANTHROPIC_API_KEY`
   - `TYPESAFE_API_KEY`
   - `JEV_MODEL` (défaut documenté, ex. `jev-latest` ou version épinglée)
-  - `TERMINAL_FAST_MODEL` (défaut ex. `claude-3-5-haiku-latest`)
-  - `TERMINAL_REASONING_MODEL` (défaut ex. `claude-sonnet-4-5`)
+  - `TERMINAL_FAST_MODEL` (défaut `claude-haiku-5-5`)
+  - `TERMINAL_REASONING_MODEL` (défaut `claude-sonnet-5-5` ; repli côté serveur activé en cas de refus, bêta `server-side-fallback-2026-07-01`)
 - Aucune clé n'est transmise dans les réponses HTTP ni stockée côté frontend.

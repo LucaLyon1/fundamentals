@@ -59,9 +59,9 @@ async function addCriterion(choice?: string) {
 }
 
 describe('onglet Screener', () => {
-  it('ouverture directe : cinq onglets, Screener courant, univers et plus fortes capitalisations', async () => {
+  it('ouverture directe : sept onglets, Screener courant, univers et plus fortes capitalisations', async () => {
     await openScreener()
-    expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News'])
+    expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News', 'Terminal'])
     expect(within(nav()).getByRole('link', { name: 'Screener' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('heading', { name: 'Tous les marchés · 30 valeurs' })).toBeInTheDocument()
     expect(within(builder()).queryAllByRole('combobox', { name: 'Indicateur' })).toHaveLength(0)

@@ -127,6 +127,33 @@ def fetch_raw(ticker: str) -> RawQuote:
     return normalize(download(ticker), datetime.now(timezone.utc))
 
 
+def _frame(df: Any) -> dict:
+    """DataFrame Yahoo (lignes = postes, colonnes = exercices) → `{columns: [dates ISO], rows: {poste: [valeurs]}}`."""
+    if df is None or df.empty:
+        return {"columns": [], "rows": {}}
+    return {
+        "columns": [ts.date().isoformat() for ts in df.columns],
+        "rows": {str(name): [_num(v) for v in values] for name, values in zip(df.index, df.values.tolist())},
+    }
+
+
+def download_financials(ticker: str) -> dict:
+    """États financiers annuels (Terminal, fetch à la demande) : trois appels Yahoo."""
+    tk = yf.Ticker(ticker)
+    return {
+        "ticker": ticker,
+        "income": _frame(tk.income_stmt),
+        "balance": _frame(tk.balance_sheet),
+        "cashflow": _frame(tk.cashflow),
+    }
+
+
+def download_history(ticker: str, period: str) -> list[list]:
+    """Clôtures quotidiennes sur `period` (`2y`, `5y`) : `[[date ISO, clôture], …]`."""
+    hist = yf.Ticker(ticker).history(period=period, interval="1d", auto_adjust=False)
+    return [[ts.date().isoformat(), float(c)] for ts, c in hist["Close"].dropna().items()] if not hist.empty else []
+
+
 def fetch_news(ticker: str) -> list[dict]:
     """Actualités d'une valeur (un appel Yahoo), normalisées."""
     return normalize_news(yf.Ticker(ticker).news or [])
@@ -337,3 +364,37 @@ def normalize_news(payload: list[dict]) -> list[dict]:
         })
     items.sort(key=lambda i: i["published_at"], reverse=True)
     return items[:NEWS_LIMIT]
+
+
+# --- États financiers (pure) -----------------------------------------------------
+
+# Postes retenus par état : (clé Yahoo, libellé affiché).
+STATEMENT_LINES = {
+    "income": (("Total Revenue", "Chiffre d'affaires"), ("Gross Profit", "Marge brute"),
+               ("Operating Income", "Résultat opérationnel"), ("Net Income", "Résultat net"),
+               ("Diluted EPS", "BPA dilué")),
+    "balance": (("Total Assets", "Total actif"), ("Cash And Cash Equivalents", "Trésorerie"),
+                ("Total Debt", "Dette totale"), ("Stockholders Equity", "Capitaux propres")),
+    "cashflow": (("Operating Cash Flow", "Flux de trésorerie opérationnel"),
+                 ("Capital Expenditure", "Investissements"), ("Free Cash Flow", "Free cash flow")),
+}
+STATEMENT_YEARS = 4
+
+
+def normalize_financials(payload: dict) -> dict:
+    """`{periods: [dates ISO, du plus récent au plus ancien], lines: [{statement, line, label, values}]}`.
+    Au plus 4 exercices ; un poste absent de Yahoo est omis, un exercice manquant vaut null."""
+    periods = sorted({d for s in STATEMENT_LINES for d in (payload.get(s) or {}).get("columns", [])},
+                     reverse=True)[:STATEMENT_YEARS]
+    lines = []
+    for statement, wanted in STATEMENT_LINES.items():
+        frame = payload.get(statement) or {}
+        columns, rows = frame.get("columns", []), frame.get("rows", {})
+        for key, label in wanted:
+            if key not in rows:
+                continue
+            by_date = dict(zip(columns, rows[key]))
+            values = [_num(by_date.get(p)) for p in periods]
+            if any(v is not None for v in values):
+                lines.append({"statement": statement, "line": key, "label": label, "values": values})
+    return {"periods": periods, "lines": lines}

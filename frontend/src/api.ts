@@ -1,4 +1,7 @@
 /** Contrat de l'API (specs market-universe, stock-snapshot, market-data-refresh). */
+import type {
+  TerminalEvent, TerminalStatus, TerminalStreamRequest, TerminalView, TerminalViewInput, TerminalViewSummary,
+} from './terminalTypes'
 
 export interface IndexInfo {
   id: string
@@ -505,4 +508,95 @@ export function fetchMarketNews(
   if (params.limit != null) query.set('limit', String(params.limit))
   const qs = query.toString()
   return getJson<MarketNewsResponse>(qs ? `/api/news?${qs}` : '/api/news', signal)
+}
+
+// --- Terminal (spec ai-terminal) ---------------------------------------------------
+
+async function sendJson<T>(url: string, method: 'PATCH' | 'DELETE', body?: unknown): Promise<T | null> {
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError("L'API ne répond pas.")
+  }
+  if (!response.ok) throw new ApiError(`L'API a renvoyé une erreur (${response.status}).`, response.status)
+  return response.status === 204 ? null : ((await response.json()) as T)
+}
+
+export function fetchTerminalStatus(signal?: AbortSignal): Promise<TerminalStatus> {
+  return getJson<TerminalStatus>('/api/terminal/status', signal)
+}
+
+export function fetchTerminalViews(signal?: AbortSignal): Promise<TerminalViewSummary[]> {
+  return getJson<TerminalViewSummary[]>('/api/terminal/views', signal)
+}
+
+export function fetchTerminalView(id: string, signal?: AbortSignal): Promise<TerminalView> {
+  return getJson<TerminalView>(`/api/terminal/views/${encodeURIComponent(id)}`, signal)
+}
+
+export function createTerminalView(view: TerminalViewInput): Promise<TerminalView> {
+  return postJson<TerminalView>('/api/terminal/views', view)
+}
+
+export async function updateTerminalView(id: string, patch: Partial<TerminalViewInput>): Promise<TerminalView> {
+  return (await sendJson<TerminalView>(`/api/terminal/views/${encodeURIComponent(id)}`, 'PATCH', patch))!
+}
+
+export async function deleteTerminalView(id: string): Promise<void> {
+  await sendJson(`/api/terminal/views/${encodeURIComponent(id)}`, 'DELETE')
+}
+
+/** Un bloc `event: <type>\ndata: <json>` du flux ; `null` s'il est incomplet ou illisible. */
+export function parseSseBlock(block: string): TerminalEvent | null {
+  let type = ''
+  const data: string[] = []
+  for (const line of block.split(/\r?\n/)) {
+    if (line.startsWith('event:')) type = line.slice(6).trim()
+    else if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
+  }
+  if (!type || data.length === 0) return null
+  try {
+    return { type, ...JSON.parse(data.join('\n')) } as TerminalEvent
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Un tour du Terminal : `POST /api/terminal/stream`, puis chaque événement SSE transmis à `onEvent` dans l'ordre
+ * d'arrivée. Se termine à la fin du flux ; `signal` l'interrompt (AbortError).
+ */
+export async function streamTerminal(
+  request: TerminalStreamRequest, onEvent: (event: TerminalEvent) => void, signal?: AbortSignal,
+): Promise<void> {
+  let response: Response
+  try {
+    response = await fetch('/api/terminal/stream', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify(request), signal,
+    })
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    throw new ApiError("L'API ne répond pas.")
+  }
+  if (!response.ok || !response.body) throw new ApiError(`L'API a renvoyé une erreur (${response.status}).`, response.status)
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true })
+    const blocks = buffer.split(/\r?\n\r?\n/)
+    buffer = done ? '' : blocks.pop()!
+    for (const block of blocks) {
+      const event = parseSseBlock(block)
+      if (event) onEvent(event)
+    }
+    if (done) return
+  }
 }

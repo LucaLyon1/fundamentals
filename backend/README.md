@@ -1,6 +1,6 @@
 # Backend : couche données du screener
 
-API FastAPI en lecture seule. Elle sert les données fondamentales des valeurs de chaque indice depuis un cache SQLite, alimenté par Yahoo Finance (yfinance) au plus une fois par 24 h et par marché.
+API FastAPI. Elle sert les données fondamentales des valeurs de chaque indice depuis un cache SQLite, alimenté par Yahoo Finance (yfinance) au plus une fois par 24 h et par marché. Seul le Terminal IA (flux d'analyse et vues sauvegardées) écrit à la demande, voir [Terminal IA](#terminal-ia).
 
 ## Installation (Windows, PowerShell)
 
@@ -250,6 +250,70 @@ Les marchés et leurs indices :
 
 Le détail des champs d'une fiche est dans `/docs`, et le comportement attendu dans `openspec/` (specs `market-universe`, `stock-snapshot`, `market-data-refresh`, `universe-quotes` et `deep-data-trickle`).
 
+## Terminal IA
+
+L'onglet Terminal (spec `ai-terminal`) combine deux moteurs :
+
+- **System One** prend les décisions rapides, en un appel parallèle à chaque étape : intention et agents à lancer, besoin de données, maintien de chaque carte non épinglée (élaguée sous 0,45), puis inclusion, priorité et densité de chaque carte candidate. Le moteur est **Laya** (modèle local, par défaut) ou **TypeSafe Jev** (API hébergée), au choix par `SYSTEM_ONE`. Les deux reçoivent les mêmes questions (`noul`, `choice`, `score`) ; le scoring des news utilise le même moteur.
+- **Claude** (Anthropic) rédige : le niveau rapide extrait les tickers et écrit la réponse en flux ; le niveau de raisonnement fait tourner les agents **Analyst**, **Economist** et **Trader Mentor**, en parallèle et en sortie structurée. Sur les modèles qui le permettent, un refus déclenche le repli côté serveur (`server-side-fallback`).
+
+Aucun LLM ne calcule de chiffre : les outils de `terminal_tools.py` lisent le cache SQLite (`universe_quotes`, fiches, données approfondies, macro, news) et ne lancent un fetch Yahoo borné (`with_retry`, verrou par clé, table `on_demand_cache`, fraîcheur 24 h) que pour les états financiers pluriannuels, l'historique 2 ou 5 ans, ou une fiche absente ou périmée. Les cartes (`terminal_ui.py`) sont validées strictement avant envoi et portent leur provenance.
+
+Une demande qui ne cite aucune valeur et cherche des actions en baisse sans justification économique déclenche le screening de tout l'univers en cache (`screen_drops`, sans appel réseau). Le modèle rapide le détecte pendant le routage et en lit la période, la baisse minimale, les marchés et les secteurs. L'outil garde les valeurs dont la croissance, la marge et le consensus tiennent, les compare à la médiane de leur secteur et transmet les 25 plus fortes baisses à l'Analyst, qui en tire un panier.
+
+Quand le canvas porte des cartes, le client envoie leur contenu complet (`cards[].content`). Le modèle rapide lit alors la demande face à ce canvas pendant le routage, en parallèle de System One, et en tire des modifications : lignes à retirer, garder ou ajouter, colonnes à ajouter ou retirer, tri, carte à supprimer. `terminal_edit.py` les applique sans LLM. Les lignes ajoutées et les nouvelles colonnes viennent des outils. La carte modifiée est revalidée, puis renvoyée en `card_ready` avec le même `id` ; une carte supprimée est renvoyée en `card_pruned`. Si la demande ne veut rien d'autre, le tour s'arrête là (intention `canvas_edit`, aucun agent) et la réponse décrit les changements.
+
+| Module | Rôle |
+|---|---|
+| `ai_clients.py` | Lecture de `.env`, protocoles `JevDecisionClient` (System One) et `LLMProvider`, clients Laya, Jev et Claude, adaptateurs rejoués pour les tests |
+| `terminal_tools.py` | Outils déterministes et fetch à la demande |
+| `terminal_agents.py` | Agents, consignes et sorties structurées |
+| `terminal_ui.py` | Catalogue GenUI fermé (onze cartes), sélection par Jev, modèles des vues |
+| `terminal_edit.py` | Modifications des cartes du canvas (lignes, colonnes, tri, suppression), appliquées sans LLM |
+| `terminal_service.py` | Pipeline d'un tour et événements SSE |
+
+### Variables d'environnement
+
+Copier les variables dans `backend/.env` (ignoré par git), puis relancer le serveur. Sans clé, ou sans serveur Laya joignable, `GET /api/terminal/status` le signale et un tour renvoie un événement `error` lisible ; le reste de l'application fonctionne normalement.
+
+| Variable | Rôle | Défaut |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Clé Anthropic (agents et réponse) | — |
+| `SYSTEM_ONE` | Moteur System One : `laya` ou `jev` | `laya` |
+| `LAYA_URL` | Adresse du serveur `laya-serve` | `http://127.0.0.1:8001` |
+| `LAYA_MODEL` | Modèle Laya : `multilingual` (lit le français), `english`, `typed-decisions` | `multilingual` |
+| `LAYA_API_KEY` | Jeton, si `laya-serve` en exige un | — |
+| `TYPESAFE_API_KEY` | Clé TypeSafe, si `SYSTEM_ONE=jev` | — |
+| `JEV_MODEL` | Modèle Jev | `jev-latest` |
+| `TERMINAL_FAST_MODEL` | Niveau rapide : tickers et réponse | `claude-haiku-5-5` |
+| `TERMINAL_REASONING_MODEL` | Niveau de raisonnement : les trois agents | `claude-sonnet-5-5` |
+
+```dotenv
+ANTHROPIC_API_KEY=sk-ant-...
+SYSTEM_ONE=laya
+```
+
+### Lancer Laya en local
+
+Laya (https://laya-ai.com, code et poids Apache 2.0 de ConvAI Innovations) tourne dans son propre venv, pour ne pas mêler PyTorch aux dépendances de l'API. Il écoute par défaut sur le port 8000, déjà pris par l'API : on le place sur 8001.
+
+```powershell
+py -3.12 -m venv $env:LOCALAPPDATA\laya-venv
+& $env:LOCALAPPDATA\laya-venv\Scripts\Activate.ps1
+pip install "laya[serve]"
+$env:LAYA_PORT = "8001"; $env:LAYA_HOST = "127.0.0.1"; $env:LAYA_PRELOAD = "1"; $env:LAYA_MODELS = "multilingual"
+laya-serve
+```
+
+- `LAYA_MODELS` limite le préchargement au seul modèle utilisé : sans lui, `laya-serve` charge aussi `english` et `typed-decisions`. Le démarrage prend environ 20 s sur CPU (import de PyTorch et de transformers, puis construction du modèle).
+
+- Le premier lancement télécharge le modèle depuis Hugging Face (environ 650 Mo pour `multilingual`). Le GPU est utilisé s'il existe (`LAYA_DEVICE=cuda`), sinon le CPU : compter quelques centaines de ms par appel.
+- Dans l'onglet Terminal, « Revérifier » relit l'état une fois le serveur démarré, sans relancer l'API.
+- Les seuils du Terminal (élagage sous 0,45, carte affichée à partir de 0,5) ont été posés pour Jev ; ils sont à recaler sur quelques demandes réelles avec Laya.
+- Le modèle `multilingual` lit 1 024 jetons par défaut : un très long fil de conversation peut être tronqué dans l'état envoyé au routage.
+
+Les clés ne sont jamais renvoyées par l'API ni stockées côté front. Les tests forcent les clés à vide et `SYSTEM_ONE=jev` (`tests/conftest.py`), utilisent les adaptateurs rejoués et un faux serveur Laya (`httpx.MockTransport`) : ils n'appellent aucun service et ne consomment aucun crédit.
+
 ## Listes de constituants
 
 Les fichiers `data/universes/*.csv` (colonnes `ticker,name`) sont versionnés. Leur première ligne indique la source et la date de composition. On les met à jour à la main, par commit.
@@ -260,7 +324,7 @@ Les fichiers `data/universes/*.csv` (colonnes `ticker,name`) sont versionnés. L
 pytest
 ```
 
-Les tests n'appellent jamais le réseau : ils utilisent les fixtures Yahoo de `tests/fixtures/`, enregistrées le 2026-11-27, et un faux `fetch`. Les fixtures de la couche légère (`universe_quote.json`, `universe_spark.json` : 10 valeurs des 3 marchés et les 3 taux de change) ont été enregistrées le 2026-12-01 vers 08:51 UTC.
+Les tests n'appellent jamais le réseau : ils utilisent les fixtures Yahoo de `tests/fixtures/`, enregistrées le 2026-11-27, et un faux `fetch`. Les fixtures du Terminal (`financials_AAPL.json`, `history_AAPL_2y.json`) sont synthétiques, au format des réponses téléchargées : valeurs plausibles, pas des données enregistrées. Les fixtures de la couche légère (`universe_quote.json`, `universe_spark.json` : 10 valeurs des 3 marchés et les 3 taux de change) ont été enregistrées le 2026-12-01 vers 08:51 UTC.
 
 ## Comportement observé de Yahoo
 

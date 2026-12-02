@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
+from app.ai_clients import AISettings, LayaClient
 from app.markets import Universe
 from app.models import MarketNewsItemOut, NewsCategory, NewsSentiment
 
@@ -309,71 +310,90 @@ def score_article_deterministic(
     return category, importance, why
 
 
+def _news_questions() -> dict[str, Any]:
+    from typesafe_sdk import Choice, Noul, Score
+
+    return {
+        "is_market_moving": Noul(
+            instructions="Does this news headline represent a market-moving macro, central bank, rates, commodity, geopolitical, or major corporate catalyst?",
+            criteria={
+                "true": "Macroeconomic data, central bank action, systemic risk, major index move, or market-moving corporate event",
+                "false": "Routine stock opinion piece, minor single-stock commentary, or clickbait",
+            },
+        ),
+        "category": Choice(
+            instructions="Classify the primary financial market category of this article.",
+            criteria={
+                "macro": "Central banks, inflation, GDP, employment, monetary or fiscal policy",
+                "equities": "Broad equity indices, market breadth, volatility, index flows",
+                "rates": "Government yields, bond auctions, credit spreads",
+                "commodities_fx": "Oil, gas, metals, currencies, crypto",
+                "corporate": "Major earnings, M&A, guidance, regulatory actions on companies",
+                "geopolitics": "Tariffs, sanctions, wars, elections impacting markets",
+            },
+        ),
+        "importance": Score(
+            instructions="Rate market-wide importance from 1 (noise) to 5 (systemic market-moving event).",
+            criteria=[
+                "1 - Noise, clickbait, or irrelevant opinion",
+                "2 - Minor single-stock update with limited broader impact",
+                "3 - Notable sector, corporate, or secondary macro news",
+                "4 - Significant index, rate, commodity, or mega-cap catalyst",
+                "5 - Systemic central bank, inflation/jobs surprise, or major geopolitical shock",
+            ],
+        ),
+        "sentiment": Choice(
+            instructions="What is the likely market tone of this news for risk assets, or for the related tickers if any?",
+            criteria={
+                "bullish": "Positive for prices: beats, upgrades, easing policy, de-escalation, strong data",
+                "neutral": "Mixed, informational, or no clear directional read",
+                "bearish": "Negative for prices: misses, downgrades, tightening, escalation, weak data",
+            },
+        ),
+    }
+
+
 class JevNewsScorer:
-    """Évalue un lot d'articles via TypeSafe Jev (Choice/Score/Noul) avec repli déterministe."""
+    """Évalue un lot d'articles via le moteur System One (Laya local ou TypeSafe Jev : Choice/Score/Noul),
+    avec repli déterministe."""
 
     def __init__(
         self,
         api_key: str | None = None,
         model: str | None = None,
         evaluate_fn: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
+        system_one: "LayaClient | None" = None,
     ):
         self.api_key = api_key if api_key is not None else os.environ.get("TYPESAFE_API_KEY")
         self.model = model or os.environ.get("JEV_MODEL", "jev-latest")
         self._evaluate_fn = evaluate_fn
+        # Laya, moteur System One par défaut (`SYSTEM_ONE`), remplace Jev sauf client ou clé fournis explicitement.
+        if system_one is None and evaluate_fn is None and api_key is None:
+            settings = AISettings.from_env()
+            if settings.system_one == "laya":
+                system_one = LayaClient(settings.laya_url, settings.laya_api_key, settings.laya_model)
+        self.system_one = system_one
 
     @property
     def enabled(self) -> bool:
-        return self._evaluate_fn is not None or bool(self.api_key)
+        return self._evaluate_fn is not None or self.system_one is not None or bool(self.api_key)
 
     def _call_jev(self, state: str) -> dict[str, Any]:
         if self._evaluate_fn is not None:
             return self._evaluate_fn(state, {"model": self.model})
-        from typesafe_sdk import Choice, Noul, Score, TypeSafeClient
+        if self.system_one is not None:
+            answers = self.system_one.decide_sync(state, _news_questions())
+            return {
+                "is_market_moving": answers.nouls["is_market_moving"],
+                "category": answers.choices["category"],
+                # Laya renvoie l'indice espéré du niveau (0 = « 1 - Noise ») : importance de 1 à 5.
+                "importance": answers.scores["importance"] + 1,
+                "sentiment": answers.choices["sentiment"],
+            }
+        from typesafe_sdk import TypeSafeClient
 
         with TypeSafeClient(api_key=self.api_key) as client:
-            response = client.system_one(
-                state=state,
-                model=self.model,
-                questions={
-                    "is_market_moving": Noul(
-                        instructions="Does this news headline represent a market-moving macro, central bank, rates, commodity, geopolitical, or major corporate catalyst?",
-                        criteria={
-                            "true": "Macroeconomic data, central bank action, systemic risk, major index move, or market-moving corporate event",
-                            "false": "Routine stock opinion piece, minor single-stock commentary, or clickbait",
-                        },
-                    ),
-                    "category": Choice(
-                        instructions="Classify the primary financial market category of this article.",
-                        criteria={
-                            "macro": "Central banks, inflation, GDP, employment, monetary or fiscal policy",
-                            "equities": "Broad equity indices, market breadth, volatility, index flows",
-                            "rates": "Government yields, bond auctions, credit spreads",
-                            "commodities_fx": "Oil, gas, metals, currencies, crypto",
-                            "corporate": "Major earnings, M&A, guidance, regulatory actions on companies",
-                            "geopolitics": "Tariffs, sanctions, wars, elections impacting markets",
-                        },
-                    ),
-                    "importance": Score(
-                        instructions="Rate market-wide importance from 1 (noise) to 5 (systemic market-moving event).",
-                        criteria=[
-                            "1 - Noise, clickbait, or irrelevant opinion",
-                            "2 - Minor single-stock update with limited broader impact",
-                            "3 - Notable sector, corporate, or secondary macro news",
-                            "4 - Significant index, rate, commodity, or mega-cap catalyst",
-                            "5 - Systemic central bank, inflation/jobs surprise, or major geopolitical shock",
-                        ],
-                    ),
-                    "sentiment": Choice(
-                        instructions="What is the likely market tone of this news for risk assets, or for the related tickers if any?",
-                        criteria={
-                            "bullish": "Positive for prices: beats, upgrades, easing policy, de-escalation, strong data",
-                            "neutral": "Mixed, informational, or no clear directional read",
-                            "bearish": "Negative for prices: misses, downgrades, tightening, escalation, weak data",
-                        },
-                    ),
-                },
-            )
+            response = client.system_one(state=state, model=self.model, questions=_news_questions())
             answers = response.answers
             return {
                 "is_market_moving": float(answers["is_market_moving"].noul),

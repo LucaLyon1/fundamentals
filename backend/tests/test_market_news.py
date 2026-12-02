@@ -140,3 +140,45 @@ def test_deterministic_sentiment_weighs_title_over_summary():
     assert sentiment_deterministic("Apple beats estimates", "Some analysts voiced concern.") == "bullish"
     # Mots entiers seulement : « risk » ne compte pas comme « rise ».
     assert sentiment_deterministic("Risk appetite in focus", None) == "neutral"
+
+
+def test_laya_scores_news_with_level_index_and_falls_back_when_down():
+    import json as _json
+
+    import httpx
+
+    from app.ai_clients import LayaClient
+
+    def laya(request: httpx.Request) -> httpx.Response:
+        if "Fed signals" not in _json.loads(request.content)["state"]:
+            raise httpx.ConnectError("refused")
+        return httpx.Response(200, json={"answers": {
+            "is_market_moving": {"type": "noul", "noul": 0.93},
+            "category": {"type": "choice", "choice": "macro"},
+            "importance": {"type": "score", "score": 3.2},  # indice espéré : niveau « 4 - Significant »
+            "sentiment": {"type": "choice", "choice": "bearish"},
+        }})
+
+    articles = deduplicate_articles([
+        {"title": "Fed signals pause on rates", "publisher": "Federal Reserve", "published_at": NOW,
+         "url": "https://fed.gov/a", "summary": "FOMC statement"},
+        {"title": "NVDA unveils new chip", "publisher": "CNBC", "published_at": NOW - timedelta(minutes=2),
+         "url": "https://cnbc.com/b", "summary": "Data center demand"},
+    ])
+    scorer = JevNewsScorer(system_one=LayaClient(transport=httpx.MockTransport(laya)))
+    assert scorer.enabled
+    by_title = {i.title: i for i in scorer.score_batch(articles, UniverseMatcher(_sample_universe()), NOW)}
+    fed = by_title["Fed signals pause on rates"]
+    assert (fed.scoring_method, fed.category, fed.importance, fed.sentiment) == ("jev", "macro", 4, "bearish")
+    assert by_title["NVDA unveils new chip"].scoring_method == "deterministic"
+
+
+def test_news_scorer_uses_laya_by_default(monkeypatch):
+    from app.ai_clients import LayaClient
+
+    monkeypatch.setenv("SYSTEM_ONE", "laya")
+    monkeypatch.setenv("LAYA_URL", "http://127.0.0.1:8123")
+    scorer = JevNewsScorer()
+    assert isinstance(scorer.system_one, LayaClient) and scorer.system_one.url == "http://127.0.0.1:8123"
+    monkeypatch.setenv("SYSTEM_ONE", "jev")
+    assert JevNewsScorer().system_one is None

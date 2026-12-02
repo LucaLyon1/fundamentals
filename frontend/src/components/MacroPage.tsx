@@ -146,9 +146,14 @@ function MacroTable<S extends { id: string; label: string; dataStatus: string }>
 }
 
 /** Onglet Macro (spec macro-dashboard) : marchés, puis économie, puis la mention des sources. */
-export function MacroPage({ data }: { data: Macro }) {
+export function MacroPage({ data, onInterpret }: { data: Macro; onInterpret?: () => void }) {
   return (
     <div className="macro">
+      {onInterpret && (
+        <p className="macro-actions">
+          <button type="button" className="news-terminal-btn" onClick={onInterpret}>Interpréter le régime macro</button>
+        </p>
+      )}
       <MacroTable title="Marchés" labelColumn="series" labelHeader="Série" groups={data.markets}
         columns={MARKET_COLUMNS} refreshing={data.refreshing} className="macro-markets" />
       <MacroTable title="Économie" labelColumn="indicator" labelHeader="Indicateur" groups={data.economy}

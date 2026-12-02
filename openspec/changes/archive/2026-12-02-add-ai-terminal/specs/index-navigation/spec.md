@@ -36,8 +36,8 @@ La barre supérieure SHALL proposer un sélecteur de marché puis un sélecteur 
 ## ADDED Requirements
 
 ### Requirement: État du Terminal dans la barre supérieure
-Sur l'onglet Terminal (`/terminal`), la barre supérieure SHALL afficher l'état de disponibilité des moteurs IA (Jev + Claude, ou indication d'une clé manquante) ainsi que le nom de la vue sauvegardée active le cas échéant.
+Sur l'onglet Terminal (`/terminal`), la barre supérieure SHALL afficher l'état de disponibilité des moteurs IA (Laya ou Jev + Claude, ou indication d'une clé manquante ou d'un serveur Laya injoignable) ainsi que le nom de la vue sauvegardée active le cas échéant.
 
 #### Scenario: Terminal prêt sans vue sauvegardée
 - **WHEN** l'onglet Terminal est actif avec les deux moteurs configurés sur un canvas vierge
-- **THEN** la barre supérieure affiche l'état prêt (Jev · Claude) sans sélecteurs marché/indice
+- **THEN** la barre supérieure affiche l'état prêt (Laya · Claude, ou Jev · Claude selon le moteur System One) sans sélecteurs marché/indice

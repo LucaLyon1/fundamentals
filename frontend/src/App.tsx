@@ -17,6 +17,7 @@ import { StocksTable } from './components/StocksTable'
 import { SummaryBand } from './components/SummaryBand'
 import { TableFooter } from './components/TableFooter'
 import { TabNav } from './components/TabNav'
+import { TerminalPage } from './components/terminal/TerminalPage'
 import { TopBar } from './components/TopBar'
 import { criteriaKey, DEBOUNCE_MS, useDebounced, useScreener } from './useScreener'
 import { toCriteria, type CriterionDraft } from './criteria'
@@ -28,6 +29,7 @@ import { useIndexStocks } from './useIndexStocks'
 import { useMacro } from './useMacro'
 import { useMarketNews } from './useMarketNews'
 import { useNavigation } from './useNavigation'
+import { useTerminal, type Prefill } from './useTerminal'
 
 interface SectorsTabProps {
   market: string
@@ -82,11 +84,19 @@ export default function App() {
   const onScreener = route.name === 'screener'
   const onMacro = route.name === 'macro'
   const onNews = route.name === 'news'
+  const onTerminal = route.name === 'terminal'
   const macro = useMacro(onMacro)
   const [newsCategories, setNewsCategories] = useState<NewsCategory[]>([])
   const [newsMinImportance, setNewsMinImportance] = useState(3)
   const marketNews = useMarketNews(onNews, newsCategories, newsMinImportance)
   const nav = useNavigation()
+  // Terminal (spec ai-terminal) : fil, canvas et tour en cours conservés au changement d'onglet.
+  const terminal = useTerminal(onTerminal)
+  // Passerelles : prompt et contexte préchargés, exécutés quand l'utilisateur envoie.
+  const openTerminal = (prefill: Prefill) => {
+    terminal.prefill(prefill)
+    navigate('/terminal')
+  }
 
   // Screener : critères, combinaison, tri et pages conservés au changement d'onglet et au passage par une valeur.
   const [drafts, setDrafts] = useState<CriterionDraft[]>([])
@@ -169,7 +179,7 @@ export default function App() {
 
   // Changer d'indice rouvre le dernier onglet de l'indice ; le Screener et Macro n'ont pas d'indice : Dashboard.
   const indexTabPath = isIndexTab(parseRoute(lastTabPath)) ? lastTabPath : '/'
-  const backLabels: Record<string, string> = { '/screener': 'Screener', '/macro': 'Macro', '/news': 'News' }
+  const backLabels: Record<string, string> = { '/screener': 'Screener', '/macro': 'Macro', '/news': 'News', '/terminal': 'Terminal' }
 
   return (
     <div className="app">
@@ -185,11 +195,16 @@ export default function App() {
         universe={onScreener ? { status: screener.data?.universe ?? null } : undefined}
         macro={onMacro ? { status: macro.data } : undefined}
         news={onNews ? { status: marketNews.data } : undefined}
+        terminal={onTerminal ? { status: terminal.status, viewTitle: terminal.view?.title ?? null } : undefined}
       />
       {route.name === 'stock' && (
         <main>
           <StockPage ticker={route.ticker} backTo={lastTabPath}
-            backLabel={backLabels[lastTabPath] ?? nav.index?.label ?? null} onLoaded={onStockLoaded} />
+            backLabel={backLabels[lastTabPath] ?? nav.index?.label ?? null} onLoaded={onStockLoaded}
+            onAnalyzeInTerminal={(s) => openTerminal({
+              prompt: `Analyse ${s.name} (${s.ticker}) : valorisation, consensus et risques`,
+              context: { source: 'stock', tickers: [s.ticker] },
+            })} />
         </main>
       )}
       {onScreener && (
@@ -212,6 +227,10 @@ export default function App() {
             onLoadMore={screener.loadMore}
             currentScreen={currentScreen && { name: currentScreen.name, modified: screenModified }}
             ignoredCriteria={ignoredCriteria}
+            onAnalyzeInTerminal={(tickers) => openTerminal({
+              prompt: `Compare ${tickers.join(', ')} : valorisation, croissance et risques`,
+              context: { source: 'screener', tickers },
+            })}
             screensMenu={
               <ScreensMenu
                 saved={savedScreens}
@@ -232,7 +251,10 @@ export default function App() {
         <main>
           <TabNav current="macro" />
           {macro.data
-            ? <MacroPage data={macro.data} />
+            ? <MacroPage data={macro.data} onInterpret={() => openTerminal({
+                prompt: 'Interprète le régime macro actuel : taux, inflation, banques centrales et implications pour les actions',
+                context: { source: 'macro', tickers: [] },
+              })} />
             : !macro.error && <p className="empty" role="status">Chargement…</p>}
         </main>
       )}
@@ -247,14 +269,18 @@ export default function App() {
             onCategoriesChange={setNewsCategories}
             onMinImportanceChange={setNewsMinImportance}
             onRetry={marketNews.retry}
-            onAnalyzeInTerminal={(item) => {
-              // Store handoff prompt for Terminal tab (add-ai-terminal)
-              try {
-                window.sessionStorage.setItem('terminal_pending_prompt', `Analyze the market impact of: "${item.title}"`)
-              } catch { /* ignore storage errors */ }
-              navigate('/terminal')
-            }}
+            onAnalyzeInTerminal={(item) => openTerminal({
+              prompt: `Analyse l’impact de l’actualité « ${item.title} » sur les marchés`
+                + (item.relatedTickers.length > 0 ? ` et sur ${item.relatedTickers.slice(0, 5).join(', ')}` : ''),
+              context: { source: 'news', tickers: item.relatedTickers.slice(0, 20) },
+            })}
           />
+        </main>
+      )}
+      {onTerminal && (
+        <main>
+          <TabNav current="terminal" />
+          <TerminalPage terminal={terminal} />
         </main>
       )}
       {onIndexTab && nav.market && nav.index && stocks.data && (

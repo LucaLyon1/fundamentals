@@ -1,0 +1,233 @@
+"""Modification des cartes du canvas (spec ai-terminal) : opérations déterministes sur une carte existante.
+
+Le modèle léger traduit la demande en `CanvasEdit` ; ce module l'applique sans jamais produire de chiffre : retirer
+ou garder des lignes, ajouter des valeurs (lues par les outils), afficher ou masquer des colonnes du catalogue,
+trier, supprimer la carte. La carte garde son identifiant : le frontend la remplace sur place.
+"""
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import BaseModel
+
+from app.models import ScreenerStock
+from app.terminal_ui import (
+    MAX_TABLE_ROWS, METRIC_FIELDS, DropScreenRowOut, FundamentalsRow, StockMetrics, TerminalCard, dump_card,
+    validate_card,
+)
+
+
+class CanvasEdit(BaseModel):
+    """Modification d'une carte, lue dans la demande par le modèle léger."""
+    card_id: str
+    remove_card: bool = False
+    remove_rows: list[str] = []  # clés de ligne (tickers, identifiants) à retirer
+    keep_rows: list[str] = []  # si non vide : seules ces lignes restent
+    add_rows: list[str] = []  # tickers à ajouter (tableaux de valeurs)
+    add_columns: list[str] = []  # identifiants du catalogue de colonnes
+    remove_columns: list[str] = []
+    sort_by: str | None = None  # identifiant de colonne
+    sort_descending: bool = True
+
+
+# Lignes d'une carte : attribut de la liste, puis clé d'une ligne.
+ROWS: dict[str, tuple[str, str]] = {
+    "FundamentalsTableCard": ("rows", "ticker"),
+    "DropScreenCard": ("rows", "ticker"),
+    "RiskProfileCard": ("rows", "ticker"),
+    "PriceChartCard": ("series", "ticker"),
+    "KpiStripCard": ("items", "label"),
+    "MacroContextCard": ("items", "id"),
+    "NewsImpactCard": ("items", "id"),
+    "FinancialStatementsCard": ("lines", "line"),
+}
+STOCK_TABLES = ("FundamentalsTableCard", "DropScreenCard")
+
+COLUMN_LABELS: dict[str, str] = {
+    "marketCapEur": "Capitalisation (€)", "dayChangePct": "Variation du jour", "perf1m": "Performance 1 mois",
+    "perf3m": "Performance 3 mois", "fromHigh52w": "Écart au plus haut 52 s",
+    "fromLow52w": "Écart au plus bas 52 s", "fromMa200": "Écart à la moyenne mobile 200 j", "pe": "PER",
+    "forwardPe": "PER prévisionnel", "peg": "PEG", "priceToBook": "Cours / valeur comptable",
+    "dividendYield": "Rendement du dividende", "recommendationScore": "Score de consensus", "upsidePct": "Potentiel",
+    "analystCount": "Nombre d'analystes", "vol10": "Volatilité 10 jours", "vol30": "Volatilité 30 jours",
+    "vol50": "Volatilité 50 jours", "beta": "Bêta", "debtToEquity": "Dette / fonds propres",
+    "revenueGrowth": "Croissance du chiffre d'affaires", "earningsGrowth": "Croissance des bénéfices",
+    "grossMargin": "Marge brute", "operatingMargin": "Marge opérationnelle", "profitMargin": "Marge nette",
+    "returnOnEquity": "ROE", "sector": "Secteur", "consensus": "Consensus",
+    "perf": "Performance sur la période du screening", "sectorMedian": "Médiane du secteur",
+}
+SCREEN_ONLY_COLUMNS = ("perf", "sectorMedian")
+
+
+def allowed_columns(card_type: str) -> list[str]:
+    return [c for c in COLUMN_LABELS if card_type == "DropScreenCard" or c not in SCREEN_ONLY_COLUMNS]
+
+
+@dataclass
+class EditResult:
+    card_id: str
+    title: str
+    card: TerminalCard | None  # None : carte supprimée
+    changes: list[str] = field(default_factory=list)  # ce qui a été fait, en clair
+    notes: list[str] = field(default_factory=list)  # ce qui n'a pas pu l'être
+
+
+def describe_canvas(cards: list[TerminalCard]) -> list[dict[str, Any]]:
+    """Ce que le modèle léger doit voir du canvas pour traduire une demande de modification."""
+    out = []
+    for c in cards:
+        entry: dict[str, Any] = {"id": c.id, "type": c.type, "title": c.title}
+        if c.type in ROWS:
+            attr, key = ROWS[c.type]
+            entry["rows"] = [getattr(r, key) for r in getattr(c, attr)]
+        if c.type in STOCK_TABLES:
+            entry["columns"] = list(c.columns)
+        out.append(entry)
+    return out
+
+
+def _quote(items: list[str]) -> str:
+    return ", ".join(items)
+
+
+def _metric_row(row: ScreenerStock) -> dict[str, Any]:
+    return row.model_dump(include=set(StockMetrics.model_fields))
+
+
+def _sort_value(row: Any, column: str) -> Any:
+    if column == "perf":
+        return row.perf
+    if column == "sectorMedian":
+        return row.sector_median
+    if column in ("sector", "consensus"):
+        return None
+    return getattr(row, METRIC_FIELDS[column])
+
+
+def apply_edit(card: TerminalCard, edit: CanvasEdit, stock_rows) -> EditResult:
+    """Applique une modification. `stock_rows(tickers)` lit les lignes fusionnées des valeurs (outil déterministe)."""
+    result = EditResult(card.id, card.title, card)
+    if edit.remove_card:
+        result.card = None
+        result.changes.append("carte retirée")
+        return result
+    data = dump_card(card)
+    stock_table = card.type in STOCK_TABLES
+    attr, key = ROWS.get(card.type, (None, None))
+
+    def rows_of() -> list[dict]:
+        return data[attr] if attr else []
+
+    def find(keys: list[str]) -> tuple[set[str], list[str]]:
+        present = {str(r[key]).upper(): r[key] for r in rows_of()}
+        found = {present[k.upper()] for k in keys if k.upper() in present}
+        missing = [k for k in keys if k.upper() not in present]
+        return found, missing
+
+    wants_rows = edit.remove_rows or edit.keep_rows or edit.add_rows
+    if wants_rows and attr is None:
+        result.notes.append(f"« {card.title} » n'a pas de lignes à modifier")
+    if attr and edit.keep_rows:
+        found, missing = find(edit.keep_rows)
+        if missing:
+            result.notes.append(f"{_quote(missing)} absent de « {card.title} »")
+        if found:
+            dropped = [r[key] for r in rows_of() if r[key] not in found]
+            data[attr] = [r for r in rows_of() if r[key] in found]
+            if dropped:
+                result.changes.append(f"{_quote(dropped)} retiré{'s' if len(dropped) > 1 else ''}")
+    if attr and edit.remove_rows:
+        found, missing = find(edit.remove_rows)
+        if missing:
+            result.notes.append(f"{_quote(missing)} absent de « {card.title} »")
+        if found:
+            data[attr] = [r for r in rows_of() if r[key] not in found]
+            result.changes.append(f"{_quote(sorted(found))} retiré{'s' if len(found) > 1 else ''}")
+
+    # Ajout de valeurs et rafraîchissement des indicateurs : tableaux de valeurs seulement.
+    if edit.add_rows and attr and not stock_table:
+        result.notes.append(f"on ne peut pas ajouter de valeur à « {card.title} »")
+    if stock_table and (edit.add_rows or edit.add_columns or edit.sort_by):
+        current = [r["ticker"] for r in rows_of()]
+        wanted = [t for t in edit.add_rows if t.upper() not in {c.upper() for c in current}]
+        fresh = stock_rows(current + wanted)
+        for r in rows_of():
+            if r["ticker"] in fresh:  # indicateurs relus : une colonne ajoutée a toujours ses chiffres
+                r.update(dump_metrics(fresh[r["ticker"]]))
+        by_upper = {t.upper(): t for t in fresh}
+        added, unknown = [], []
+        for t in wanted:
+            ticker = by_upper.get(t.upper())
+            if ticker is None or ticker in current or ticker in added:
+                unknown += [t] if ticker is None else []
+                continue
+            if len(rows_of()) >= MAX_TABLE_ROWS:
+                result.notes.append(f"{MAX_TABLE_ROWS} lignes au plus : {t} non ajouté")
+                continue
+            row = fresh[ticker]
+            base = {"ticker": ticker, "name": row.name, "sector": row.sector,
+                    "recommendationLabel": row.recommendation_label, **dump_metrics(row)}
+            if card.type == "DropScreenCard":
+                base |= {"perf": row.perf1m if data["period"] == "1m" else row.perf3m, "inBasket": False}
+            else:
+                base["currency"] = row.currency
+            rows_of().append(base)
+            added.append(ticker)
+        if added:
+            result.changes.append(f"{_quote(added)} ajouté{'s' if len(added) > 1 else ''}")
+        if unknown:
+            result.notes.append(f"{_quote(unknown)} introuvable dans l'univers suivi")
+
+    # Colonnes et tri : tableaux de valeurs seulement.
+    if (edit.add_columns or edit.remove_columns or edit.sort_by) and not stock_table:
+        result.notes.append(f"les colonnes de « {card.title} » ne se modifient pas")
+    if stock_table:
+        allowed = allowed_columns(card.type)
+        columns: list[str] = data["columns"]
+        for c in edit.add_columns:
+            if c not in allowed:
+                result.notes.append(f"colonne « {c} » inconnue")
+            elif c not in columns:
+                columns.append(c)
+                result.changes.append(f"colonne « {COLUMN_LABELS[c]} » ajoutée")
+        for c in edit.remove_columns:
+            if c in columns and len(columns) > 1:
+                columns.remove(c)
+                result.changes.append(f"colonne « {COLUMN_LABELS.get(c, c)} » retirée")
+        if edit.sort_by:
+            if edit.sort_by not in allowed or edit.sort_by in ("sector", "consensus"):
+                result.notes.append(f"tri par « {edit.sort_by} » impossible")
+            else:
+                model = DropScreenRowOut if card.type == "DropScreenCard" else FundamentalsRow
+                rows = [model.model_validate(r) for r in rows_of()]
+                known = [r for r in rows if _sort_value(r, edit.sort_by) is not None]
+                known.sort(key=lambda r: _sort_value(r, edit.sort_by), reverse=edit.sort_descending)
+                rest = [r for r in rows if _sort_value(r, edit.sort_by) is None]  # valeurs absentes en fin
+                order = [r.ticker for r in known + rest]
+                data[attr] = sorted(rows_of(), key=lambda r: order.index(r["ticker"]))
+                result.changes.append(f"tri par « {COLUMN_LABELS[edit.sort_by]} », "
+                                      f"{'décroissant' if edit.sort_descending else 'croissant'}")
+
+    if attr and not data[attr]:
+        result.card = None
+        result.changes.append("carte vidée, donc retirée")
+        return result
+    if result.changes:
+        result.card = validate_card(data)
+    return result
+
+
+def dump_metrics(row: ScreenerStock) -> dict[str, Any]:
+    """Indicateurs d'une ligne fusionnée, au format JSON d'une carte (camelCase)."""
+    return StockMetrics.model_validate(_metric_row(row)).model_dump(mode="json", by_alias=True)
+
+
+def edit_reply(results: list[EditResult]) -> str:
+    """Réponse du tour de modification : ce qui a été fait, et ce qui n'a pas pu l'être."""
+    parts = []
+    for r in results:
+        if r.changes:
+            parts.append(f"« {r.title} » : {', '.join(r.changes)}.")
+        if r.notes:
+            parts.append(f"Non appliqué : {'; '.join(r.notes)}.")
+    return " ".join(parts) or "Aucune modification à appliquer."
+

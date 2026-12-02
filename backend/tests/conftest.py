@@ -15,6 +15,11 @@ from app.source_yahoo import RawQuote, normalize
 os.environ["FUNDAMENTALS_DB"] = str(Path(tempfile.mkdtemp()) / "test-cache.sqlite3")
 # Ni compte-gouttes vers Yahoo : les tests qui l'exercent le construisent avec une source factice.
 os.environ["FUNDAMENTALS_TRICKLE"] = "off"
+# Ni appel IA réel : des clés vides masquent celles de backend/.env (load_dotenv n'écrase pas une variable définie).
+os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["TYPESAFE_API_KEY"] = ""
+# Ni serveur Laya local : le moteur System One par défaut des tests est Jev, sans clé (donc inactif).
+os.environ["SYSTEM_ONE"] = "jev"
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FIXTURE_NOW = datetime(2026, 11, 27, 10, 56, tzinfo=timezone.utc)

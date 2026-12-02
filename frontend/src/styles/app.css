@@ -1793,3 +1793,472 @@ th.sorted .sort-button {
   width: 40%;
   height: 12px;
 }
+
+/* --- Terminal (spec ai-terminal) ----------------------------------------------- */
+
+/* Barre supérieure : état des moteurs IA. */
+.topbar-ready { color: var(--text-1); }
+.topbar-missing { color: var(--amber); }
+
+/* Passerelles vers le Terminal depuis les autres onglets. */
+.stock-quote .news-terminal-btn { align-self: center; }
+.screener-head .news-terminal-btn { align-self: center; }
+.macro-actions { display: flex; justify-content: flex-end; margin: 0 0 var(--gutter); }
+
+.term-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter);
+}
+
+.term-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--gutter);
+}
+
+.term-title {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.term-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.term-head-actions .filter-panel { left: auto; right: 0; width: 360px; }
+
+.term-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px var(--gutter);
+  margin: 0;
+  color: var(--amber);
+}
+
+.term-notice code { font: inherit; color: var(--text-1); }
+.term-notice p { margin: 0; flex-basis: 100%; }
+
+/* Télémétrie : quatre étapes numérotées ; l'étape en cours pulse, un libellé double toujours l'état. */
+.term-pipeline {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--rule);
+  overflow: hidden;
+}
+
+.term-step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--panel);
+  color: var(--text-3);
+}
+
+.term-step-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.term-step-index {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 50%;
+  font-size: var(--fs-table-header);
+  text-align: center;
+}
+
+.term-step-label { font-weight: 600; }
+.term-step-state { margin-left: auto; }
+.term-step-detail { overflow-wrap: anywhere; }
+
+.term-step.active,
+.term-step.done { color: var(--text-1); }
+.term-step.active .term-step-index { border-color: var(--text-1); animation: pulse 1.2s ease-in-out infinite; }
+.term-step.done .term-step-index { border-color: var(--text-2); }
+.term-step.failed .term-step-state,
+.term-step.stopped .term-step-state { color: var(--amber); }
+.term-step .term-step-detail { color: var(--text-2); }
+
+/* Fil à gauche, canvas à droite ; empilés sous 1 100 px. */
+.term-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+  gap: var(--section-gap);
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .term-layout { grid-template-columns: minmax(0, 1fr); }
+  .term-pipeline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.term-thread {
+  position: sticky;
+  top: var(--gutter);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter);
+  padding: var(--gutter);
+  max-height: calc(100vh - 2 * var(--gutter));
+}
+
+.term-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.term-message p {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.term-message.user p { color: var(--text-2); }
+
+.term-error { margin: 0; color: var(--amber); }
+
+.term-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.term-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 2px 2px 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  color: var(--text-2);
+}
+
+.term-input {
+  width: 100%;
+  min-height: 72px;
+  padding: 8px 10px;
+  resize: vertical;
+  background: var(--bg);
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  color: var(--text-1);
+  font: inherit;
+  line-height: var(--lh-text);
+}
+
+.term-input::placeholder { color: var(--text-3); }
+
+.term-prompt-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.term-prompt-actions .filter-trigger:disabled { opacity: 0.5; cursor: default; }
+
+.term-empty .empty { margin-bottom: var(--gutter); }
+
+.term-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.term-suggestions .news-pill { font-size: var(--fs-cell); text-align: left; }
+
+/* Colonne principale : la réponse du dernier tour, puis le canvas. */
+.term-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+  min-width: 0;
+}
+
+/* Réponse : la question en Texte 2, la réponse en 16 px Texte 1, la télémétrie (ou son résumé) au pied. */
+.term-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.term-question {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.term-answer-text {
+  max-width: 100ch;
+  margin: 0;
+  font-size: var(--fs-section);
+  line-height: 1.5;
+  color: var(--text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.term-summary {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
+.term-thread-title { margin: 0; }
+
+/* Canvas : groupes titrés (Synthèse IA, Données vérifiées, Épinglées, Tours précédents). */
+.term-canvas {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+}
+
+.term-group .group-title { margin: 0 0 8px; }
+.term-group .group-title .num { margin-left: 6px; color: var(--text-3); }
+
+/* Grille de 12 colonnes ; compacte 4, standard 6, large 12. */
+.term-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--gutter);
+  align-items: stretch; /* les cartes d'une ligne partagent sa hauteur : pas de trou sous la plus courte */
+}
+
+.term-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: var(--gutter);
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  transition: opacity 300ms ease, transform 300ms ease;
+}
+
+.term-card.density-compact { grid-column: span 4; }
+.term-card.density-standard { grid-column: span 6; }
+.term-card.density-expanded { grid-column: span 12; }
+/* Dans le canvas, la largeur vient du placement (`terminalLayout.ts`), qui remplit chaque ligne. */
+.term-card.has-span { grid-column: span var(--span-wide); }
+
+@media (max-width: 1400px) {
+  .term-card.density-compact { grid-column: span 6; }
+  .term-card.has-span { grid-column: span var(--span-mid); }
+}
+
+@media (max-width: 800px) {
+  .term-card.density-compact,
+  .term-card.density-standard,
+  .term-card.has-span { grid-column: span 12; }
+}
+
+/* Opinion IA : filet en tirets et badge cerclé ; les faits gardent le filet plein et le badge plein. */
+.term-card.is-opinion { border-style: dashed; border-color: var(--rule-strong); }
+.term-card.is-pinned { border-color: var(--text-3); }
+.term-card.is-leaving { opacity: 0; transform: scale(0.98); }
+
+@media (prefers-reduced-motion: reduce) {
+  .term-card { transition: none; }
+  .term-step.active .term-step-index { animation: none; }
+}
+
+.term-card-skeleton { gap: 10px; min-height: 140px; }
+
+.term-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.term-badge {
+  padding: 2px 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  background: var(--rule);
+  color: var(--text-2);
+  font-size: var(--fs-table-header);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.term-badge.opinion { background: transparent; border-style: dashed; color: var(--text-1); }
+
+.term-card-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.term-card-actions { display: flex; align-items: center; gap: 2px; }
+
+.term-pin {
+  padding: 2px 8px;
+  background: none;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+
+.term-pin:hover,
+.term-pin[aria-pressed="true"] { color: var(--text-1); border-color: var(--text-2); }
+
+.term-provenance { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--rule); }
+.term-stale { color: var(--amber); }
+
+/* Bandeau d'indicateurs : paires empilées, valeur en chiffre tabulaire. */
+.term-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 12px var(--gutter);
+  margin: 0;
+}
+
+.term-kpi dt { color: var(--text-2); font-size: var(--fs-micro); }
+.term-kpi dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; text-align: left; }
+
+.term-facts { margin: 0; }
+
+.term-table-wrap { overflow-x: auto; }
+
+.term-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-table);
+}
+
+.term-table caption { padding-bottom: 8px; text-align: left; }
+
+.term-table th,
+.term-table td {
+  padding: 7px var(--cell-pad);
+  border-bottom: 1px solid var(--rule);
+  font-weight: 400;
+  text-align: left;
+}
+
+.term-table th:first-child,
+.term-table td:first-child { padding-left: 0; }
+
+.term-table thead th,
+.term-group-row th {
+  color: var(--text-2);
+  font-size: var(--fs-table-header);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.term-table .num { text-align: right; }
+.term-group-row th { padding-top: var(--gutter); border-bottom-color: var(--rule-strong); }
+.term-table tbody th[scope="row"] { color: var(--text-1); }
+.term-company { display: block; font-weight: 550; }
+
+/* Screening des baisses : critères en clair au-dessus du tableau ; le panier de l'IA porte le pointillé des opinions. */
+.term-screen-head { display: flex; flex-direction: column; gap: 4px; }
+.term-screen-head p { margin: 0; color: var(--text-2); }
+.term-criteria { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 0; list-style: none; }
+.term-criteria li::before { content: "· "; }
+.term-basket-pill {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px dashed var(--rule-strong);
+  border-radius: 3px;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+
+.term-consensus .consensus { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 8px; }
+
+/* Graphique : grille 1 px Filet ; une série prend la couleur de sa variation, plusieurs leur couleur d'identité. */
+.term-chart { margin: 0; }
+.term-chart-svg { display: block; width: 100%; height: auto; }
+.term-chart-svg .grid line { stroke: var(--rule); stroke-width: 1; }
+.term-chart-svg .grid text { fill: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.term-chart-svg .line { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.term-chart-svg .series-1 { stroke: var(--series-1); }
+.term-chart-svg .series-2 { stroke: var(--series-2); }
+.term-chart-svg .series-3 { stroke: var(--series-3); }
+.term-chart-svg .series-4 { stroke: var(--series-4); }
+.term-chart-svg .series-5 { stroke: var(--series-5); }
+.term-chart-svg.up .line { stroke: var(--up); }
+.term-chart-svg.down .line { stroke: var(--down); }
+
+.term-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px var(--gutter);
+  margin-top: 8px;
+}
+
+.term-legend-item { display: inline-flex; align-items: baseline; gap: 6px; font-weight: 550; }
+.term-swatch { width: 12px; height: 2px; align-self: center; }
+.term-swatch.series-1 { background: var(--series-1); }
+.term-swatch.series-2 { background: var(--series-2); }
+.term-swatch.series-3 { background: var(--series-3); }
+.term-swatch.series-4 { background: var(--series-4); }
+.term-swatch.series-5 { background: var(--series-5); }
+
+.term-news { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.term-news-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0 0; }
+
+.term-opinion .group-title { margin: var(--gutter) 0 6px; }
+
+.term-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 100ch;
+  margin: 0;
+  font-weight: 550;
+}
+
+.term-points { max-width: 100ch; margin: 0; padding-left: 18px; color: var(--text-1); }
+.term-points li + li { margin-top: 4px; }
+.term-risk-reward { max-width: 100ch; margin: 0; }

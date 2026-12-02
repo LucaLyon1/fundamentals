@@ -64,10 +64,10 @@ async function check(menu: string, name: string) {
 }
 
 describe('onglets de l’écran d’un indice', () => {
-  it('ouverture : Dashboard, Screener, Secteurs, Calendrier corporate, Macro et News, Dashboard courant, tableau des valeurs visible', async () => {
+  it('ouverture : Dashboard, Screener, Secteurs, Calendrier corporate, Macro, News et Terminal, Dashboard courant, tableau des valeurs visible', async () => {
     openAt('/')
     await waitFor(() => expect(stocksTable()).not.toBeNull())
-    expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News'])
+    expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News', 'Terminal'])
     expect(tab('Dashboard')).toHaveAttribute('aria-current', 'page')
     expect(tab('Secteurs')).not.toHaveAttribute('aria-current')
   })

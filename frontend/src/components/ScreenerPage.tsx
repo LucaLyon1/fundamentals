@@ -27,7 +27,12 @@ interface Props {
   currentScreen?: { name: string; modified: boolean } | null
   /** Critères retirés à l'ouverture du screen : indicateur disparu du catalogue. */
   ignoredCriteria?: number
+  /** Passerelle vers le Terminal (spec ai-terminal) : premières valeurs retenues, dans l'ordre affiché. */
+  onAnalyzeInTerminal?: (tickers: string[]) => void
 }
+
+/** Valeurs transmises au Terminal : ses outils comparent au plus cinq valeurs. */
+export const TERMINAL_TICKERS = 5
 
 function ignoredWarning(n: number): string {
   return n === 1 ? '1 critère ignoré : indicateur indisponible' : `${n} critères ignorés : indicateurs indisponibles`
@@ -68,6 +73,12 @@ export function ScreenerPage(props: Props) {
           </p>
         )}
         {props.screensMenu && <div className="screener-screens">{props.screensMenu}</div>}
+        {props.onAnalyzeInTerminal && data && data.stocks.length > 0 && (
+          <button type="button" className="news-terminal-btn"
+            onClick={() => props.onAnalyzeInTerminal!(data.stocks.slice(0, TERMINAL_TICKERS).map((s) => s.ticker))}>
+            Analyser la sélection dans Terminal
+          </button>
+        )}
       </header>
 
       {props.currentScreen && (

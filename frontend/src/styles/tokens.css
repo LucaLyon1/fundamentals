@@ -35,6 +35,12 @@
   --target-mean: #8e90ff;
   /* Messages d'erreur */
   --amber: #e9b35a;
+  /* Terminal · séries comparées en base 100 (identité, sans connotation), toujours doublées d'une légende */
+  --series-1: var(--text-1);
+  --series-2: #5aa2ff;
+  --series-3: var(--cons-hold);
+  --series-4: var(--target-mean);
+  --series-5: var(--text-3);
 
   /* Typographie */
   --font: 'Archivo Variable', system-ui, sans-serif;

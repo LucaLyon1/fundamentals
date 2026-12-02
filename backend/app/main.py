@@ -1,12 +1,19 @@
 """Application FastAPI : routes de l'API en lecture seule."""
-from collections.abc import Callable
+import uuid
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi.responses import StreamingResponse
+
+from app.ai_clients import AISettings, AnthropicLLMClient, load_env, system_one_client
+
+# Avant tout module qui lit l'environnement : `backend/.env` (clés IA, modèles).
+load_env()
 
 from app.cache import MACRO_KEY, MARKET_NEWS_KEY, UNIVERSE_KEY, Cache
 from app.corporate_calendar import horizon, upcoming_events
@@ -18,7 +25,7 @@ from app.markets import MARKETS, Index, Universe, find_market, load_universe
 from app.models import (
     IndexCalendarOut, IndexOut, IndexSectorsOut, IndexStocksOut, MarketNewsItemOut, MarketNewsOut, MarketOut,
     NewsCategory, NewsTickerOut, RecommendationLabel, StockPageOut, StockSnapshot, DeepCoverageOut, EconomyGroupOut, MacroOut, MarketGroupOut,
-    ScreenerOut, ScreenerQuery, UniverseOut, UniverseStatusOut,
+    ScreenerOut, ScreenerQuery, TerminalStreamRequest, UniverseOut, UniverseStatusOut,
 )
 from app.news import NewsFetcher
 from app.refresh import MacroRefresher, MarketNewsRefresher, Refresher, UniverseRefresher, utcnow
@@ -27,6 +34,11 @@ from app.sectors import sector_stats
 from app.snapshot import identity_snapshot
 from app.sorting import SortKey, SortOrder, sort_stocks
 from app.summary import index_summary
+from app.terminal_service import TerminalService, sse
+from app.terminal_tools import TerminalTools
+from app.terminal_ui import (
+    TerminalStatusOut, TerminalViewIn, TerminalViewOut, TerminalViewPatch, TerminalViewSummaryOut, dump_card,
+)
 from app.trickle import DeepTrickle, settings_from_env
 from app.universe import identity_quote, members as universe_members
 
@@ -79,6 +91,8 @@ def create_app(
     trickle: DeepTrickle | None = None,
     macro_refresher: MacroRefresher | None = None,
     market_news_refresher: MarketNewsRefresher | None = None,
+    ai_settings: AISettings | None = None,
+    terminal: TerminalService | None = None,
 ) -> FastAPI:
     universe = universe or load_universe()
     cache = cache or Cache()
@@ -87,6 +101,14 @@ def create_app(
     universe_refresher = universe_refresher or UniverseRefresher(universe, cache)
     macro_refresher = macro_refresher or MacroRefresher(cache)
     market_news_refresher = market_news_refresher or MarketNewsRefresher(universe, cache)
+    ai_settings = ai_settings or AISettings.from_env()
+    if terminal is None:
+        terminal = TerminalService(
+            TerminalTools(universe, cache, refresher, clock=clock),
+            system_one_client(ai_settings),
+            AnthropicLLMClient(ai_settings.anthropic_api_key, ai_settings.fast_model, ai_settings.reasoning_model),
+            clock=clock,
+        )
     if trickle is None:
         enabled, interval = settings_from_env()
         trickle = DeepTrickle(universe, cache, refresher, interval=interval, enabled=enabled, clock=clock)
@@ -329,6 +351,68 @@ def create_app(
                 ))
             out.append(item.model_copy(update={"tickers": tickers}))
         return out
+
+    # --- Terminal (spec ai-terminal) ----------------------------------------------------
+
+    @app.get("/api/terminal/status", response_model=TerminalStatusOut)
+    def terminal_status() -> TerminalStatusOut:
+        anthropic, system_one = terminal.llm.configured, terminal.jev.available()
+        return TerminalStatusOut(
+            anthropic_configured=anthropic, jev_configured=system_one, ready=anthropic and system_one,
+            fast_model=ai_settings.fast_model, reasoning_model=ai_settings.reasoning_model,
+            jev_model=ai_settings.system_one_model, system_one=ai_settings.system_one,
+            laya_url=ai_settings.laya_url if ai_settings.system_one == "laya" else None,
+        )
+
+    @app.post("/api/terminal/stream")
+    def terminal_stream(request: TerminalStreamRequest) -> StreamingResponse:
+        async def events() -> AsyncIterator[str]:
+            async for event in terminal.run_turn(request):
+                yield sse(event)
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    def view_out(view_id: str) -> TerminalViewOut:
+        record = cache.read_terminal_view(view_id)
+        if record is None:
+            raise HTTPException(404, f"Vue inconnue : {view_id}")
+        return TerminalViewOut(id=record.id, title=record.title, created_at=record.created_at,
+                               updated_at=record.updated_at, **record.payload)
+
+    def view_payload(messages, cards) -> dict:
+        return {"messages": [m.model_dump(mode="json") for m in messages], "cards": [dump_card(c) for c in cards]}
+
+    @app.get("/api/terminal/views", response_model=list[TerminalViewSummaryOut])
+    def list_terminal_views() -> list[TerminalViewSummaryOut]:
+        return [TerminalViewSummaryOut(id=v.id, title=v.title, created_at=v.created_at, updated_at=v.updated_at)
+                for v in cache.list_terminal_views()]
+
+    @app.post("/api/terminal/views", response_model=TerminalViewOut, status_code=201)
+    def create_terminal_view(view: TerminalViewIn) -> TerminalViewOut:
+        view_id = uuid.uuid4().hex[:12]
+        cache.create_terminal_view(view_id, view.title, view_payload(view.messages, view.cards), clock())
+        return view_out(view_id)
+
+    @app.get("/api/terminal/views/{view_id}", response_model=TerminalViewOut)
+    def read_terminal_view(view_id: str) -> TerminalViewOut:
+        return view_out(view_id)
+
+    @app.patch("/api/terminal/views/{view_id}", response_model=TerminalViewOut)
+    def update_terminal_view(view_id: str, patch: TerminalViewPatch) -> TerminalViewOut:
+        current = view_out(view_id)
+        payload = None
+        if patch.messages is not None or patch.cards is not None:
+            payload = view_payload(patch.messages if patch.messages is not None else current.messages,
+                                   patch.cards if patch.cards is not None else current.cards)
+        cache.update_terminal_view(view_id, clock(), title=patch.title, payload=payload)
+        return view_out(view_id)
+
+    @app.delete("/api/terminal/views/{view_id}", status_code=204)
+    def delete_terminal_view(view_id: str) -> Response:
+        if not cache.delete_terminal_view(view_id):
+            raise HTTPException(404, f"Vue inconnue : {view_id}")
+        return Response(status_code=204)
 
     return app
 

@@ -18,8 +18,9 @@ FRED (CSV publics, 1×/24 h) ─────────────────
 ```
 
 - **Backend** : Python 3.12, FastAPI, yfinance, SQLite. Dossier `backend/`.
-- **Frontend** : React, Vite et TypeScript. Dossier `frontend/`, qui suit la direction artistique de [DESIGN.md](DESIGN.md). Lancement : l'API dans un terminal (`uvicorn app.main:app --reload` dans `backend/`), puis `npm run dev` dans `frontend/`, et ouvrir http://localhost:5173. Voir [frontend/README.md](frontend/README.md).
-- **Pas de temps réel.** Toutes les requêtes sont servies depuis le cache, et ni Yahoo ni FRED ne sont appelés pendant une requête HTTP.
+- **Frontend** : React, Vite et TypeScript. Dossier `frontend/`, qui suit la direction artistique de [DESIGN.md](DESIGN.md). Lancement : `.\start.ps1` à la racine ouvre trois fenêtres (Laya sur le port 8001 s'il est installé, l'API sur 8000, le frontend sur 5173) et le navigateur. À la main : l'API dans un terminal (`uvicorn app.main:app --reload` dans `backend/`), puis `npm run dev` dans `frontend/`, et ouvrir http://localhost:5173. Voir [frontend/README.md](frontend/README.md).
+- **Pas de temps réel.** Toutes les requêtes sont servies depuis le cache, et ni Yahoo ni FRED ne sont appelés pendant une requête HTTP. Seule exception : un tour du Terminal peut lancer un fetch Yahoo borné (états financiers pluriannuels, historique 2 ou 5 ans, fiche périmée), mis en cache SQLite 24 h.
+- **IA (onglet Terminal)** : un moteur System One, **Laya** (modèle local servi par `laya-serve`, par défaut) ou TypeSafe **Jev** (`SYSTEM_ONE`), prend les décisions rapides (routage, élagage des cartes, sélection et densité de l'interface) ; **Claude** (Anthropic) rédige les analyses des agents et la réponse. Les clés restent dans `backend/.env`, jamais envoyées au front. Aucun LLM ne calcule de chiffre : toutes les valeurs des cartes viennent des outils Python sur le cache. Détail : [backend/README.md](backend/README.md#terminal-ia).
 - **Deux sources** : Yahoo Finance pour tout ce qui est coté ; FRED (Réserve fédérale de Saint-Louis) pour les indicateurs économiques et trois séries de taux de l'onglet Macro. Chaque source est isolée dans son module (`source_yahoo.py`, `source_fred.py`).
 - **Deux couches de données** :
   - **couche approfondie**, valeur par valeur (environ 4 appels Yahoo chacune) : le marché que l'utilisateur ouvre est rafraîchi d'un bloc, et les autres valeurs le sont au compte-gouttes, en arrière-plan. Elle sert le Dashboard, les Secteurs, le Calendrier et la page d'une valeur ;
@@ -169,8 +170,21 @@ Un champ manquant vaut `null` et ne fait jamais échouer la fiche.
 | `GET /api/news` | `{ lastRefreshedAt, refreshing, totalCount, matchCount, items }` : l'onglet News (en anglais, filtré par importance). |
 
 - **Sources** : proxies Yahoo Finance (indices, taux, matières premières, dollar) et flux RSS financiers publics (Fed, BCE, médias financiers), dédupliqués par URL canonique et similarité de titre.
-- **Scoring** : classement et note d'importance de 1 à 5 via TypeSafe **Jev** (`TYPESAFE_API_KEY`) avec repli déterministe.
+- **Scoring** : classement et note d'importance de 1 à 5 par le moteur System One (Laya local par défaut, ou TypeSafe Jev), avec repli déterministe.
 - **Fraîcheur** : 2 h, rafraîchissement non bloquant en arrière-plan, délai de 15 min après échec total. CLI : `python -m app.cli refresh news`.
+
+| Endpoint | Réponse |
+|---|---|
+| `GET /api/terminal/status` | `{ anthropicConfigured, jevConfigured, ready, fastModel, reasoningModel, jevModel, systemOne, layaUrl }` : état des moteurs IA, sans aucun secret. `jevConfigured` et `jevModel` portent sur le moteur System One choisi (`systemOne`) ; avec Laya, `jevConfigured` dit si le serveur local répond. |
+| `POST /api/terminal/stream` | Flux `text/event-stream` d'un tour du Terminal. |
+| `GET` / `POST /api/terminal/views`, `GET` / `PATCH` / `DELETE /api/terminal/views/{id}` | Vues sauvegardées en SQLite : titre, fil de conversation, cartes et épinglages. |
+
+- **Corps du flux** : `{ prompt, history, cards, context }` : la demande (2 000 caractères au plus), les 40 derniers messages, l'état du canvas (`id`, `type`, `title`, `pinned`, `subjects` de chaque carte) et le contexte d'une passerelle (`source` : `stock`, `screener`, `macro` ou `news`, et ses tickers).
+- **Pipeline** : le moteur System One (Laya ou Jev) route (intention, agents, besoin de données, maintien de chaque carte non épinglée) ; les outils lisent le cache et lancent au besoin un fetch Yahoo borné ; les agents **Analyst**, **Economist** et **Trader Mentor** tournent en parallèle sur Claude ; il choisit aussi les cartes candidates à afficher, leur priorité et leur densité ; Claude rédige la réponse.
+- **Événements** : `routing`, `card_pruned`, `data_fetching`, `agent_started`, `agent_completed`, `ui_selecting`, `card_ready`, `message_delta`, `done` et `error` (avec `variable` quand une clé manque).
+- **Screening des baisses** : sans valeur citée, le modèle léger dit pendant le routage si la demande cherche des valeurs en baisse sans justification économique. L'outil parcourt alors tout l'univers en cache : baisse d'au moins 10 % sur 3 mois (ou selon la demande), chiffre d'affaires et bénéfices en croissance, marge opérationnelle positive, consensus à l'achat avec au moins 10 % d'upside, médianes du secteur et du marché pour comparer. L'Analyst en tire un panier de 4 à 6 valeurs.
+- **Modification du canvas** : une demande qui porte sur les cartes affichées (retirer ou ajouter des lignes, des colonnes, trier, supprimer une carte) les modifie sur place, sans agent ni nouvelle carte. Le modèle léger lit la demande face au contenu des cartes ; le code applique les changements et revalide la carte.
+- **Cartes** : un catalogue fermé de onze types (`KpiStripCard`, `FundamentalsTableCard`, `PriceChartCard`, `ConsensusCard`, `FinancialStatementsCard`, `MacroContextCard`, `RiskProfileCard`, `NewsImpactCard`, `DropScreenCard`, `ThesisSynthesisCard`, `MentorCritiqueCard`), validé strictement avant envoi. Chaque carte porte sa `provenance` (`sources`, `asOf`, `stale`) et sa nature : faits vérifiés ou opinion IA.
 
 - La documentation interactive est disponible sur `/docs`, une fois le serveur lancé.
 
@@ -193,8 +207,9 @@ Un champ manquant vaut `null` et ne fait jamais échouer la fiche.
 | 9b | `add-deep-data-trickle` | Fiches complètes de tout l'univers rafraîchies au compte-gouttes en arrière-plan : une valeur toutes les 3 s, pause pendant un rafraîchissement de marché ou après une limitation. | **Fait** (archivé le 2026-12-01) |
 | 9c | `add-stock-screener` | Onglet Screener (`/screener`, 2e onglet) sur tous les marchés : constructeur de critères (plages, listes, ET / OU) sur 26 indicateurs, montants en euros toujours indiqués, valeurs écartées faute de données signalées. | **Fait** (archivé le 2026-12-01) |
 | 9d | `add-screener-presets` | Six screens prédéfinis (Value, Rendement, GARP, Momentum, Qualité, Plébiscitées), et screens enregistrés dans le navigateur (`localStorage`, 50 au plus). Le 2026-12-01, sur l'univers réel, chaque screen prédéfini retient des valeurs : de 38 (Rendement) à 214 (Plébiscitées). | **Fait** (archivé le 2026-12-01) |
-| 10 | `add-macro-dashboard` | Onglet Macro (`/macro`, dernier onglet) : 26 séries de marché (indices, taux, devises, matières premières, risque) et 10 indicateurs économiques (croissance, inflation, taux directeurs), avec variations, courbes et infobulles. Deuxième source de données : FRED. | **Fait** (à archiver) |
-| 11 | `add-market-news` | Onglet News (`/news`, en anglais) : agrégation marché (proxies Yahoo + RSS), déduplication, scoring Jev/déterministe, cache SQLite 2 h, liens vers `/valeur/{ticker}` et passerelle Terminal. | **Fait** (à archiver) |
+| 10 | `add-macro-dashboard` | Onglet Macro (`/macro`, dernier onglet) : 26 séries de marché (indices, taux, devises, matières premières, risque) et 10 indicateurs économiques (croissance, inflation, taux directeurs), avec variations, courbes et infobulles. Deuxième source de données : FRED. | **Fait** (archivé le 2026-12-02) |
+| 11 | `add-market-news` | Onglet News (`/news`, en anglais) : agrégation marché (proxies Yahoo + RSS), déduplication, scoring Jev/déterministe, cache SQLite 2 h, liens vers `/valeur/{ticker}` et passerelle Terminal. | **Fait** (archivé le 2026-12-02) |
+| 12 | `add-ai-terminal` | Onglet Terminal (`/terminal`, dernier onglet) : espace conversationnel où Jev route chaque demande et choisit les cartes, et où trois agents Claude (Analyst, Economist, Trader Mentor) analysent des faits issus du cache. Canvas de cartes typées (faits vérifiés ou opinion IA), épinglage et élagage, vues sauvegardées, passerelles depuis une valeur, le Screener, Macro et News. | **Fait** (à archiver) |
 | Plus tard | | Calendrier des publications économiques (source candidate : l'export hebdomadaire de Forex Factory, sans le chiffre publié et sans licence documentée), baskets sur mesure (filtres, thèmes, chat IA), page d'une valeur enrichie (profil, autres périodes, états financiers), portefeuilles, comptes et profils | |
 
 ## Points d'attention
@@ -211,5 +226,5 @@ Un champ manquant vaut `null` et ne fait jamais échouer la fiche.
 - Changes archivés (proposition, design, tâches) : [openspec/changes/archive/](openspec/changes/archive/)
 - Backend : [backend/README.md](backend/README.md)
 - Frontend : [frontend/README.md](frontend/README.md)
-- Change en cours, à archiver : [add-macro-dashboard](openspec/changes/add-macro-dashboard/) (n° 10).
+- Change en cours, à archiver : [add-ai-terminal](openspec/changes/add-ai-terminal/) (n° 12).
 - Direction artistique : [DESIGN.md](DESIGN.md)
