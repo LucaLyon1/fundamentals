@@ -1,0 +1,215 @@
+# Fundamentals : plan et fonctionnement
+
+Screener d'analyse fondamentale. L'utilisateur choisit un **marché**, puis un **indice**, et obtient un tableau de valeurs avec leurs données fondamentales et le consensus des analystes.
+
+> Ce document est une synthèse. **Les specs OpenSpec (`openspec/`) ont toujours la priorité** sur ce document, sur les design.md et sur DESIGN.md.
+
+## Architecture
+
+```
+Yahoo Finance ──(yfinance, 1×/24 h par marché)──► Backend FastAPI ──► cache SQLite
+FRED (CSV publics, 1×/24 h) ─────────────────────────────┘
+                                                        │
+                                                        ▼
+                                              API JSON (lecture seule)
+                                                        │
+                                                        ▼
+                                              Frontend React + TS
+```
+
+- **Backend** : Python 3.12, FastAPI, yfinance, SQLite. Dossier `backend/`.
+- **Frontend** : React, Vite et TypeScript. Dossier `frontend/`, qui suit la direction artistique de [DESIGN.md](DESIGN.md). Lancement : l'API dans un terminal (`uvicorn app.main:app --reload` dans `backend/`), puis `npm run dev` dans `frontend/`, et ouvrir http://localhost:5173. Voir [frontend/README.md](frontend/README.md).
+- **Pas de temps réel.** Toutes les requêtes sont servies depuis le cache, et ni Yahoo ni FRED ne sont appelés pendant une requête HTTP.
+- **Deux sources** : Yahoo Finance pour tout ce qui est coté ; FRED (Réserve fédérale de Saint-Louis) pour les indicateurs économiques et trois séries de taux de l'onglet Macro. Chaque source est isolée dans son module (`source_yahoo.py`, `source_fred.py`).
+- **Deux couches de données** :
+  - **couche approfondie**, valeur par valeur (environ 4 appels Yahoo chacune) : le marché que l'utilisateur ouvre est rafraîchi d'un bloc, et les autres valeurs le sont au compte-gouttes, en arrière-plan. Elle sert le Dashboard, les Secteurs, le Calendrier et la page d'une valeur ;
+  - **couche légère** de tout l'univers (542 valeurs) : une cotation groupée et 28 historiques groupés, soit 29 requêtes. Elle porte valorisation, consensus, volatilités, performances et capitalisation en euros, et servira le Screener. Les deux couches sont rangées dans des tables séparées.
+
+## Marchés et indices
+
+| Marché | Indices |
+|---|---|
+| `us` (États-Unis) | `sp100` (S&P 100), `nasdaq100` (Nasdaq 100) |
+| `europe` (Europe) | `eurostoxx50` (Euro Stoxx 50), `ftse100` (FTSE 100) |
+| `asia` (Asie) | `nikkei225` (Nikkei 225) |
+
+- On consulte toujours **un indice à la fois**. Il n'y a pas de vue fusionnée d'un marché.
+- La composition de chaque indice est une liste CSV versionnée dans le projet. Elle se met à jour à la main.
+- Une valeur peut appartenir à deux indices, par exemple `AAPL`. Elle figure alors dans les deux, avec les mêmes données, et son champ `indices` vaut `["sp100", "nasdaq100"]`.
+- Le marché est défini par la place de cotation. ASML, cotée au Nasdaq, fait donc partie de `us`.
+- Le marché US compte 167 valeurs distinctes : 101 + 101 constituants, dont 35 communs aux deux indices.
+
+## Données d'une valeur
+
+| Champ | Contenu |
+|---|---|
+| `ticker`, `name`, `sector`, `currency`, `indices` | Identité. La devise est celle de Yahoo : Londres cote en pence (`GBp`). |
+| `pe`, `eps` | P/E et EPS trailing, sur les 12 derniers mois. |
+| `peg`, `marketCap` | La capitalisation est dans la devise locale, sans conversion. |
+| `dividendYield` | Rendement en %. **0 si la société ne verse pas de dividende**, `null` si la donnée est inconnue. |
+| `exDividendDate` | La dernière date connue de Yahoo, qui peut être passée. |
+| `recommendationScore` | Score moyen, de 1 (strong buy) à 5 (strong sell). |
+| `recommendationLabel` | Étiquette dérivée du score : < 1,5 `strong_buy`, < 2,5 `buy`, < 3,5 `hold`, < 4,5 `sell`, sinon `strong_sell`. |
+| `recommendationBreakdown`, `analystCount` | Votes du mois (strongBuy, buy, hold, sell, strongSell). Ils alimenteront la barre de consensus colorée. |
+| `targetPrice` | Objectif de cours moyen des analystes. |
+| `lastClose`, `lastCloseDate` | Clôture de la dernière séance terminée. C'est le cours « At close » de Yahoo ; le « Previous Close » de Yahoo correspond, lui, à la séance d'avant. |
+| `dayChange`, `dayChangePct` | Variation du jour : la dernière clôture rapportée à celle de la séance précédente, en valeur et en %. `null` s'il y a moins de deux séances closes. |
+| `upside`, `upsidePct` | `target − close` et `(target / close − 1) × 100`. |
+| `vol10`, `vol20`, `vol30`, `vol50` | Volatilité historique annualisée en % : écart-type des N derniers rendements log × √252. Le champ est `null` si l'historique est trop court. |
+| `nextEarningsDate` | Prochaine date de résultats, aujourd'hui ou plus tard. |
+| `dataStatus`, `asOf` | Statut de la donnée (`ok`, `stale` ou `unavailable`) et date de la dernière récupération réussie. |
+
+Un champ manquant vaut `null` et ne fait jamais échouer la fiche.
+
+## Fraîcheur et rafraîchissement
+
+- **Un marché est rafraîchi d'un bloc.** On récupère toutes les valeurs de ses indices, chacune une seule fois. Ouvrir le Nasdaq 100 rafraîchit donc aussi le S&P 100.
+- **Les données sont périmées au bout de 24 h.** La requête suivante lance alors un rafraîchissement en arrière-plan et répond **immédiatement** avec le cache existant, accompagné de `refreshing: true`.
+- **Au premier lancement**, le cache est vide. L'API renvoie les noms des valeurs sans leurs données, avec `refreshing: true`. Le chargement complet d'un marché prend environ 30 s (mesuré : 27 s pour les 167 valeurs US).
+- **L'affichage est progressif.** Chaque valeur est visible dans l'API dès qu'elle est récupérée. Le front interroge l'API toutes les 2 à 3 s tant que `refreshing` vaut `true`, et les lignes se remplissent au fur et à mesure. Tant qu'une ligne n'a pas de données, elle affiche des cellules en chargement (skeleton).
+- **Yahoo est ménagé** : 4 requêtes en parallèle au maximum, et jusqu'à 3 tentatives avec un délai croissant en cas de rate-limit.
+- **Un échec ne bloque pas le marché.** Une valeur en échec garde sa fiche précédente (statut `stale`), ou reste vide si elle n'a jamais été récupérée (statut `unavailable`).
+- **On ne récupère valeur par valeur que le marché que l'utilisateur ouvre, au moment où il l'ouvre.** Enchaîner les trois marchés déclenche un rate-limit de Yahoo qui dure plusieurs minutes. La couche légère de l'univers échappe à cette règle : ses appels groupés ne font qu'une trentaine de requêtes.
+- **Commande pour rafraîchir un marché à la main** : `python -m app.cli refresh <us|europe|asia>`. L'option `all` existe, mais elle est à éviter pour la même raison. `python -m app.cli refresh universe` rafraîchit la couche légère, `python -m app.cli refresh macro` les données macro, `python -m app.cli refresh news` les actualités marché.
+- **Couche légère de l'univers** : même règle de 24 h et même réponse immédiate avec `refreshing: true`, avec son propre verrou. Ses requêtes partent l'une après l'autre. Si la cotation échoue, rien n'est écrit ; si un paquet d'historiques échoue, seules ses 20 valeurs passent en `stale`.
+- **Compte-gouttes** : le serveur rafraîchit en arrière-plan les fiches complètes de tout l'univers, une valeur toutes les 3 s (`FUNDAMENTALS_TRICKLE_INTERVAL`, 3 au minimum), soit environ 30 min pour un passage complet. Il prend d'abord les valeurs jamais récupérées, puis les plus anciennes, et ne reprend pas une fiche de moins de 24 h. Il se suspend pendant un rafraîchissement de marché, et 10 min après une limitation de débit persistante. `FUNDAMENTALS_TRICKLE=off` le désactive.
+
+## API
+
+| Endpoint | Réponse |
+|---|---|
+| `GET /api/markets` | Les marchés, leurs indices et le nombre de valeurs par indice. |
+| `GET /api/markets/{market}/indices/{index}/stocks` | `{ market, index, lastRefreshedAt, refreshing, total, okCount, lastCloseDate, summary, sectors, matchCount, stocks: [...] }` |
+
+- **Recherche et filtres côté serveur** : paramètres facultatifs, appliqués à tout l'indice avant le tri et la pagination :
+  - `q` : texte cherché dans le nom et le ticker, sans casse ni accents, 100 caractères au plus ;
+  - `sector` : un secteur, paramètre répétable ;
+  - `consensus` : une étiquette, de `strong_buy` à `strong_sell`, paramètre répétable ;
+  - `positiveUpside=true` : seulement les valeurs dont le potentiel est strictement positif.
+
+  Les valeurs d'un paramètre répété s'additionnent (OU), et les paramètres différents se cumulent (ET). `matchCount` est le nombre de valeurs retenues.
+- **Tri et pagination côté serveur** : paramètres facultatifs `sort` (une clé de fiche), `order` (`asc` ou `desc`), `offset` et `limit` (1 à 500). Le tri porte sur la liste filtrée, avant la pagination, et les valeurs absentes restent en fin de liste. Sans paramètre, la réponse contient toutes les valeurs, dans l'ordre de l'indice.
+- **Le front charge 20 lignes**, puis 20 de plus à chaque clic. Chaque requête repart de l'offset 0 avec `limit` = lignes chargées. Modifier un filtre ramène à 20 lignes.
+- **Métadonnées sur tout l'indice**, quels que soient la page et les filtres :
+  - `total` ;
+  - `okCount`, les valeurs au statut `ok`, pour la progression ;
+  - `lastCloseDate`, la dernière clôture ;
+  - `summary` ;
+  - `sectors`, les secteurs de l'indice et leur nombre de valeurs, pour les pastilles de filtre.
+- **`summary`** contient les moyennes à parts égales de toutes les valeurs de l'indice, chacune avec son décompte :
+  - PER : moyenne harmonique des PER positifs ;
+  - rendement : 0 % compté, inconnu exclu ;
+  - score de consensus, avec son étiquette ;
+  - Vol. 30 j ;
+  - potentiel.
+- Une erreur 422 est renvoyée si un paramètre est invalide.
+- Une erreur 404 est renvoyée si le marché est inconnu ou si l'indice n'appartient pas au marché.
+
+| Endpoint | Réponse |
+|---|---|
+| `GET /api/markets/{market}/indices/{index}/sectors` | `{ market, index, refreshing, sectors: [{ name, count, weight, dayChangePct, summary }] }` : l'onglet Secteurs. |
+
+- **Mêmes filtres** que la liste des valeurs (`q`, `sector`, `consensus`, `positiveUpside`), et mêmes erreurs 422 et 404.
+- **Agrégats** : ils portent sur les valeurs du secteur retenues par les filtres, et `summary` se calcule comme la synthèse de l'indice. Un secteur sans valeur retenue est absent.
+- **`weight`** : la capitalisation de ces valeurs, en % de celle de **tout l'indice**, filtres ignorés. Les valeurs cotées dans une autre devise que celle de l'indice en sont exclues.
+
+| Endpoint | Réponse |
+|---|---|
+| `GET /api/markets/{market}/indices/{index}/calendar` | `{ market, index, refreshing, from, to, events: [{ date, type, stock }] }` : l'onglet Calendrier corporate. |
+
+- **`days`** : 7, 30 ou 90, 30 par défaut ; une autre valeur donne 422. `from` est la date du jour à Paris, et `to` vaut `from` + `days` − 1.
+- **Événements** : `earnings` (depuis `nextEarningsDate`) et `exDividend` (depuis `exDividendDate`, seulement si la date est à venir), sur les valeurs retenues par les filtres (`q`, `sector`, `consensus`, `positiveUpside`).
+- **Tri** : par date, capitalisation décroissante, puis résultats avant détachement.
+
+| Endpoint | Réponse |
+|---|---|
+| `GET /api/stocks/{ticker}` | `{ market, indices, lastRefreshedAt, refreshing, stock, history, details, consensusTrend, targetRange, news }` : tout ce qu'affiche la page d'une valeur. |
+
+- **`history`**, **`details`**, **`consensusTrend`** et **`targetRange`** : clôtures des 6 derniers mois, données approfondies (croissance, marges, ROE, dette, trésorerie, free cash flow, bêta, plus haut et plus bas sur 52 semaines), votes des 4 derniers mois et fourchette des objectifs.
+  - Ils sont enregistrés au rafraîchissement du marché, à partir des réponses Yahoo déjà téléchargées : aucun appel de plus.
+  - Ils sont vides tant que le marché n'a pas été rafraîchi depuis leur ajout (le 27/11/2026).
+- **`news`** : les 10 dernières actualités. C'est le seul appel Yahoo supplémentaire.
+  - L'appel est fait en arrière-plan à l'ouverture de la page, si les actualités manquent ou datent de plus de 6 h.
+  - Après un échec, on attend 15 min avant de réessayer.
+  - Le front interroge l'API toutes les 2,5 s tant que `news.refreshing` vaut `true`.
+
+| Endpoint | Réponse |
+|---|---|
+| `GET /api/universe` | `{ lastRefreshedAt, refreshing, total, okCount, fx, deep, stocks }` : la couche légère des 542 valeurs, triées par ticker, sans pagination. |
+
+- **Champs d'une valeur** : identité (`ticker`, `name`, `market`, `indices`, `currency`), `marketCap` et `marketCapEur`, `pe`, `forwardPe`, `priceToBook`, `dividendYield`, `recommendationScore` et `recommendationLabel`, `nextEarningsDate`, `lastClose` et `lastCloseDate`, `dayChangePct`, `vol10`, `vol30`, `vol50`, `perf1m`, `perf3m`, `fromHigh52w`, `fromLow52w`, `fromMa200`, `dataStatus` et `asOf`.
+- **`fx`** : `{ date, rates: { USD, GBP, JPY } }`, les unités de chaque devise pour 1 €, au taux du rafraîchissement. Toute interface qui affiche un montant en euros peut indiquer le taux et sa date.
+- **Pence** : Yahoo publie en livres la capitalisation des valeurs cotées en `GBp`. On lui applique donc le taux GBP.
+- **`deep`** : `{ fresh, total, running }`, le nombre de valeurs dont la fiche complète a moins de 24 h, et l'état du compte-gouttes (actif, ou désactivé ou en pause après une limitation).
+
+| Endpoint | Réponse |
+|---|---|
+| `POST /api/screener` | `{ total, matchCount, missingData, universe, stocks }` : l'onglet Screener, sur les 542 valeurs. |
+
+- **Corps** : `{ match, criteria, sort, order, offset, limit }`. `match` vaut `all` (tous les critères) ou `any` (au moins un). Au plus 20 critères :
+  - numérique : `{ kind: "range", metric, min, max }`, une borne au moins, bornes incluses, dans l'unité de l'API (% ; euros pour `marketCapEur` ; ratio brut) ;
+  - de liste : `{ kind: "list", field, values }`, sur `market`, `index`, `sector` ou `consensus`.
+- **Catalogue** : 15 indicateurs de la couche légère (`marketCapEur`, `dayChangePct`, `pe`, `forwardPe`, `priceToBook`, `dividendYield`, `recommendationScore`, `vol10`, `vol30`, `vol50`, `perf1m`, `perf3m`, `fromHigh52w`, `fromLow52w`, `fromMa200`) et 11 de la dernière fiche complète (`peg`, `upsidePct`, `analystCount`, `revenueGrowth`, `earningsGrowth`, `grossMargin`, `operatingMargin`, `profitMargin`, `returnOnEquity`, `debtToEquity`, `beta`). PER, rendement et score viennent de la couche légère, la plus fraîche.
+- **Données manquantes** : une donnée inconnue ne remplit jamais un critère. `missingData` compte les valeurs écartées dont au moins un critère n'a pu être évalué.
+- **Tri et pagination** : `sort` = `name` ou un indicateur (`marketCapEur` par défaut), `order` (`desc` par défaut), valeurs absentes en fin de liste ; `limit` de 1 à 500 (20 par défaut).
+- **`universe`** : `{ lastRefreshedAt, refreshing, fx, deep }`, comme `GET /api/universe`. Le front réinterroge toutes les 2,5 s tant que `refreshing` vaut `true`.
+- Une erreur 422 est renvoyée pour un indicateur, un champ, un marché, un indice ou un consensus inconnu, des bornes absentes ou inversées, plus de 20 critères ou un `limit` hors de 1 à 500.
+- Une erreur 404 est renvoyée pour un ticker absent des listes d'indices.
+
+| Endpoint | Réponse |
+|---|---|
+| `GET /api/macro` | `{ lastRefreshedAt, refreshing, markets, economy }` : l'onglet Macro. |
+
+- **`markets`** : 5 groupes, 26 séries (indices actions, taux américains, devises et crypto, matières premières, risque). Chaque série porte son niveau et sa date, les variations 1 j, 1 sem., 1 mois, YTD et 1 an (en % pour les cours, en points de base pour les taux et écarts de taux) et son historique sur 1 an.
+- **`economy`** : 3 groupes, 10 indicateurs (croissance et emploi, inflation, politique monétaire), avec dernière valeur et période, précédente, écart, valeur d'il y a un an et historique sur 2 ans. L'inflation est un glissement sur 1 an, les créations d'emplois une variation mensuelle ; pour un taux directeur, la période est la date du dernier changement.
+- **Sources** : Yahoo (1 cotation et 2 historiques groupés) et FRED (13 CSV, une requête à la fois, espacées d'une seconde : FRED coupe les rafales). Environ 20 s en tout.
+- **Fraîcheur** : 24 h, rafraîchissement en arrière-plan, réponse immédiate avec `refreshing: true`, une série en échec garde ses valeurs (`stale`). Le front réinterroge toutes les 2,5 s tant que `refreshing` vaut `true`.
+- **Donnée non publiée** : octobre 2025 manque sur FRED pour le CPI et le chômage américains. Le glissement annuel du CPI d'octobre 2026 est donc incalculable, et l'onglet montre septembre 2026, avec sa période.
+
+| `GET /api/news` | `{ lastRefreshedAt, refreshing, totalCount, matchCount, items }` : l'onglet News (en anglais, filtré par importance). |
+
+- **Sources** : proxies Yahoo Finance (indices, taux, matières premières, dollar) et flux RSS financiers publics (Fed, BCE, médias financiers), dédupliqués par URL canonique et similarité de titre.
+- **Scoring** : classement et note d'importance de 1 à 5 via TypeSafe **Jev** (`TYPESAFE_API_KEY`) avec repli déterministe.
+- **Fraîcheur** : 2 h, rafraîchissement non bloquant en arrière-plan, délai de 15 min après échec total. CLI : `python -m app.cli refresh news`.
+
+- La documentation interactive est disponible sur `/docs`, une fois le serveur lancé.
+
+## Feuille de route
+
+| # | Change | Contenu | Statut |
+|---|---|---|---|
+| 1 | `add-market-data-layer` | Backend : données, calculs, cache, API | **Fait** (archivé le 2026-11-27) |
+| 2 | Tableau screener | Sélecteur marché puis indice, tableau avec toutes les colonnes, barre de consensus, chargement progressif. Une infobulle par colonne explique l'importance de l'indicateur et nos choix le concernant. Skeleton en basse priorité. | **Fait** (archivé le 2026-11-27) |
+| 3 | `add-search-filters` | Recherche par nom ou ticker, filtres simples (secteur, consensus, potentiel positif) appliqués par le serveur à tout l'indice. Les filtres avancés (plages de valeurs) restent à proposer. | **Fait** (archivé le 2026-11-30) |
+| 4 | Résumé agrégé, couleurs et pagination | Bandeau de moyennes (PER, rendement, consensus, Vol. 30 j, potentiel) sur tout l'indice. Une société sans dividende compte pour 0 %, car on simule un portefeuille ; un rendement inconnu est exclu. S'y ajoutent la colonne Var. j, l'échelle de couleur des valeurs connotées, et le tri et la pagination par 20 côté serveur. | **Fait** (archivé le 2026-11-27) |
+| — | `add-tabs-sectors` | Onglets Dashboard et Secteurs sous la synthèse, avec une URL par onglet. L'onglet Secteurs montre une ligne par secteur : poids, variation du jour et moyennes de la synthèse, avec les filtres en cours. Un clic sur un secteur ouvre le Screener filtré. | **Fait** (archivé le 2026-11-30) |
+| 5 | `add-corporate-calendar` | Onglet Calendrier corporate : résultats et ex-dividendes à venir, par jour, sur 7, 30 ou 90 jours, avec les filtres en cours. | **Fait** (archivé le 2026-12-01) |
+| 6 | Page d'une valeur | Page `/valeur/{ticker}`, ouverte depuis le tableau : indicateurs, graphique de cours sur 6 mois, évolution du consensus et fourchette des objectifs, données approfondies colorées, actualités. Le retour au tableau conserve l'indice, le tri et les lignes chargées. | **Fait** (archivé le 2026-11-27) |
+| 7 | Lisibilité | Échelle typographique relevée d'un cran, trois niveaux de titre (section, groupe, paire) et espacements desserrés. | **Fait** (archivé le 2026-11-30) |
+| 8 | `summary-buy-count` | La tuile Consensus de la synthèse devient « Au moins Buy » : le nombre de valeurs dont le consensus est Buy ou Strong Buy. | **Fait** (archivé le 2026-12-01) |
+| 8b | `refine-table-dates` | DIV% non coloré, dates au format « 11 dec 27 », tableaux en 13 px avec 24 px entre colonnes. | **Fait** (archivé le 2026-12-01) |
+| 8c | `compact-market-cap` | Capitalisation compacte dans chaque cellule (« 5,17 T$ », « 84,3 Md€ »), avec unité et symbole de la devise ; en-tête « Cap. » sans unité. | **Fait** (archivé le 2026-12-01) |
+| 9a | `add-universe-refresh` | Couche légère de tout l'univers (542 valeurs) par appels groupés, soit une trentaine de requêtes par jour : cotation, valorisation, consensus, volatilités, performances, capitalisation en euros et taux de change. | **Fait** (archivé le 2026-12-01) |
+| 9b | `add-deep-data-trickle` | Fiches complètes de tout l'univers rafraîchies au compte-gouttes en arrière-plan : une valeur toutes les 3 s, pause pendant un rafraîchissement de marché ou après une limitation. | **Fait** (archivé le 2026-12-01) |
+| 9c | `add-stock-screener` | Onglet Screener (`/screener`, 2e onglet) sur tous les marchés : constructeur de critères (plages, listes, ET / OU) sur 26 indicateurs, montants en euros toujours indiqués, valeurs écartées faute de données signalées. | **Fait** (archivé le 2026-12-01) |
+| 9d | `add-screener-presets` | Six screens prédéfinis (Value, Rendement, GARP, Momentum, Qualité, Plébiscitées), et screens enregistrés dans le navigateur (`localStorage`, 50 au plus). Le 2026-12-01, sur l'univers réel, chaque screen prédéfini retient des valeurs : de 38 (Rendement) à 214 (Plébiscitées). | **Fait** (archivé le 2026-12-01) |
+| 10 | `add-macro-dashboard` | Onglet Macro (`/macro`, dernier onglet) : 26 séries de marché (indices, taux, devises, matières premières, risque) et 10 indicateurs économiques (croissance, inflation, taux directeurs), avec variations, courbes et infobulles. Deuxième source de données : FRED. | **Fait** (à archiver) |
+| 11 | `add-market-news` | Onglet News (`/news`, en anglais) : agrégation marché (proxies Yahoo + RSS), déduplication, scoring Jev/déterministe, cache SQLite 2 h, liens vers `/valeur/{ticker}` et passerelle Terminal. | **Fait** (à archiver) |
+| Plus tard | | Calendrier des publications économiques (source candidate : l'export hebdomadaire de Forex Factory, sans le chiffre publié et sans licence documentée), baskets sur mesure (filtres, thèmes, chat IA), page d'une valeur enrichie (profil, autres périodes, états financiers), portefeuilles, comptes et profils | |
+
+## Points d'attention
+
+- **API Yahoo non officielle** : elle peut changer ou rate-limiter. Tout l'accès à Yahoo est isolé dans un seul module, pour pouvoir changer de fournisseur.
+- **Devises mélangées** : les capitalisations ne sont pas comparables d'une devise à l'autre. Ce point sera à traiter pour le résumé agrégé.
+  - Les valeurs londoniennes cotent en pence, mais leur capitalisation est en GBP.
+  - L'EPS est dans la devise de reporting de la société, qui peut différer de celle du cours (HSBC : USD, pour un cours en pence).
+- **Dividende à 0 % à tort** : si Yahoo omet les champs de dividende d'une société qui en verse un, elle ressortira à 0 %. La vérification finale de l'implémentation contrôle ces cas.
+
+## Où trouver le détail
+
+- Specs en vigueur (elles font foi) : [openspec/specs/](openspec/specs/)
+- Changes archivés (proposition, design, tâches) : [openspec/changes/archive/](openspec/changes/archive/)
+- Backend : [backend/README.md](backend/README.md)
+- Frontend : [frontend/README.md](frontend/README.md)
+- Change en cours, à archiver : [add-macro-dashboard](openspec/changes/add-macro-dashboard/) (n° 10).
+- Direction artistique : [DESIGN.md](DESIGN.md)

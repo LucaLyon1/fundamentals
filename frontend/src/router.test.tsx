@@ -1,0 +1,90 @@
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { Link } from './components/Link'
+import { isIndexTab, isTab, navigate, parseRoute, stockPath, useRoute } from './router'
+
+afterEach(() => window.history.replaceState(null, '', '/'))
+
+describe('routeur', () => {
+  it('lit les chemins des deux écrans', () => {
+    expect(parseRoute('/')).toEqual({ name: 'table' })
+    expect(parseRoute('/valeur/HSBA.L')).toEqual({ name: 'stock', ticker: 'HSBA.L' })
+    expect(parseRoute('/valeur/BRK-B/')).toEqual({ name: 'stock', ticker: 'BRK-B' })
+    expect(parseRoute('/valeur/7203.T')).toEqual({ name: 'stock', ticker: '7203.T' })
+    expect(parseRoute('/autre')).toEqual({ name: 'table' })
+  })
+
+  it('lit le chemin de l’onglet Secteurs', () => {
+    expect(parseRoute('/secteurs')).toEqual({ name: 'sectors' })
+    expect(parseRoute('/secteurs/')).toEqual({ name: 'sectors' })
+    expect(parseRoute('/secteurs/x')).toEqual({ name: 'table' })
+    expect(parseRoute('/calendrier')).toEqual({ name: 'calendar' })
+    expect(parseRoute('/calendrier/')).toEqual({ name: 'calendar' })
+    expect(parseRoute('/inconnu')).toEqual({ name: 'table' })
+  })
+
+  it('distingue les onglets d’un indice de la page d’une valeur', () => {
+    expect(isIndexTab({ name: 'table' })).toBe(true)
+    expect(isIndexTab({ name: 'sectors' })).toBe(true)
+    expect(isIndexTab({ name: 'calendar' })).toBe(true)
+    expect(isIndexTab({ name: 'stock', ticker: 'AAPL' })).toBe(false)
+  })
+
+  it('le Screener est un onglet, mais pas un onglet de l’indice', () => {
+    expect(parseRoute('/screener')).toEqual({ name: 'screener' })
+    expect(parseRoute('/screener/')).toEqual({ name: 'screener' })
+    expect(isTab({ name: 'screener' })).toBe(true)
+    expect(isIndexTab({ name: 'screener' })).toBe(false)
+    expect(isTab({ name: 'table' })).toBe(true)
+    expect(isTab({ name: 'stock', ticker: 'AAPL' })).toBe(false)
+  })
+
+  it('Macro est un onglet, mais pas un onglet de l’indice', () => {
+    expect(parseRoute('/macro')).toEqual({ name: 'macro' })
+    expect(parseRoute('/macro/')).toEqual({ name: 'macro' })
+    expect(parseRoute('/macro/x')).toEqual({ name: 'table' })
+    expect(isTab({ name: 'macro' })).toBe(true)
+    expect(isIndexTab({ name: 'macro' })).toBe(false)
+  })
+
+  it('News is a global tab, not an index tab', () => {
+    expect(parseRoute('/news')).toEqual({ name: 'news' })
+    expect(parseRoute('/news/')).toEqual({ name: 'news' })
+    expect(parseRoute('/news/x')).toEqual({ name: 'table' })
+    expect(isTab({ name: 'news' })).toBe(true)
+    expect(isIndexTab({ name: 'news' })).toBe(false)
+  })
+
+  it('encode le ticker dans le chemin', () => {
+    expect(stockPath('AAPL')).toBe('/valeur/AAPL')
+    expect(parseRoute(stockPath('A/B'))).toEqual({ name: 'stock', ticker: 'A/B' })
+  })
+
+  it('suit navigate() et le bouton retour (popstate)', () => {
+    const { result } = renderHook(() => useRoute())
+    expect(result.current).toEqual({ name: 'table' })
+    act(() => navigate('/valeur/AAPL'))
+    expect(result.current).toEqual({ name: 'stock', ticker: 'AAPL' })
+    act(() => {
+      window.history.replaceState(null, '', '/')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(result.current).toEqual({ name: 'table' })
+  })
+
+  it('clic simple : navigation interne', () => {
+    render(<Link to="/valeur/AAPL">Apple</Link>)
+    const link = screen.getByRole('link', { name: 'Apple' })
+    expect(link).toHaveAttribute('href', '/valeur/AAPL')
+    const notPrevented = fireEvent.click(link, { button: 0 })
+    expect(notPrevented).toBe(false) // preventDefault : pas de rechargement
+    expect(window.location.pathname).toBe('/valeur/AAPL')
+  })
+
+  it('clic avec Ctrl : comportement natif (nouvel onglet), pas de navigation interne', () => {
+    render(<Link to="/valeur/AAPL">Apple</Link>)
+    const notPrevented = fireEvent.click(screen.getByRole('link', { name: 'Apple' }), { button: 0, ctrlKey: true })
+    expect(notPrevented).toBe(true)
+    expect(window.location.pathname).toBe('/')
+  })
+})

@@ -1,0 +1,163 @@
+# Spec Delta
+
+## Purpose
+
+Présente une valeur en détail, sur une page à elle, ouverte depuis le tableau : ses indicateurs, sa trajectoire de cours, le consensus des analystes dans le temps, ses données approfondies et son actualité.
+
+## ADDED Requirements
+
+### Requirement: URL de la page
+La page d'une valeur SHALL avoir l'URL `/valeur/{ticker}`, avec le ticker encodé pour l'URL. Ouvrir cette URL directement, recharger la page ou la partager affiche la page de la valeur.
+
+#### Scenario: Ouverture directe
+- **WHEN** l'utilisateur ouvre `http://localhost:5173/valeur/HSBA.L` dans un nouvel onglet
+- **THEN** la page de HSBC s'affiche
+
+#### Scenario: Titre de l'onglet
+- **WHEN** la page de `AAPL` est affichée
+- **THEN** le titre de l'onglet est « Apple Inc. (AAPL) · Fundamentals »
+
+### Requirement: Retour au tableau
+La page SHALL proposer, en haut, un lien « ← » suivi du nom de l'indice. Ce lien, comme le bouton retour du navigateur, ramène au tableau dans l'état où l'utilisateur l'a quitté : marché, indice, tri et nombre de lignes chargées. Si la page a été ouverte directement, le lien mène au premier indice de la valeur, dans le tri par défaut.
+
+#### Scenario: Retour après consultation
+- **WHEN** l'utilisateur a chargé 40 lignes du Nasdaq 100 triées par PER, ouvre la page de `AMD`, puis clique sur « ← Nasdaq 100 »
+- **THEN** le tableau du Nasdaq 100 réapparaît, trié par PER, avec 40 lignes
+
+#### Scenario: Retour après ouverture directe
+- **WHEN** l'utilisateur a ouvert `/valeur/AAPL` directement, puis clique sur le lien de retour
+- **THEN** le tableau du S&P 100 s'affiche, trié par capitalisation décroissante
+
+#### Scenario: Changement d'indice depuis la page
+- **WHEN** l'utilisateur, sur la page d'une valeur, choisit un autre indice dans la barre supérieure
+- **THEN** le tableau de cet indice s'affiche
+
+### Requirement: Valeur introuvable
+Pour un ticker absent de l'univers, la page SHALL afficher « Valeur introuvable » et le lien de retour au tableau.
+
+#### Scenario: Ticker inconnu
+- **WHEN** l'utilisateur ouvre `/valeur/ZZZZ`
+- **THEN** la page affiche « Valeur introuvable » et un lien vers le tableau
+
+### Requirement: En-tête de la valeur
+L'en-tête SHALL afficher le nom (titre d'écran, 20 px), le ticker en micro, le secteur, la dernière clôture en chiffre clé suivie du code de sa devise, la variation du jour au format de la colonne Var. j, et la date de clôture.
+
+#### Scenario: En-tête d'Apple
+- **WHEN** la page de `AAPL` est affichée, avec une clôture à 355,58 USD au 25/11/2026 en hausse de 0,43 %
+- **THEN** l'en-tête montre « Apple Inc. », « AAPL », « Technology », « 355,58 USD », « ▲ +0,4 % » et « Clôture du 25/11/2026 »
+
+### Requirement: Indicateurs de la valeur
+La page SHALL reprendre, groupés par famille, les indicateurs du tableau : Cap., Vol. 10/20/30/50 j, PER, EPS, PEG, Rendement, Ex-date, Consensus, Objectif, Potentiel et Résultats. Formats, précision, cellule de consensus, valeurs absentes et échelle de couleur sont ceux du tableau. Les montants sont suivis du code de la devise de la valeur.
+
+#### Scenario: Indicateurs colorés
+- **WHEN** la page d'une valeur au PEG de 0,8 est affichée
+- **THEN** son PEG s'affiche « 0,8 » dans le cran « très favorable »
+
+### Requirement: Graphique de cours
+La page SHALL tracer les clôtures de `history` en une ligne de 2 px, avec un lavis à 10 % dessous. La ligne est verte Hausse `#4CCB8A` si la dernière clôture est supérieure ou égale à la première, rouge Baisse `#F26B5E` sinon. Le titre du graphique indique la variation sur la période, par exemple « +12,4 % sur 6 mois ».
+
+#### Scenario: Valeur en hausse sur 6 mois
+- **WHEN** la première clôture de l'historique vaut 200 et la dernière 224,80
+- **THEN** la ligne est verte et le titre indique « +12,4 % sur 6 mois »
+
+#### Scenario: Historique indisponible
+- **WHEN** `history` est vide
+- **THEN** la zone du graphique affiche « Historique indisponible jusqu'au prochain rafraîchissement du marché »
+
+### Requirement: Axes et grille du graphique
+Le graphique SHALL porter un axe des cours de 4 à 6 graduations rondes, et un axe des dates graduées par mois (« juin », « juil. »…), en Texte 3. Les lignes de grille sont des traits pleins de 1 px en Filet `#232A31`. La dernière clôture est marquée d'un point de 8 px et de sa valeur.
+
+#### Scenario: Graduations
+- **WHEN** les clôtures vont de 243 à 361
+- **THEN** l'axe des cours porte des graduations rondes, par exemple 250, 275, 300, 325, 350
+
+### Requirement: Lecture du graphique au survol et au clavier
+Au survol, un réticule vertical SHALL se caler sur la séance la plus proche et une infobulle afficher sa date (JJ/MM/AAAA) et sa clôture. Le graphique est focalisable ; les flèches gauche et droite déplacent le réticule de séance en séance. Un lien « Voir les données » déplie le tableau des clôtures.
+
+#### Scenario: Survol
+- **WHEN** l'utilisateur survole le graphique au niveau du 14/10/2026
+- **THEN** le réticule se place sur cette séance, et l'infobulle affiche « 14/10/2026 » et la clôture de ce jour
+
+#### Scenario: Clavier
+- **WHEN** le graphique a le focus et l'utilisateur appuie sur la flèche gauche
+- **THEN** le réticule passe à la séance précédente, et l'infobulle est mise à jour
+
+### Requirement: Évolution du consensus
+La section Consensus SHALL afficher, pour chaque mois de `consensusTrend`, une barre empilée Achat / Conserver / Vente (mêmes regroupements et couleurs que la barre du tableau), avec le libellé du mois (« Mois en cours », « −1 mois »…) et les nombres de votes.
+
+#### Scenario: Quatre mois
+- **WHEN** `consensusTrend` contient 4 mois
+- **THEN** la section affiche 4 barres, de « −3 mois » à « Mois en cours »
+
+### Requirement: Fourchette des objectifs
+La section Consensus SHALL représenter `targetRange` sur un axe horizontal allant de l'objectif bas à l'objectif haut, avec un repère pour l'objectif moyen et un pour la dernière clôture, chacun étiqueté de sa valeur. Si la fourchette est incomplète, elle n'est pas tracée et les valeurs connues sont listées.
+
+#### Scenario: Clôture dans la fourchette
+- **WHEN** `targetRange` vaut 250 / 345,63 / 355 / 425 et la clôture 355,58
+- **THEN** l'axe va de 250 à 425, avec un repère « Objectif moyen 345,63 » et un repère « Clôture 355,58 »
+
+### Requirement: Données approfondies
+La section Données approfondies SHALL afficher les champs de `details`, groupés en Croissance (CA, bénéfices), Rentabilité (marges brute, opérationnelle, nette ; ROE), Bilan (CA total, dette, trésorerie, dette / fonds propres, free cash flow) et Risque (bêta, plus haut et plus bas 52 semaines). Les montants s'affichent en milliards, à 1 décimale, avec le code de la devise des comptes.
+
+#### Scenario: Données affichées
+- **WHEN** `details.totalRevenue` vaut 478 834 000 000 et la devise des comptes est USD
+- **THEN** la ligne CA affiche « 478,8 Md USD »
+
+#### Scenario: Données indisponibles
+- **WHEN** `details` vaut `null`
+- **THEN** la section affiche « Données indisponibles jusqu'au prochain rafraîchissement du marché »
+
+### Requirement: Seuils de la croissance et des marges
+La croissance du CA et des bénéfices, la marge opérationnelle, la marge nette et le ROE SHALL être colorés selon ces seuils (en %). La marge brute n'est pas colorée.
+
+| Cran | Croissance | Marge opé. | Marge nette | ROE |
+|---|---|---|---|---|
+| Très favorable | ≥ 15 | ≥ 25 | ≥ 20 | ≥ 20 |
+| Favorable | ≥ 5 | ≥ 15 | ≥ 10 | ≥ 12 |
+| Neutre | ≥ 0 | ≥ 5 | ≥ 3 | ≥ 5 |
+| Défavorable | ≥ −10 | ≥ 0 | ≥ 0 | ≥ 0 |
+| Très défavorable | < −10 | < 0 | < 0 | < 0 |
+
+#### Scenario: Marge opérationnelle élevée
+- **WHEN** `details.operatingMargin` vaut 33,0
+- **THEN** elle s'affiche dans le cran « très favorable »
+
+#### Scenario: Chiffre d'affaires en recul
+- **WHEN** `details.revenueGrowth` vaut −4,0
+- **THEN** elle s'affiche dans le cran « défavorable »
+
+### Requirement: Seuils du bilan et du risque
+La dette / fonds propres, le free cash flow et le bêta SHALL être colorés ainsi :
+- dette / fonds propres : favorable de 0 à 0,5, neutre jusqu'à 1,5, défavorable jusqu'à 3, très défavorable au-delà ou si négatif ;
+- free cash flow : défavorable s'il est négatif, neutre sinon ;
+- bêta : favorable sous 0,8, neutre de 0,8 à moins de 1,3, défavorable de 1,3 à moins de 1,8, très défavorable à partir de 1,8.
+
+#### Scenario: Endettement modéré
+- **WHEN** `details.debtToEquity` vaut 0,84
+- **THEN** il s'affiche « 0,84 » dans le cran « neutre »
+
+#### Scenario: Fonds propres négatifs
+- **WHEN** `details.debtToEquity` vaut −2,1
+- **THEN** il s'affiche dans le cran « très défavorable »
+
+### Requirement: Actualités
+La section Actualités SHALL lister `news.items`. Chaque article montre son titre en lien (nouvel onglet, `rel="noopener noreferrer"`), sa source, sa date et heure locales (JJ/MM/AAAA HH:MM) et son résumé tronqué à deux lignes. Pendant une récupération, la section indique « Chargement des actualités… ». Sans article, elle indique « Aucune actualité récente ».
+
+#### Scenario: Article
+- **WHEN** `news.items` contient un article de « Yahoo Finance » publié le 2026-11-27 à 13:41 UTC
+- **THEN** la section affiche son titre en lien, « Yahoo Finance » et « 27/11/2026 14:41 » à Paris
+
+#### Scenario: Liste vide
+- **WHEN** `news.items` est vide et `news.refreshing` vaut `false`
+- **THEN** la section indique « Aucune actualité récente »
+
+### Requirement: Chargement de la page
+Tant que la dernière réponse a `refreshing` = `true` ou `news.refreshing` = `true`, la page SHALL redemander l'endpoint de la valeur toutes les 2,5 s, et mettre à jour ses sections. L'interrogation s'arrête quand les deux valent `false`, ou quand l'utilisateur quitte la page.
+
+#### Scenario: Actualités qui arrivent
+- **WHEN** la page s'ouvre avec `news.refreshing` = `true`
+- **THEN** la page interroge l'API jusqu'à ce que `news.refreshing` vaille `false`, puis affiche les articles sans action de l'utilisateur
+
+#### Scenario: Départ de la page
+- **WHEN** l'utilisateur revient au tableau pendant une interrogation
+- **THEN** plus aucune requête n'est envoyée pour cette valeur

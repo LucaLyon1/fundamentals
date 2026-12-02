@@ -1,0 +1,57 @@
+/* Jetons de la direction artistique « Graphite » (DESIGN.md). */
+:root {
+  /* Surfaces et texte */
+  --bg: #0b0e11;
+  --panel: #12161a;
+  --hover: #191e23;
+  --rule: #232a31;
+  --rule-strong: #2f373f;
+  --text-1: #e8ebee;
+  --text-2: #a3acb5;
+  --text-3: #7f8993;
+
+  /* Marché · variation du jour */
+  --up: #4ccb8a;
+  --down: #f26b5e;
+
+  /* Échelle des valeurs connotées (PER, PEG, EPS, rendement, potentiel) */
+  --tone-very-good: #4ccb8a;
+  --tone-good: #a6e4c3;
+  --tone-neutral: var(--text-1);
+  --tone-bad: #f6a89f;
+  --tone-very-bad: #f26b5e;
+
+  /* Analystes · crans de consensus */
+  --cons-strong-buy: #2fd27f; /* vert franc */
+  --cons-buy: #95eab5; /* vert clair */
+  --cons-hold: #f5a04a; /* orange */
+  --cons-sell: #ff6b5b; /* rouge */
+  --cons-strong-sell: #ff4d4f; /* rouge vif */
+  /* Barre de répartition */
+  --bar-buy: var(--cons-strong-buy);
+  --bar-hold: var(--cons-hold);
+  --bar-sell: var(--cons-sell);
+  /* Repère de l'objectif de cours moyen (page d'une valeur) */
+  --target-mean: #8e90ff;
+  /* Messages d'erreur */
+  --amber: #e9b35a;
+
+  /* Typographie */
+  --font: 'Archivo Variable', system-ui, sans-serif;
+  --fs-key: 28px;
+  --fs-title: 24px;
+  --fs-section: 16px;
+  --fs-cell: 14px;
+  --fs-header: 12px;
+  --fs-micro: 12px;
+  /* Tableaux : un cran sous le texte courant, pour aérer les lignes et les colonnes */
+  --fs-table: 13px;
+  --fs-table-header: 11px;
+  --lh-text: 1.45;
+
+  /* Rythme */
+  --row-h: 56px; /* densité compacte : nom et ticker sur deux lignes, avec de l'air */
+  --gutter: 16px;
+  --cell-pad: 12px; /* de part et d'autre d'une cellule : 24 px entre deux colonnes */
+  --section-gap: 24px; /* entre les blocs d'un écran */
+}

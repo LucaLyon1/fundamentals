@@ -1,0 +1,508 @@
+/** Contrat de l'API (specs market-universe, stock-snapshot, market-data-refresh). */
+
+export interface IndexInfo {
+  id: string
+  label: string
+  count: number
+  currency: string
+}
+
+export interface Market {
+  id: string
+  label: string
+  indices: IndexInfo[]
+}
+
+export interface Breakdown {
+  strongBuy: number
+  buy: number
+  hold: number
+  sell: number
+  strongSell: number
+}
+
+export type RecommendationLabel = 'strong_buy' | 'buy' | 'hold' | 'sell' | 'strong_sell'
+export type DataStatus = 'ok' | 'stale' | 'unavailable'
+
+export interface Stock {
+  ticker: string
+  name: string
+  sector: string | null
+  currency: string | null
+  financialCurrency: string | null
+  indices: string[]
+  pe: number | null
+  eps: number | null
+  peg: number | null
+  marketCap: number | null
+  dividendYield: number | null
+  exDividendDate: string | null
+  recommendationScore: number | null
+  recommendationLabel: RecommendationLabel | null
+  analystCount: number | null
+  recommendationBreakdown: Breakdown | null
+  targetPrice: number | null
+  lastClose: number | null
+  lastCloseDate: string | null
+  dayChange: number | null
+  dayChangePct: number | null
+  upside: number | null
+  upsidePct: number | null
+  vol10: number | null
+  vol20: number | null
+  vol30: number | null
+  vol50: number | null
+  nextEarningsDate: string | null
+  dataStatus: DataStatus
+  asOf: string | null
+}
+
+/** Moyenne de la synthèse et nombre de valeurs prises en compte. */
+export interface Mean {
+  value: number | null
+  count: number
+}
+
+export interface IndexSummary {
+  pe: Mean
+  dividendYield: Mean
+  recommendationScore: Mean
+  recommendationLabel: RecommendationLabel | null
+  /** Valeurs au moins Buy (`value`), parmi celles qui ont un consensus (`count`). */
+  buyCount: Mean
+  vol30: Mean
+  upsidePct: Mean
+}
+
+/** Secteur de l'indice et son nombre de valeurs (spec index-filters). */
+export interface Sector {
+  name: string
+  count: number
+}
+
+export interface IndexStocks {
+  market: string
+  index: string
+  lastRefreshedAt: string | null
+  refreshing: boolean
+  total: number
+  okCount: number
+  lastCloseDate: string | null
+  summary: IndexSummary
+  /** Secteurs de tout l'indice, filtres ignorés. */
+  sectors: Sector[]
+  /** Nombre de valeurs retenues par les filtres. */
+  matchCount: number
+  stocks: Stock[]
+}
+
+/** Recherche et filtres simples (spec index-filters). */
+export interface Filters {
+  q: string
+  sectors: string[]
+  consensus: RecommendationLabel[]
+  positiveUpside: boolean
+}
+
+export const NO_FILTERS: Filters = { q: '', sectors: [], consensus: [], positiveUpside: false }
+
+export function hasActiveFilter(f: Filters): boolean {
+  return f.q.trim() !== '' || f.sectors.length > 0 || f.consensus.length > 0 || f.positiveUpside
+}
+
+/** Paramètres de filtre de l'API ; les filtres vides ou faux sont omis. */
+export function appendFilters(params: URLSearchParams, f: Filters) {
+  const q = f.q.trim()
+  if (q) params.set('q', q)
+  for (const s of f.sectors) params.append('sector', s)
+  for (const c of f.consensus) params.append('consensus', c)
+  if (f.positiveUpside) params.set('positiveUpside', 'true')
+}
+
+/** Clés de tri acceptées par l'API (spec stock-snapshot, « Clés de tri »). */
+export type SortKey =
+  | 'name' | 'sector' | 'lastClose' | 'dayChangePct' | 'marketCap' | 'vol10' | 'vol20' | 'vol30' | 'vol50'
+  | 'pe' | 'eps' | 'peg' | 'dividendYield' | 'exDividendDate' | 'recommendationScore' | 'targetPrice'
+  | 'upsidePct' | 'nextEarningsDate'
+
+export type SortOrder = 'asc' | 'desc'
+
+export interface StocksQuery {
+  limit: number
+  sort: SortKey
+  order: SortOrder
+  filters: Filters
+}
+
+export class ApiError extends Error {
+  /** Statut HTTP, ou `null` si l'API n'a pas répondu. */
+  readonly status: number | null
+
+  constructor(message: string, status: number | null = null) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(url, { signal })
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    throw new ApiError("L'API ne répond pas.")
+  }
+  if (!response.ok) throw new ApiError(`L'API a renvoyé une erreur (${response.status}).`, response.status)
+  return (await response.json()) as T
+}
+
+async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+    })
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    throw new ApiError("L'API ne répond pas.")
+  }
+  if (!response.ok) throw new ApiError(`L'API a renvoyé une erreur (${response.status}).`, response.status)
+  return (await response.json()) as T
+}
+
+export function fetchMarkets(signal?: AbortSignal): Promise<Market[]> {
+  return getJson<Market[]>('/api/markets', signal)
+}
+
+/** Les `limit` premières valeurs retenues par les filtres, triées par l'API sur tout l'indice. */
+export function fetchIndexStocks(market: string, index: string, query: StocksQuery, signal?: AbortSignal): Promise<IndexStocks> {
+  const params = new URLSearchParams({ offset: '0', limit: String(query.limit), sort: query.sort, order: query.order })
+  appendFilters(params, query.filters)
+  return getJson<IndexStocks>(`/api/markets/${market}/indices/${index}/stocks?${params}`, signal)
+}
+
+// --- Onglet Secteurs (spec sector-overview) -----------------------------------
+
+/** Agrégats d'un secteur, sur ses valeurs retenues par les filtres. */
+export interface SectorStats {
+  name: string
+  count: number
+  /** % de la capitalisation de tout l'indice, filtres ignorés ; null si elle est inconnue. */
+  weight: number | null
+  dayChangePct: Mean
+  summary: IndexSummary
+}
+
+export interface IndexSectors {
+  market: string
+  index: string
+  refreshing: boolean
+  sectors: SectorStats[]
+}
+
+export function fetchIndexSectors(market: string, index: string, filters: Filters, signal?: AbortSignal): Promise<IndexSectors> {
+  const params = new URLSearchParams()
+  appendFilters(params, filters)
+  return getJson<IndexSectors>(`/api/markets/${market}/indices/${index}/sectors?${params}`, signal)
+}
+
+// --- Onglet Calendrier corporate (spec corporate-calendar) ------------------
+
+/** Horizons proposés, en jours. */
+export const CALENDAR_HORIZONS = [7, 30, 90] as const
+export type CalendarDays = (typeof CALENDAR_HORIZONS)[number]
+
+export interface CalendarEvent {
+  date: string
+  type: 'earnings' | 'exDividend'
+  stock: Stock
+}
+
+export interface IndexCalendar {
+  market: string
+  index: string
+  refreshing: boolean
+  /** Date du jour à Paris, et dernière date de l'horizon (bornes incluses). */
+  from: string
+  to: string
+  events: CalendarEvent[]
+}
+
+export function fetchIndexCalendar(
+  market: string, index: string, filters: Filters, days: CalendarDays, signal?: AbortSignal,
+): Promise<IndexCalendar> {
+  const params = new URLSearchParams({ days: String(days) })
+  appendFilters(params, filters)
+  return getJson<IndexCalendar>(`/api/markets/${market}/indices/${index}/calendar?${params}`, signal)
+}
+
+// --- Page d'une valeur (specs stock-details, stock-news) ------------------------
+
+export interface PricePoint {
+  date: string
+  close: number
+}
+
+export interface StockDetails {
+  totalRevenue: number | null
+  revenueGrowth: number | null
+  earningsGrowth: number | null
+  grossMargin: number | null
+  operatingMargin: number | null
+  profitMargin: number | null
+  returnOnEquity: number | null
+  totalDebt: number | null
+  totalCash: number | null
+  debtToEquity: number | null
+  freeCashflow: number | null
+  beta: number | null
+  fiftyTwoWeekHigh: number | null
+  fiftyTwoWeekLow: number | null
+}
+
+export interface ConsensusMonth extends Breakdown {
+  period: '-3m' | '-2m' | '-1m' | '0m'
+}
+
+export interface TargetRange {
+  low: number | null
+  mean: number | null
+  median: number | null
+  high: number | null
+}
+
+export interface NewsItem {
+  title: string
+  publisher: string | null
+  publishedAt: string
+  url: string
+  summary: string | null
+}
+
+export interface StockNews {
+  items: NewsItem[]
+  fetchedAt: string | null
+  refreshing: boolean
+}
+
+export interface StockPageData {
+  market: string
+  indices: string[]
+  lastRefreshedAt: string | null
+  refreshing: boolean
+  stock: Stock
+  history: PricePoint[]
+  details: StockDetails | null
+  consensusTrend: ConsensusMonth[] | null
+  targetRange: TargetRange | null
+  news: StockNews
+}
+
+export function fetchStock(ticker: string, signal?: AbortSignal): Promise<StockPageData> {
+  return getJson<StockPageData>(`/api/stocks/${encodeURIComponent(ticker)}`, signal)
+}
+
+// --- Screener (spec stock-screener) ---------------------------------------------------
+
+/** Indicateurs de la couche légère de l'univers (spec universe-quotes). */
+export type LightMetric =
+  | 'marketCapEur' | 'dayChangePct' | 'pe' | 'forwardPe' | 'priceToBook' | 'dividendYield' | 'recommendationScore'
+  | 'vol10' | 'vol30' | 'vol50' | 'perf1m' | 'perf3m' | 'fromHigh52w' | 'fromLow52w' | 'fromMa200'
+/** Indicateurs tirés de la dernière fiche et des données approfondies. */
+export type DeepMetric =
+  | 'peg' | 'upsidePct' | 'analystCount' | 'revenueGrowth' | 'earningsGrowth' | 'grossMargin' | 'operatingMargin'
+  | 'profitMargin' | 'returnOnEquity' | 'debtToEquity' | 'beta'
+export type MetricId = LightMetric | DeepMetric
+export type ListField = 'market' | 'index' | 'sector' | 'consensus'
+export type ScreenerSort = 'name' | MetricId
+export type Match = 'all' | 'any'
+
+export interface RangeCriterion {
+  kind: 'range'
+  metric: MetricId
+  min?: number
+  max?: number
+}
+
+export interface ListCriterion {
+  kind: 'list'
+  field: ListField
+  values: string[]
+}
+
+export type Criterion = RangeCriterion | ListCriterion
+
+export interface ScreenerQuery {
+  match: Match
+  criteria: Criterion[]
+  sort: ScreenerSort
+  order: SortOrder
+  offset: number
+  limit: number
+}
+
+export type ScreenerStock = {
+  ticker: string
+  name: string
+  market: string
+  indices: string[]
+  sector: string | null
+  currency: string | null
+  recommendationLabel: RecommendationLabel | null
+  /** Date de la fiche approfondie ; null si la valeur n'a jamais été récupérée en profondeur. */
+  deepAsOf: string | null
+} & Record<MetricId, number | null>
+
+export interface FxRates {
+  date: string | null
+  /** Unités de chaque devise pour 1 €. */
+  rates: Record<string, number>
+}
+
+export interface DeepCoverage {
+  fresh: number
+  total: number
+  running: boolean
+}
+
+export interface UniverseStatus {
+  lastRefreshedAt: string | null
+  refreshing: boolean
+  fx: FxRates
+  deep: DeepCoverage
+}
+
+export interface ScreenerResult {
+  total: number
+  matchCount: number
+  /** Valeurs écartées dont au moins un critère n'a pu être évalué faute de donnée. */
+  missingData: number
+  universe: UniverseStatus
+  stocks: ScreenerStock[]
+}
+
+export function fetchScreener(query: ScreenerQuery, signal?: AbortSignal): Promise<ScreenerResult> {
+  return postJson<ScreenerResult>('/api/screener', query, signal)
+}
+
+// --- Macro (spec macro-dashboard) ----------------------------------------------
+
+export interface MacroPoint {
+  date: string
+  value: number
+}
+
+/** price : cours, variations en % colorées ; index : VIX, en % non colorées ; rate : taux en %, variations en pb ;
+ * spread : écart de taux en points de %, affiché et varié en pb. */
+export type MarketUnit = 'price' | 'index' | 'rate' | 'spread'
+
+export interface MarketSeries {
+  id: string
+  label: string
+  source: 'yahoo' | 'fred'
+  unit: MarketUnit
+  last: number | null
+  lastDate: string | null
+  change1d: number | null
+  change1w: number | null
+  change1m: number | null
+  changeYtd: number | null
+  change1y: number | null
+  history: MacroPoint[]
+  dataStatus: DataStatus
+  asOf: string | null
+}
+
+export interface EconomySeries {
+  id: string
+  label: string
+  zone: 'us' | 'ea'
+  source: 'fred'
+  frequency: 'monthly' | 'quarterly' | 'policy'
+  unit: 'percent' | 'thousands' | 'points'
+  last: number | null
+  /** 1er jour du mois ou du trimestre ; pour un taux directeur, date du dernier changement. */
+  period: string | null
+  previous: number | null
+  previousPeriod: string | null
+  /** En points de %, milliers ou points ; en pb pour un taux directeur. */
+  change: number | null
+  yearAgo: number | null
+  history: MacroPoint[]
+  dataStatus: DataStatus
+  asOf: string | null
+}
+
+export interface MacroGroup<S> {
+  id: string
+  label: string
+  series: S[]
+}
+
+export interface MacroStatus {
+  lastRefreshedAt: string | null
+  refreshing: boolean
+}
+
+export interface Macro extends MacroStatus {
+  markets: MacroGroup<MarketSeries>[]
+  economy: MacroGroup<EconomySeries>[]
+}
+
+export function fetchMacro(signal?: AbortSignal): Promise<Macro> {
+  return getJson<Macro>('/api/macro', signal)
+}
+
+// --- Market-wide News (spec market-news) ----------------------------------------
+
+export type NewsCategory = 'macro' | 'equities' | 'rates' | 'commodities_fx' | 'corporate' | 'geopolitics'
+export type ScoringMethod = 'jev' | 'deterministic'
+export type NewsSentiment = 'bullish' | 'neutral' | 'bearish'
+
+/** Cotation du jour d'une valeur liée à un article (couche légère de l'univers). */
+export interface NewsTicker {
+  ticker: string
+  name: string
+  currency: string | null
+  lastClose: number | null
+  dayChangePct: number | null
+}
+
+export interface MarketNewsItem {
+  id: string
+  title: string
+  summary: string | null
+  publisher: string | null
+  publishedAt: string
+  url: string
+  category: NewsCategory
+  importance: number
+  scoringMethod: ScoringMethod
+  whyItMatters: string | null
+  relatedTickers: string[]
+  sentiment: NewsSentiment
+  tickers: NewsTicker[]
+}
+
+export interface MarketNewsStatus {
+  lastRefreshedAt: string | null
+  refreshing: boolean
+}
+
+export interface MarketNewsResponse extends MarketNewsStatus {
+  totalCount: number
+  matchCount: number
+  items: MarketNewsItem[]
+}
+
+export function fetchMarketNews(
+  params: { categories?: NewsCategory[]; minImportance?: number; limit?: number },
+  signal?: AbortSignal,
+): Promise<MarketNewsResponse> {
+  const query = new URLSearchParams()
+  for (const cat of params.categories ?? []) query.append('category', cat)
+  if (params.minImportance != null) query.set('minImportance', String(params.minImportance))
+  if (params.limit != null) query.set('limit', String(params.limit))
+  const qs = query.toString()
+  return getJson<MarketNewsResponse>(qs ? `/api/news?${qs}` : '/api/news', signal)
+}

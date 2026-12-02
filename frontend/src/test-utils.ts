@@ -1,0 +1,202 @@
+import { vi } from 'vitest'
+import type {
+  Criterion, MetricId, ScreenerQuery, ScreenerResult, ScreenerStock, UniverseStatus,
+  IndexStocks, IndexSummary, Market, RecommendationLabel, Sector, SectorStats, SortKey, Stock, StockPageData,
+} from './api'
+import markets from './__fixtures__/markets.json'
+import { METRICS } from './screenerCatalog'
+
+type Handler = (url: string, init?: RequestInit) => unknown | Promise<unknown>
+
+/**
+ * Remplace `fetch` : chaque URL est servie par `handlers[chemin]`, query ignorée (sinon 404).
+ * Un handler fonction reçoit l'URL complète et les options de la requête (corps d'un POST). Renvoie le mock.
+ */
+export function mockApi(handlers: Record<string, Handler | unknown>) {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const h = handlers[url.split('?')[0]]
+    if (h === undefined) return { ok: false, status: 404, json: async () => ({}) } as Response
+    const body = typeof h === 'function' ? await (h as Handler)(url, init) : h
+    return { ok: true, status: 200, json: async () => body } as Response
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+export const MARKETS = markets as Market[]
+
+export function stock(overrides: Partial<Stock> = {}): Stock {
+  return {
+    ticker: 'AAA', name: 'Alpha Corp', sector: 'Technology', currency: 'USD', financialCurrency: 'USD',
+    indices: ['sp100'], pe: 20, eps: 5, peg: 1.5, marketCap: 1e11, dividendYield: 1.2,
+    exDividendDate: '2026-11-12', recommendationScore: 2.1, recommendationLabel: 'buy', analystCount: 10,
+    recommendationBreakdown: { strongBuy: 2, buy: 5, hold: 2, sell: 1, strongSell: 0 },
+    targetPrice: 120, lastClose: 100, lastCloseDate: '2026-11-26', dayChange: 0.5, dayChangePct: 0.5,
+    upside: 20, upsidePct: 20,
+    vol10: 20, vol20: 21, vol30: 22, vol50: 23, nextEarningsDate: '2027-01-28',
+    dataStatus: 'ok', asOf: '2026-11-27T11:00:00Z',
+    ...overrides,
+  }
+}
+
+const NO_MEAN = { value: null, count: 0 }
+export const EMPTY_SUMMARY: IndexSummary = {
+  pe: NO_MEAN, dividendYield: NO_MEAN, recommendationScore: NO_MEAN, recommendationLabel: null,
+  buyCount: NO_MEAN, vol30: NO_MEAN, upsidePct: NO_MEAN,
+}
+
+function sectorsOf(stocks: Stock[]): Sector[] {
+  const counts = new Map<string, number>()
+  for (const s of stocks) if (s.sector) counts.set(s.sector, (counts.get(s.sector) ?? 0) + 1)
+  return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+}
+
+/** Agrégats d'un secteur : Technology, 12 valeurs, 34,5 % de l'indice, sauf surcharge. */
+export function sectorStats(overrides: Partial<SectorStats> = {}): SectorStats {
+  return {
+    name: 'Technology', count: 12, weight: 34.5, dayChangePct: { value: 0.8, count: 12 },
+    summary: {
+      pe: { value: 31.2, count: 12 }, dividendYield: { value: 0.9, count: 12 },
+      recommendationScore: { value: 1.8, count: 12 }, recommendationLabel: 'buy', buyCount: { value: 9, count: 12 },
+      vol30: { value: 38.4, count: 12 }, upsidePct: { value: 14.2, count: 12 },
+    },
+    ...overrides,
+  }
+}
+
+/** Réponse d'indice ; les métadonnées sont déduites de `stocks` (tout l'indice) sauf surcharge. */
+export function indexStocks(market: string, index: string, stocks: Stock[], overrides: Partial<IndexStocks> = {}): IndexStocks {
+  const dates = stocks.map((s) => s.lastCloseDate).filter((d): d is string => d != null).sort()
+  return {
+    market, index, lastRefreshedAt: '2026-11-27T11:00:00Z', refreshing: false,
+    total: stocks.length,
+    okCount: stocks.filter((s) => s.dataStatus === 'ok').length,
+    lastCloseDate: dates.at(-1) ?? null,
+    summary: EMPTY_SUMMARY,
+    sectors: sectorsOf(stocks),
+    matchCount: stocks.length,
+    stocks,
+    ...overrides,
+  }
+}
+
+const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+
+/** Faux serveur : filtre, trie (valeurs nulles en fin de liste) et pagine `stocks` comme l'API. */
+export function serveIndex(market: string, index: string, stocks: Stock[], overrides: Partial<IndexStocks> = {}): Handler {
+  return (url) => {
+    const q = new URL(url, 'http://test').searchParams
+    const key = q.get('sort') as SortKey | null
+    const sign = q.get('order') === 'desc' ? -1 : 1
+    const text = fold(q.get('q') ?? '')
+    const sectors = q.getAll('sector')
+    const labels = q.getAll('consensus') as RecommendationLabel[]
+    let rows = stocks.filter((s) =>
+      (!text || fold(s.name).includes(text) || fold(s.ticker).includes(text))
+      && (sectors.length === 0 || (s.sector != null && sectors.includes(s.sector)))
+      && (labels.length === 0 || (s.recommendationLabel != null && labels.includes(s.recommendationLabel)))
+      && (q.get('positiveUpside') !== 'true' || (s.upsidePct ?? 0) > 0))
+    const matchCount = rows.length
+    if (key) {
+      const present = rows.filter((s) => s[key] != null)
+      present.sort((a, b) => {
+        const va = a[key]!, vb = b[key]!
+        return sign * (typeof va === 'string' ? va.localeCompare(vb as string, 'fr') : (va as number) - (vb as number))
+      })
+      rows = [...present, ...rows.filter((s) => s[key] == null)]
+    }
+    const offset = Number(q.get('offset') ?? 0)
+    const limit = q.has('limit') ? Number(q.get('limit')) : rows.length
+    return { ...indexStocks(market, index, stocks, overrides), matchCount, stocks: rows.slice(offset, offset + limit) }
+  }
+}
+
+/** Réponse de `GET /api/stocks/{ticker}` : Apple, historique de 200 à 224,80, sauf surcharge. */
+export function stockPage(overrides: Partial<StockPageData> = {}): StockPageData {
+  const history = Array.from({ length: 6 }, (_, i) => ({
+    date: ['2026-06-30', '2026-07-01', '2026-08-03', '2026-09-01', '2026-10-14', '2026-11-25'][i],
+    close: [200, 205, 210, 215, 220, 224.8][i],
+  }))
+  return {
+    market: 'us', indices: ['sp100', 'nasdaq100'], lastRefreshedAt: '2026-11-27T11:00:00Z', refreshing: false,
+    stock: stock({
+      ticker: 'AAPL', name: 'Apple Inc.', sector: 'Technology', lastClose: 355.58, lastCloseDate: '2026-11-25',
+      dayChangePct: 0.43, peg: 0.8,
+    }),
+    history,
+    details: {
+      totalRevenue: 478834000000, revenueGrowth: 11.7, earningsGrowth: 14.1, grossMargin: 48.8, operatingMargin: 33,
+      profitMargin: 27.6, returnOnEquity: 142.3, totalDebt: 94.5e9, totalCash: 56.7e9, debtToEquity: 0.84,
+      freeCashflow: 105.7e9, beta: 1.09, fiftyTwoWeekHigh: 360.83, fiftyTwoWeekLow: 243.42,
+    },
+    consensusTrend: (['-3m', '-2m', '-1m', '0m'] as const).map((period) => ({
+      period, strongBuy: 6, buy: 20, hold: 13, sell: 3, strongSell: 3,
+    })),
+    targetRange: { low: 250, mean: 345.63, median: 355, high: 425 },
+    news: { items: [], fetchedAt: null, refreshing: false },
+    ...overrides,
+  }
+}
+
+// --- Screener -----------------------------------------------------------------------------
+
+const NO_METRICS = Object.fromEntries(METRICS.map((m) => [m.id, null])) as Record<MetricId, number | null>
+
+/** Valeur du Screener : Alpha Corp, américaine, indicateurs absents sauf surcharge. */
+export function screenerStock(overrides: Partial<ScreenerStock> = {}): ScreenerStock {
+  return {
+    ...NO_METRICS,
+    ticker: 'AAA', name: 'Alpha Corp', market: 'us', indices: ['sp100'], sector: 'Technology', currency: 'USD',
+    recommendationLabel: null, deepAsOf: null,
+    ...overrides,
+  }
+}
+
+export const UNIVERSE_STATUS: UniverseStatus = {
+  lastRefreshedAt: '2026-11-30T09:15:00Z', refreshing: false,
+  fx: { date: '2026-11-30', rates: { USD: 1.0954, GBP: 0.8521, JPY: 160.41 } },
+  deep: { fresh: 480, total: 542, running: true },
+}
+
+function evaluate(s: ScreenerStock, c: Criterion): boolean | null {
+  if (c.kind === 'range') {
+    const v = s[c.metric]
+    return v == null ? null : (c.min == null || v >= c.min) && (c.max == null || v <= c.max)
+  }
+  if (c.field === 'market') return c.values.includes(s.market)
+  if (c.field === 'index') return s.indices.some((i) => c.values.includes(i))
+  const v = c.field === 'sector' ? s.sector : s.recommendationLabel
+  return v == null ? null : c.values.includes(v)
+}
+
+/** Faux serveur du Screener : évalue, trie (valeurs nulles en fin de liste) et pagine `stocks` comme l'API. */
+export function serveScreener(stocks: ScreenerStock[], universe: Partial<UniverseStatus> = {}): Handler {
+  return (_url, init) => {
+    const q = JSON.parse(String(init?.body)) as ScreenerQuery
+    let missing = 0
+    const kept = stocks.filter((s) => {
+      if (q.criteria.length === 0) return true
+      const results = q.criteria.map((c) => evaluate(s, c))
+      const ok = q.match === 'all' ? results.every((r) => r === true) : results.some((r) => r === true)
+      if (!ok && results.includes(null)) missing += 1
+      return ok
+    })
+    const key = q.sort
+    const sign = q.order === 'desc' ? -1 : 1
+    const present = kept.filter((s) => s[key] != null)
+    present.sort((a, b) => (key === 'name' ? sign * a.name.localeCompare(b.name, 'fr') : sign * (a[key]! - b[key]!)))
+    const rows = [...present, ...kept.filter((s) => s[key] == null)]
+    return {
+      total: stocks.length, matchCount: kept.length, missingData: missing,
+      universe: { ...UNIVERSE_STATUS, ...universe },
+      stocks: rows.slice(q.offset, q.offset + q.limit),
+    } satisfies ScreenerResult
+  }
+}
+
+/** Corps des requêtes envoyées au Screener, dans l'ordre. */
+export function screenerBodies(fetchMock: ReturnType<typeof mockApi>): ScreenerQuery[] {
+  return fetchMock.mock.calls
+    .filter((c) => (c[0] as string) === '/api/screener')
+    .map((c) => JSON.parse(String((c[1] as RequestInit).body)) as ScreenerQuery)
+}

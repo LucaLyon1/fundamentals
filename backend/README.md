@@ -1,0 +1,301 @@
+# Backend : couche données du screener
+
+API FastAPI en lecture seule. Elle sert les données fondamentales des valeurs de chaque indice depuis un cache SQLite, alimenté par Yahoo Finance (yfinance) au plus une fois par 24 h et par marché.
+
+## Installation (Windows, PowerShell)
+
+Le projet utilise **Python 3.12**. Sur ce poste, `python` lance la 3.15 par défaut : il faut donc créer le venv avec `py -3.12`.
+
+```powershell
+cd backend
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+python --version   # Python 3.12.x
+```
+
+## Lancement
+
+```powershell
+uvicorn app.main:app --reload
+```
+
+- API : http://127.0.0.1:8000/api/markets
+- Documentation interactive (contrat OpenAPI) : http://127.0.0.1:8000/docs
+
+## Rafraîchir le cache à la main
+
+```powershell
+python -m app.cli refresh us        # ou europe, asia, all
+python -m app.cli refresh universe  # couche légère des 542 valeurs, par appels groupés
+python -m app.cli refresh macro     # 36 séries macro (Yahoo et FRED)
+```
+
+Cette commande ignore la fraîcheur du cache et attend la fin du rafraîchissement. Elle affiche ensuite le nombre de valeurs réussies et le nombre de valeurs en échec, par marché (ou pour l'univers, ou les séries macro). Son code de sortie vaut 1 s'il y a au moins un échec.
+
+Sans cette commande, la première requête sur un marché périmé (plus de 24 h) ou jamais chargé lance le rafraîchissement en arrière-plan. La requête répond immédiatement avec `refreshing: true`.
+
+## Base de cache
+
+| Variable | Défaut |
+|---|---|
+| `FUNDAMENTALS_DB` | `backend/data/cache.sqlite3` |
+
+Le dossier du projet est synchronisé par OneDrive, et SQLite supporte mal la synchronisation de fichiers en cours d'écriture. Il est préférable de placer la base hors de OneDrive :
+
+```powershell
+$env:FUNDAMENTALS_DB = "$env:LOCALAPPDATA\Fundamentals\cache.sqlite3"
+```
+
+## API
+
+| Endpoint | Réponse |
+|---|---|
+| `GET /api/markets` | Les marchés, leurs indices et le nombre de valeurs par indice. |
+| `GET /api/markets/{market}/indices/{index}/stocks` | `{ market, index, lastRefreshedAt, refreshing, total, okCount, lastCloseDate, summary, sectors, matchCount, stocks: [...] }` |
+
+Paramètres de la liste des valeurs, tous facultatifs :
+
+| Paramètre | Valeurs | Défaut |
+|---|---|---|
+| `q` | texte, 100 caractères au plus, cherché dans le nom et le ticker (sans casse ni accents) | aucun filtre |
+| `sector` | un nom de secteur Yahoo, répétable (`sector=Energy&sector=Utilities`) | aucun filtre |
+| `consensus` | `strong_buy`, `buy`, `hold`, `sell` ou `strong_sell`, répétable | aucun filtre |
+| `positiveUpside` | `true` : seulement les valeurs dont `upsidePct` est strictement positif | `false` |
+| `sort` | une clé de fiche : `marketCap`, `pe`, `dayChangePct`, `upsidePct`, `recommendationScore`… (liste complète dans `/docs`) | ordre de l'indice |
+| `order` | `asc` ou `desc` | `asc` |
+| `offset` | entier ≥ 0 | 0 |
+| `limit` | entier de 1 à 500 | toutes les valeurs |
+
+**Filtres** :
+- les valeurs d'un même paramètre répété s'additionnent (OU), et les paramètres différents se cumulent (ET) ;
+- le filtre porte sur tout l'indice, avant le tri et la pagination ;
+- `matchCount` est le nombre de valeurs retenues.
+
+**Tri** : il porte sur la liste filtrée, avant la pagination, et les valeurs absentes sont toujours en fin de liste.
+
+**Champs calculés sur tout l'indice**, quels que soient la page et les filtres :
+- `total` ;
+- `okCount` ;
+- `lastCloseDate` ;
+- `summary`, les moyennes de PER, rendement, consensus, Vol. 30 j et potentiel, chacune avec son décompte ;
+- `sectors`, les secteurs de l'indice triés par nom, chacun avec son nombre de valeurs (`{ name, count }`).
+
+```powershell
+curl "http://127.0.0.1:8000/api/markets/us/indices/sp100/stocks?sort=marketCap&order=desc&limit=20"
+curl "http://127.0.0.1:8000/api/markets/us/indices/sp100/stocks?sector=Technology&consensus=strong_buy&consensus=buy&sort=marketCap&order=desc"
+```
+
+| Endpoint | Réponse |
+|---|---|
+| `GET /api/markets/{market}/indices/{index}/sectors` | `{ market, index, refreshing, sectors: [{ name, count, weight, dayChangePct, summary }] }` |
+
+L'endpoint renvoie une entrée par secteur, triée par nom. Il accepte les mêmes paramètres de filtre que la liste des valeurs (`q`, `sector`, `consensus`, `positiveUpside`), avec les mêmes erreurs 422 et 404.
+
+- **Valeurs prises en compte** : celles du secteur retenues par les filtres et qui ont des données. Un secteur sans valeur retenue n'apparaît pas.
+- **`count`** : le nombre de ces valeurs.
+- **`summary`** : les moyennes de la synthèse, calculées comme pour l'indice, sur ces seules valeurs.
+- **`dayChangePct`** : la moyenne équipondérée des variations du jour, avec son décompte.
+- **`weight`** : la part du secteur, en %, dans la capitalisation de **tout l'indice**, filtres ignorés.
+  - Seules comptent les capitalisations dans la devise des comptes de l'indice, GBp étant ramené à GBP. Au FTSE 100, CPG.L, IHG.L et MTLN.L en sont donc exclues.
+  - `weight` vaut `null` si la capitalisation de l'indice est inconnue.
+
+```powershell
+curl "http://127.0.0.1:8000/api/markets/us/indices/sp100/sectors"
+```
+
+| Endpoint | Réponse |
+|---|---|
+| `GET /api/markets/{market}/indices/{index}/calendar` | `{ market, index, refreshing, from, to, events: [{ date, type, stock }] }` |
+
+L'endpoint renvoie les événements corporate à venir des valeurs de l'indice : publications de résultats (`type` = `earnings`, depuis `nextEarningsDate`) et détachements de dividende (`exDividend`, depuis `exDividendDate`). Chaque événement embarque la fiche complète de la valeur.
+
+- **Horizon** : paramètre `days`, qui vaut 7, 30 ou 90 (30 par défaut). Une autre valeur donne 422. `from` est la date du jour à Paris et `to` vaut `from` + `days` − 1, bornes incluses. Une date ex-dividende passée ne produit aucun événement.
+- **Filtres** : les mêmes que la liste des valeurs (`q`, `sector`, `consensus`, `positiveUpside`).
+- **Tri** : par date, puis par capitalisation décroissante (inconnue en dernier). Pour une même valeur, les résultats précèdent le détachement.
+
+```powershell
+curl "http://127.0.0.1:8000/api/markets/us/indices/sp100/calendar?days=7"
+```
+
+Chaque fiche contient aussi la variation du jour : `dayChange` et `dayChangePct`, la dernière clôture rapportée à la séance précédente.
+
+### Page d'une valeur
+
+`GET /api/stocks/{ticker}` (404 si le ticker n'est pas dans les listes d'indices) renvoie :
+
+| Champ | Contenu |
+|---|---|
+| `market`, `indices`, `lastRefreshedAt`, `refreshing` | Marché de la valeur, ses indices et la fraîcheur de son marché. Un marché périmé est rafraîchi en arrière-plan, comme pour la liste. |
+| `stock` | La fiche, identique à celle de la liste. |
+| `history` | Clôtures des 6 derniers mois, `[{ date, close }]`, de la plus ancienne à la plus récente. |
+| `details` | CA, croissance du CA et des bénéfices, marges, ROE (en %), dette, trésorerie, free cash flow (devise des comptes), dette / fonds propres (ratio), bêta, plus haut et plus bas sur 52 semaines. |
+| `consensusTrend` | Votes des analystes de `-3m` à `0m`. |
+| `targetRange` | Objectifs de cours bas, moyen, médian et haut. |
+| `news` | `{ items, fetchedAt, refreshing }` : au plus 10 articles `{ title, publisher, publishedAt, url, summary }`. |
+
+Les champs `history`, `details`, `consensusTrend` et `targetRange` sont enregistrés au rafraîchissement du marché, sans appel Yahoo de plus. Ils sont vides ou `null` pour une valeur dont le marché n'a pas été rafraîchi depuis leur ajout.
+
+Les actualités sont le seul appel supplémentaire. Elles sont récupérées en arrière-plan à l'ouverture de la page, si elles manquent ou ont plus de 6 h. Après un échec, on attend 15 min avant de réessayer.
+
+```powershell
+curl "http://127.0.0.1:8000/api/stocks/AAPL"
+```
+
+### Univers complet (couche légère)
+
+`GET /api/universe` renvoie `{ lastRefreshedAt, refreshing, total, okCount, fx, stocks }` : les 542 valeurs distinctes des trois marchés, triées par ticker, sans pagination (environ 150 Ko). Il alimentera l'onglet Screener.
+
+| Champ d'une valeur | Contenu |
+|---|---|
+| `ticker`, `name`, `market`, `indices`, `currency` | Identité. Une valeur commune à deux indices n'apparaît qu'une fois. |
+| `marketCap`, `marketCapEur` | Capitalisation dans la devise de cotation, et convertie en euros au taux du rafraîchissement. Les capitalisations des valeurs en pence (`GBp`) sont publiées en livres : on leur applique le taux GBP. |
+| `pe`, `forwardPe`, `priceToBook`, `dividendYield` | Valorisation. Le rendement suit la règle des fiches : 0 si la société ne verse rien. |
+| `recommendationScore`, `recommendationLabel` | Note moyenne des analystes (« 2.0 - Buy » donne 2.0) et étiquette dérivée selon nos seuils. |
+| `nextEarningsDate` | Prochaine date de résultats, aujourd'hui ou plus tard. |
+| `lastClose`, `lastCloseDate`, `dayChangePct` | Dernière séance terminée et variation du jour. |
+| `vol10`, `vol30`, `vol50` | Volatilités, même formule que les fiches. |
+| `perf1m`, `perf3m` | Performance en % sur 21 et 63 séances. |
+| `fiftyTwoWeekHigh`, `fiftyTwoWeekLow`, `fromHigh52w`, `fromLow52w`, `fromMa200` | Bornes sur 52 semaines, et écarts en % de la dernière clôture à ces bornes et à la moyenne mobile 200 jours. |
+| `dataStatus`, `asOf` | `ok`, `stale` ou `unavailable` (jamais récupérée : identité seule). |
+
+`fx` vaut `{ date, rates: { USD, GBP, JPY } }` : le nombre d'unités de chaque devise pour 1 €, à la date du rafraîchissement.
+
+**Récupération** : 1 requête de cotation groupée (les 542 valeurs et les 3 taux de change), puis 28 requêtes d'historiques groupés de 6 mois, par paquets de 20. Les requêtes partent l'une après l'autre, avec 3 tentatives chacune.
+
+**Fraîcheur** : comme les marchés, l'univers est périmé au bout de 24 h. La requête suivante lance le rafraîchissement en arrière-plan et répond aussitôt avec le cache. Son verrou est indépendant de celui des marchés.
+
+**Échecs** :
+- si la cotation échoue, rien n'est écrit et la date de fraîcheur ne change pas ;
+- si un paquet d'historiques échoue, seules ses 20 valeurs gardent leurs données précédentes, en `stale`.
+
+`deep` vaut `{ fresh, total, running }` : le nombre de valeurs de l'univers dont la fiche complète a moins de 24 h, le nombre total de valeurs, et l'état du compte-gouttes (voir ci-dessous).
+
+```powershell
+curl "http://127.0.0.1:8000/api/universe"
+```
+
+### Compte-gouttes des fiches complètes
+
+Au démarrage du serveur, un processus d'arrière-plan rafraîchit les fiches complètes (fiche du Dashboard et données approfondies) de tout l'univers, **une valeur à la fois**, exactement comme le rafraîchissement d'un marché. Il s'arrête avec le serveur.
+
+- **Ordre** : les valeurs jamais récupérées d'abord, puis les fiches les plus anciennes. Une fiche de moins de 24 h n'est pas reprise ; quand tout est frais, il attend, sans appeler Yahoo. Une valeur en échec passe en fin de file et n'est retentée qu'après 24 h.
+- **Rythme** : une pause entre deux valeurs, 3 s par défaut. Un passage complet sur les 542 valeurs prend environ 30 min.
+- **Priorité au marché ouvert** : il se suspend tant qu'un rafraîchissement de marché est en cours.
+- **Limitation de débit** : si Yahoo limite encore après les 3 tentatives, il se met en pause 10 min, puis reprend la même valeur.
+
+| Variable | Effet | Défaut |
+|---|---|---|
+| `FUNDAMENTALS_TRICKLE` | `off` : le compte-gouttes ne démarre pas (positionné par les tests) | actif |
+| `FUNDAMENTALS_TRICKLE_INTERVAL` | pause entre deux valeurs, en secondes, 3 au minimum | 3 |
+
+```powershell
+$env:FUNDAMENTALS_TRICKLE = "off"   # serveur sans compte-gouttes
+```
+
+La commande en ligne ne démarre jamais le compte-gouttes.
+
+**Mesuré le 2026-12-01 sur le réseau réel** (serveur lancé à 09:17 UTC, fiches toutes fraîches au départ) :
+- il attend sans appeler Yahoo, puis démarre à 10:06:48, quand les fiches asiatiques atteignent 24 h ;
+- rythme : 17,9 valeurs par minute (environ 1,2 requête par seconde), écart médian de 3,38 s entre deux valeurs, jamais moins de 3 s ; aucune limitation de débit ;
+- ouverture du Nikkei 225 à 10:13:45 : le rafraîchissement du marché Asie récupère ses 225 valeurs en 24 s, sans échec ; le compte-gouttes ne reprend ensuite aucune de ces fiches et attend l'expiration des fiches européennes ;
+- reprise à 10:27:38 sur l'Europe, au même rythme (17,8 valeurs par minute).
+
+### Screener
+
+`POST /api/screener` cherche dans les 542 valeurs de l'univers. Il reçoit un corps JSON, dont tous les champs sont facultatifs :
+
+| Champ | Valeurs | Défaut |
+|---|---|---|
+| `match` | `all` : tous les critères ; `any` : au moins un | `all` |
+| `criteria` | 20 critères au plus (voir ci-dessous) | aucun : tout l'univers |
+| `sort` | `name` ou un indicateur du catalogue | `marketCapEur` |
+| `order` | `asc` ou `desc` | `desc` |
+| `offset`, `limit` | entier ≥ 0 ; entier de 1 à 500 | 0 ; 20 |
+
+**Critères** :
+- numérique : `{ "kind": "range", "metric": "pe", "min": 0, "max": 15 }`, une borne au moins, bornes incluses. Unités de l'API : % pour les pourcentages, euros pour `marketCapEur`, nombre brut pour les ratios ;
+- de liste : `{ "kind": "list", "field": "market", "values": ["europe", "asia"] }`, avec `field` parmi `market`, `index`, `sector` et `consensus`. Pour `index`, il suffit que l'un des indices de la valeur soit choisi.
+
+**Catalogue des indicateurs** :
+- couche légère : `marketCapEur`, `dayChangePct`, `pe`, `forwardPe`, `priceToBook`, `dividendYield`, `recommendationScore`, `vol10`, `vol30`, `vol50`, `perf1m`, `perf3m`, `fromHigh52w`, `fromLow52w`, `fromMa200` ;
+- couche approfondie (dernière fiche de la valeur, quel que soit son âge) : `peg`, `upsidePct`, `analystCount`, `revenueGrowth`, `earningsGrowth`, `grossMargin`, `operatingMargin`, `profitMargin`, `returnOnEquity`, `debtToEquity`, `beta`.
+
+PER, rendement et score de consensus viennent de la couche légère, la plus fraîche ; le secteur vient de la fiche.
+
+**Réponse** : `{ total, matchCount, missingData, universe, stocks }`.
+- `missingData` : le nombre de valeurs écartées dont au moins un critère n'a pu être évalué faute de donnée. Une donnée inconnue ne remplit jamais un critère.
+- `universe` : `{ lastRefreshedAt, refreshing, fx, deep }`, comme `GET /api/universe`.
+- `stocks` : la page demandée, triée (valeurs absentes en fin de liste). Chaque valeur porte son identité (`ticker`, `name`, `market`, `indices`, `sector`, `currency`), `recommendationLabel`, chaque indicateur du catalogue (ou `null`) et `deepAsOf`, la date de sa fiche approfondie.
+
+**Erreurs 422** : indicateur, champ de liste, marché, indice ou consensus inconnu ; critère numérique sans borne ou avec `min` > `max` ; critère de liste sans choix ; `match` autre que `all` ou `any` ; plus de 20 critères ; `limit` hors de 1 à 500.
+
+PER ≤ 15 et ROE ≥ 15 %, sur l'Europe et l'Asie (46 valeurs le 2026-12-01, dont Shell, TotalEnergies et Deutsche Telekom ; 53 écartées faute de données) :
+
+```powershell
+$body = @{ match = "all"; limit = 10; criteria = @(
+  @{ kind = "range"; metric = "pe"; max = 15 },
+  @{ kind = "range"; metric = "returnOnEquity"; min = 15 },
+  @{ kind = "list"; field = "market"; values = @("europe", "asia") }
+) } | ConvertTo-Json -Depth 4
+Invoke-RestMethod -Method Post "http://127.0.0.1:8000/api/screener" -ContentType "application/json" -Body $body
+```
+
+Sous Windows PowerShell 5.1, `curl` désigne `Invoke-WebRequest` : pour un `POST`, `Invoke-RestMethod` est plus simple que `curl.exe`, dont le passage des guillemets JSON est fragile.
+
+Les marchés et leurs indices :
+- `us` : `sp100`, `nasdaq100` ;
+- `europe` : `eurostoxx50`, `ftse100` ;
+- `asia` : `nikkei225`.
+
+Le détail des champs d'une fiche est dans `/docs`, et le comportement attendu dans `openspec/` (specs `market-universe`, `stock-snapshot`, `market-data-refresh`, `universe-quotes` et `deep-data-trickle`).
+
+## Listes de constituants
+
+Les fichiers `data/universes/*.csv` (colonnes `ticker,name`) sont versionnés. Leur première ligne indique la source et la date de composition. On les met à jour à la main, par commit.
+
+## Tests
+
+```powershell
+pytest
+```
+
+Les tests n'appellent jamais le réseau : ils utilisent les fixtures Yahoo de `tests/fixtures/`, enregistrées le 2026-11-27, et un faux `fetch`. Les fixtures de la couche légère (`universe_quote.json`, `universe_spark.json` : 10 valeurs des 3 marchés et les 3 taux de change) ont été enregistrées le 2026-12-01 vers 08:51 UTC.
+
+## Comportement observé de Yahoo
+
+Rafraîchir un marché seul passe sans problème : 167 valeurs US en 27 s, 150 valeurs européennes en 26 s, aucun échec.
+
+En revanche, rafraîchir les trois marchés coup sur coup (`refresh all`, ou trois commandes enchaînées) déclenche un rate-limit de Yahoo qui dure plusieurs minutes. Les valeurs concernées passent en `stale`, ou en `unavailable` si elles n'avaient encore jamais été récupérées.
+
+**Règle : on ne récupère valeur par valeur que le marché que l'on consulte.** En cas de blocage, il faut attendre quelques minutes, puis relancer `python -m app.cli refresh <marché>`. La couche légère de l'univers fait exception : ses appels groupés couvrent les 542 valeurs en une trentaine de requêtes.
+
+Aucune valeur n'échoue de façon systématique : les 577 tickers des CSV ont tous un historique Yahoo (vérifié le 2026-11-27).
+
+**Couche légère de l'univers** (`refresh universe`, mesuré le 2026-12-01 vers 09:03 UTC) :
+- 542 valeurs réussies sur 542, en 5,6 s, avec 29 requêtes (1 cotation, 28 historiques) et aucune nouvelle tentative ;
+- 27 valeurs sans PER (sociétés en perte : 11 en Asie, 9 aux États-Unis, 7 en Europe), 45 sans note de consensus, 0 sans `marketCapEur` ;
+- 4 rendements inconnus : des fonds cotés à Londres (ALW.L, BBOX.L, FCIT.L, SMT.L) qui versent un dividende sans que la cotation groupée en donne le rendement ;
+- taux du jour pour 1 € : 1,0918 USD, 0,83475 GBP et 174,365 JPY.
+
+### Données macro
+
+`GET /api/macro` alimente l'onglet Macro. Il renvoie `{ lastRefreshedAt, refreshing, markets, economy }` : 5 groupes de séries de marché (26 séries) et 3 groupes d'indicateurs économiques (10 indicateurs), dans l'ordre de l'onglet, chacun `{ id, label, series }`. La réponse pèse environ 270 Ko.
+
+- **Série de marché** : `id`, `label`, `source` (`yahoo` ou `fred`), `unit`, `last`, `lastDate`, les variations `change1d`, `change1w`, `change1m`, `changeYtd`, `change1y`, `history` (1 an de `{ date, value }`), `dataStatus` et `asOf`.
+  - `unit` vaut `price` (cours) ou `index` (VIX), avec des variations en % ; ou `rate` (taux, niveau en %) ou `spread` (écart de taux, niveau en points de %), avec des variations en points de base.
+- **Indicateur économique** : `id`, `label`, `zone` (`us` ou `ea`), `frequency` (`monthly`, `quarterly` ou `policy`), `unit` (`percent`, `thousands` ou `points`), `last` et `period`, `previous` et `previousPeriod`, `change`, `yearAgo`, `history` (24 mois) et `dataStatus`.
+  - Pour un taux directeur (`policy`), `period` est la date du dernier changement, et `change` est en points de base.
+  - Une valeur dont la période de référence n'a pas été publiée vaut `null`. Par exemple, octobre 2025 manque sur FRED pour le CPI et le chômage américains : le glissement annuel du CPI d'octobre 2026 est donc incalculable.
+
+**Sources et rythme** :
+- Yahoo : 1 cotation groupée et 2 historiques groupés (2 ans) ;
+- FRED : le CSV public de chaque série (`https://fred.stlouisfed.org/graph/fredgraph.csv?id=…`), sans clé, avec un user-agent générique, **une requête à la fois, espacées d'une seconde**. FRED coupe les rafales et les clients qui imitent un navigateur.
+
+Même règle de fraîcheur que l'univers : périmé après 24 h, rafraîchissement en arrière-plan, réponse immédiate avec `refreshing: true`, une série en échec garde ses valeurs en `stale`.
+
+**Mesuré le 2026-12-01 sur le réseau réel** : `refresh macro` récupère les 36 séries en 21 s, sans échec ni coupure de FRED.
+
+```powershell
+curl "http://127.0.0.1:8000/api/macro"
+```

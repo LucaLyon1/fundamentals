@@ -1,0 +1,64 @@
+schema: spec-driven
+
+context: |
+  Language: fr
+  All artifacts must be written in fr.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Projet : outil d'analyse fondamentale (screener d'actions).
+
+  Stack :
+  - Backend : Python 3.12 (déjà installé ; venv créé avec `py -3.12`), FastAPI, yfinance (source de données Yahoo Finance), cache SQLite.
+  - Frontend : React + Vite + TypeScript.
+  - Pas de temps réel : données rafraîchies au plus une fois par jour, servies depuis le cache.
+
+  Marchés et indices (une liste de tickers embarquée par indice). L'utilisateur choisit un
+  marché, puis un indice ; il n'y a pas de vue fusionnée des indices d'un marché, sauf dans
+  l'onglet Screener, qui couvre l'univers complet (tous les marchés, valeurs dédoublonnées) :
+  - US : S&P 100, Nasdaq 100
+  - Europe : Euro Stoxx 50, FTSE 100
+  - Asie : Nikkei 225
+
+  Interface en français ; on garde les termes financiers d'usage (P/E, EPS, PEG, upside, ex-date).
+  Direction artistique : DESIGN.md à la racine (thème sombre « Graphite », police Archivo,
+  couleurs, règles des tableaux, écran de référence). Tout change frontend MUST s'y conformer.
+  En cas de conflit sur les données (score, colonnes, calculs), ce sont les specs qui font foi.
+
+  Consigne générale : les specs ont toujours la priorité sur tout autre document
+  (design.md, DESIGN.md, PLAN.md, README). Les design.md de chaque change rappellent cette consigne.
+
+  Récupération des données, en deux couches (Yahoo rate-limite les rafales d'appels unitaires) :
+  - couche légère, pour tout l'univers : cotation groupée (un appel pour toutes les valeurs) et
+    historiques groupés (20 valeurs par appel), soit une trentaine de requêtes par jour ;
+  - couche approfondie, valeur par valeur : le marché que l'utilisateur ouvre reste rafraîchi
+    d'un bloc au moment où il l'ouvre ; les autres valeurs le sont au compte-gouttes, en
+    arrière-plan, à un rythme borné. Jamais de rafale sur plusieurs marchés à la fois.
+  Les montants comparés d'un marché à l'autre (Screener) sont convertis en euros, et
+  l'interface l'indique toujours.
+
+  Feuille de route (un change OpenSpec par incrément, découpage fin) :
+  1. Couche données (fetch, calculs, cache, API)
+  2. Tableau screener. Il comprend :
+     - le chargement progressif : interrogation de l'API toutes les 2 à 3 s tant que
+       `refreshing` vaut true, les lignes se remplissant au fur et à mesure ;
+     - un skeleton (cellules en chargement sur les lignes `unavailable`), en basse priorité ;
+     - une infobulle par colonne, qui explique 1) pourquoi l'indicateur compte et 2) nos choix
+       le concernant (trailing 12 mois, seuils de l'étiquette, formule de la volatilité,
+       dividende à 0, devise non convertie…).
+  3. Recherche et filtres avancés
+  4. Résumé agrégé au-dessus du tableau. Les moyennes simulent un portefeuille : une société
+     sans dividende compte pour 0 % dans le rendement moyen (elle n'est pas exclue).
+  5. Calendrier corporate
+  6. Screener multi-marchés (changes 9a à 9d du PLAN.md) : couche légère de tout l'univers, couche approfondie au
+     compte-gouttes, onglet Screener (plages, constructeur de règles), screens prédéfinis et
+     sauvegardés. L'onglet de base de l'indice s'appelle « Dashboard ».
+  Plus tard (hors périmètre tant qu'aucun change ne les couvre) : baskets sur mesure
+  (filtres, thématiques, chat IA), pages individuelles par action (news, données
+  approfondies), portefeuilles avec agrégats, comptes et profils utilisateur.
+  Les choix d'architecture ne doivent pas bloquer ces évolutions, mais on ne les implémente pas
+  par anticipation.
+
+# Per-artifact rules (optional)
+rules:
+  proposal:
+    - Toujours indiquer explicitement ce qui est hors périmètre

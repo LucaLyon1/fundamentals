@@ -1,0 +1,274 @@
+# Direction artistique — application d’analyse fondamentale
+
+Nov 27, 2026 · @Luca
+
+## Principe
+
+L’interface est un thème sombre « Graphite » où la couleur ne sert qu’à signifier. Les surfaces et le texte restent en gris neutres légèrement bleutés ; toute couleur vive porte une information sur les données.
+
+Trois familles de couleur coexistent :
+
+- **Marché** — vert / rouge pour ce que le cours a fait.
+- **Analystes** — vert / orange / rouge, en pastille, pour ce que pense le consensus.
+- **Connotation** — une échelle du vert au rouge pour ce qu'un indicateur dit de la valeur : un PEG bas est vert, un PER de 40 est rouge.
+
+Les trois familles partagent le vert et le rouge, avec le même sens : vert = favorable. Le consensus s’en distingue par sa forme : il est toujours en capitales, dans une pastille, et suivi de son score. On ne confond donc pas « le titre a baissé » avec « les analystes disent de vendre ». Le violet `#8E90FF` ne sert plus qu’au repère de l’objectif moyen.
+
+## Typographie
+
+Une seule famille, **Archivo** (Omnibus-Type, libre sur Google Fonts, licence OFL), pour toute l’interface. Son axe de chasse (62–125 %) resserre les colonnes denses sans changer de police, et elle sort des choix habituels comme Inter ou Space Grotesk.
+
+Règles pour les chiffres :
+
+- Chiffres **tabulaires** (`tnum`) partout où un nombre se compare à celui du dessus ; les proportionnels ne s’alignent pas en colonne.
+- Vrai signe moins « − » (U+2212), de la même chasse que le « + ».
+- Espace fine insécable comme séparateur de milliers (format fr-FR : 7 842,15).
+- Glyphes à bien distinguer : 0 / O, 1 / l / I, 5 / S, 8 / B.
+
+| Rôle | Taille (px) | Graisse | Chasse | Exemple |
+| --- | --- | --- | --- | --- |
+| Chiffre clé | 28 | 600 | 100 % | 7 842,15 |
+| Titre d’écran | 24 | 650 | 100 % | Constituants de l’indice |
+| Titre de section | 16 | 650 | 100 %, casse normale | Données approfondies |
+| Texte courant, paire libellé / valeur | 14 | 400 / 550 | 100 %, tnum | 142,30 · +1,84 % |
+| Cellule de tableau | 13 | 400 / 550 | 100 %, tnum | 142,30 · Services aux collectivités |
+| Libellé de groupe | 12 | 600 | capitales, interlettrage +6 % | Croissance |
+| En-tête et surtitre de tableau | 11 | 600 | capitales, interlettrage +6 % | VE/EBITDA · MARCHÉ |
+| Micro (note, source) | 12 | 400 | interlettrage +4 % | Source |
+| Micro de tableau (ticker, devise, date) | 11 | 400 | interlettrage +4 % | HLD |
+
+Les tableaux sont un cran sous le texte courant : à taille réduite, les lignes et les colonnes respirent davantage.
+
+**Dates.** Partout « JJ mmm AA » : le jour sur deux chiffres, le mois en trois lettres minuscules sans accent ni point (jan, fev, mar, avr, mai, jun, jul, aou, sep, oct, nov, dec), l’année sur deux chiffres : « 11 dec 27 », « 03 fev 27 ». Avec l’heure : « 27 nov 26 12:00 ». Les dates d’une colonne ont ainsi toutes la même largeur. Seuls les en-têtes de jour du calendrier gardent la forme longue (« Jeudi · 3 décembre 2026 »).
+
+Interligne du texte courant : 1,45. Police de secours : `system-ui, sans-serif`.
+
+**Hiérarchie.** Trois niveaux, jamais confondus :
+- le titre de section, en Texte 1 et en casse normale, nomme un panneau ;
+- le libellé de groupe, en capitales de 12 px et en Texte 2, regroupe des paires ou des colonnes ;
+- le libellé de paire, en Texte 2, précède sa valeur.
+
+Les capitales sont réservées aux en-têtes de colonnes et aux libellés de groupe.
+
+**Espacements.** 24 px entre les blocs d’un écran et autour du contenu, 16 px à l’intérieur d’un bloc. Les résumés de texte long sont limités à 100 caractères par ligne.
+
+## Couleurs
+
+Tous les textes dépassent 4,5:1 de contraste sur le panneau `#12161A` ; les ratios ci-dessous y sont mesurés.
+
+### Surfaces et texte
+
+| Jeton | Hex | Usage | Contraste |
+| --- | --- | --- | --- |
+| Fond | `#0B0E11` | Arrière-plan de l’application | — |
+| Panneau | `#12161A` | Fond des tableaux et des tuiles | — |
+| Survol | `#191E23` | Ligne survolée | — |
+| Filet | `#232A31` | Séparateur de lignes | — |
+| Filet fort | `#2F373F` | Bordures, soulignement des familles de colonnes | — |
+| Texte 1 | `#E8EBEE` | Valeurs, colonne triée | 15,2:1 |
+| Texte 2 | `#A3ACB5` | Libellés, en-têtes, variation stable | 7,9:1 |
+| Texte 3 | `#7F8993` | Tickers, notes, valeur absente | 5,1:1 |
+
+### Marché · variations de cours
+
+Chaque variation est doublée d’un signe et d’une flèche ▲▼ : la couleur ne porte jamais seule le sens.
+
+| État | Hex | Règle | Contraste |
+| --- | --- | --- | --- |
+| Hausse | `#4CCB8A` | Variation > +0,1 % | 8,8:1 |
+| Baisse | `#F26B5E` | Variation < −0,1 % | 6,1:1 |
+| Stable | `#A3ACB5` (Texte 2) | \|variation\| < 0,1 %, sans flèche | 7,9:1 |
+| Mouvement fort | couleur de la variation à 14 % d’opacité en fond | \|variation\| ≥ 3 % | — |
+| Hausse (daltonisme) | `#5AA2FF` | Réglage utilisateur | 7,0:1 |
+| Baisse (daltonisme) | `#F5A04A` | Réglage utilisateur | 8,7:1 |
+
+### Analystes · consensus
+
+Échelle divergente à cinq crans, calculée sur le score moyen Yahoo, de 1 (Strong Buy) à 5 (Strong Sell). Elle est toujours affichée avec son libellé, en anglais comme sur les marchés.
+
+Le libellé est posé dans une **pastille** de la couleur de son cran :
+- texte en capitales (STRONG BUY), graisse 650, interlettrage +1 %, à 86 % de la taille du texte qui l’entoure ;
+- texte dans la couleur du cran ;
+- fond de cette couleur à 16 % d’opacité, sans filet ;
+- coins arrondis à 0,42 em (5 px dans le tableau) ;
+- marge verticale de 0,38 em, pour un rectangle plus haut que le texte.
+
+Dans une cellule, toutes les pastilles ont la largeur de « STRONG SELL », texte centré, pour que les scores qui suivent s’alignent d’une ligne à l’autre.
+
+Les couleurs sont franches, pour que les crans se distinguent d’un coup d’œil.
+
+| Niveau | Hex | Score Yahoo | Contraste |
+| --- | --- | --- | --- |
+| Strong Buy | `#2FD27F` vert franc | < 1,5 | 9,2:1 |
+| Buy | `#95EAB5` vert clair | 1,5 à < 2,5 | 12,7:1 |
+| Hold | `#F5A04A` orange | 2,5 à < 3,5 | 8,7:1 |
+| Sell | `#FF6B5B` rouge | 3,5 à < 4,5 | 6,5:1 |
+| Strong Sell | `#FF4D4F` rouge vif | ≥ 4,5 | 5,6:1 |
+
+La barre de répartition (72 px × 10 px dans le tableau, extrémités arrondies) empile trois segments, proportionnellement au nombre d’analystes :
+- Buy `#2FD27F`, qui regroupe les votes strong buy et buy ;
+- Hold `#F5A04A` ;
+- Sell `#FF6B5B`, qui regroupe les votes sell et strong sell.
+
+Le potentiel ne suit pas cette échelle, mais l'échelle de connotation ci-dessous.
+
+### Connotation · valeurs bonnes ou mauvaises
+
+Échelle à cinq crans, appliquée au nombre (jamais en fond de cellule) dans les colonnes PER, EPS, PEG et Potentiel, ainsi qu'aux tuiles correspondantes de la synthèse. Les volatilités et le DIV% ne sont pas colorés : leur niveau ne dit pas à lui seul si la valeur est bonne ou mauvaise (un rendement élevé peut venir d’un cours en chute). Le cran le plus marqué reprend les couleurs Hausse et Baisse ; les crans intermédiaires en sont des versions éclaircies.
+
+| Cran | Jeton | Hex | Contraste |
+| --- | --- | --- | --- |
+| Très favorable | `--tone-very-good` | `#4CCB8A` | 8,8:1 |
+| Favorable | `--tone-good` | `#A6E4C3` | 12,6:1 |
+| Neutre | `--tone-neutral` | `#E8EBEE` (Texte 1) | 15,2:1 |
+| Défavorable | `--tone-bad` | `#F6A89F` | 9,5:1 |
+| Très défavorable | `--tone-very-bad` | `#F26B5E` | 6,1:1 |
+
+Les seuils sont fixés par la spec `screener-table` (exigences « Seuils… ») et rappelés dans l'infobulle de chaque colonne. Par exemple, un PEG sous 1 est très favorable, un PER de 40 ou plus est très défavorable, et un potentiel entre −5 % et +5 % est neutre. Le nombre reste toujours lisible : la couleur ne porte jamais seule le sens.
+
+## Tableaux
+
+Les tableaux sont denses, alignés et sans ornement : dix règles les définissent.
+
+1. **Alignement.** Texte à gauche, chiffres à droite, chaque en-tête aligné comme sa colonne.
+2. **Unités dans l’en-tête.** « Cours € », « EPS $ » : la cellule ne porte que le nombre (et le %). L’unité est la devise de l’indice affiché : USD, EUR, GBp ou JPY. **Exception : la capitalisation** porte son unité et sa devise dans chaque cellule (« 5,17 T$ », « 843 Md$ », « 8,4 Md£ », « 950 M¥ »), sous l’en-tête « Cap. ». L’unité (M, Md, T) est collée au symbole de la devise de la valeur, en Texte 2, après une espace insécable. Les grands nombres restent ainsi courts, et une valeur cotée dans une autre devise que celle de l’indice n’a pas besoin de code à part.
+3. **Pas de zébrage.** Un filet de 1 px `#232A31` entre les lignes ; le survol éclaire la ligne entière.
+4. **Rythme.** Lignes de 56 px (compacte) ou 64 px (confort), 24 px entre deux colonnes, gouttière de 16 px aux bords.
+5. **Familles de colonnes.** Marché, Valorisation, Analystes, Volatilité, Dividende, Agenda : un surtitre souligné les regroupe. L’ordre suit la lecture naturelle d’une valeur : son prix, ce qu’il vaut, ce qu’en pensent les analystes, puis son risque.
+6. **Précision fixe par colonne.** Cours, objectif et EPS à 2 décimales ; ratios (PER, PEG) à 1 ; pourcentages (rendement, potentiel, volatilités) à 1. La capitalisation fait exception : 3 chiffres significatifs au plus, sans zéro final (« 5,17 T$ », « 40 T¥ »). Le tri porte sur la valeur exacte.
+7. **Couleur qui signifie.** Trois usages seulement : la variation du jour (Marché), le consensus (Analystes) et les valeurs connotées (échelle de connotation). Une valeur sans connotation, comme la capitalisation, un cours ou une date, reste en blanc.
+8. **Tri sans accent.** La colonne triée passe en Texte 1 avec une flèche, rien de plus.
+9. **Absence explicite.** Tiret « — » en Texte 3, jamais « 0 » ni « N/A ». Exception : une société qui ne verse pas de dividende affiche un rendement de « 0,0 % ». C’est une vraie valeur, pas une absence.
+10. **Repère figé.** La colonne Société reste visible au défilement horizontal, ticker en micro sous le nom.
+
+| État | Rendu |
+| --- | --- |
+| Survol | Fond de ligne `#191E23`, y compris la cellule figée |
+| Colonne triée | En-tête en Texte 1 + flèche ↑ ou ↓ |
+| Mouvement ≥ 3 % | Pastille teintée à 14 % derrière la variation |
+| Valeur absente | « — » en Texte 3 |
+| Focus clavier | Contour 2 px `#E8EBEE`, décalé de 2 px |
+
+## Écran de référence
+
+L’écran d’un indice (1 440 px de large, fluide) s’empile en six zones, de haut en bas. Les quatre premières sont communes à tous ses onglets :
+
+1. **Barre supérieure** (64 px) — nom de l’app, sélecteur de marché puis d’indice, date de la dernière clôture et heure du dernier rafraîchissement.
+2. **Synthèse** — cinq tuiles sur toutes les valeurs de l’indice : PER, rendement du dividende, Au moins Buy, Vol. 30 j, potentiel. « Au moins Buy » compte les valeurs dont le consensus est Buy ou Strong Buy ; les autres tuiles sont des moyennes. Chaque tuile montre un libellé en style en-tête, son chiffre clé (28 px), coloré selon l’échelle de connotation (sauf DIV%, Au moins Buy et Vol. 30 j, non colorés), et « sur N valeurs » en micro. Elle porte une infobulle sur la méthode de calcul.
+3. **Onglets** — « Dashboard », « Screener », « Secteurs », « Calendrier corporate », « Macro » et « News », sous la synthèse. Chaque onglet a son URL (`/`, `/screener`, `/secteurs`, `/calendrier`, `/macro`, `/news`). Les filtres, le marché et l’indice sont conservés d’un onglet à l’autre, de même que le tri et les lignes chargées du Dashboard. Le Screener couvre tous les marchés, Macro le contexte macroéconomique et News l’actualité financière globale : aucun des trois n’a de synthèse ou de barre de filtres (voir plus bas).
+4. **Recherche et filtres** — une rangée, 16 px au-dessus du contenu de l’onglet : le champ de recherche (280 px, nom ou ticker), les menus déroulants Secteur, Consensus et Potentiel, puis, poussés à droite, le décompte « N valeurs sur total » en micro et le lien « Effacer les filtres » quand un filtre est actif. Les filtres s’appliquent à l’onglet affiché. Ils sont conservés au changement d’indice et au retour depuis la page d’une valeur. La synthèse ne les suit pas : elle porte toujours sur tout l’indice.
+5. **Contenu de l’onglet** — le tableau des valeurs (Dashboard), celui des secteurs ou le calendrier corporate (voir plus bas). Le tableau des valeurs a dix-sept colonnes en sept familles, triables par clic sur l’en-tête. Chaque en-tête porte une infobulle : pourquoi l’indicateur compte, et comment on le calcule. Le tableau affiche 20 lignes, puis 20 de plus à chaque clic sur « Afficher 20 de plus ». Ce bouton est centré dans un pied rattaché au tableau, dans le même cadre, avec le décompte « N sur total » en micro dessous. Ce total est celui des valeurs retenues par les filtres. Si aucune valeur ne passe les filtres, une ligne unique, en Texte 2, l’annonce et propose « Effacer les filtres » ; les en-têtes restent visibles.
+6. **Pied de tableau** — définitions des ratios et source des données.
+
+| Famille | Colonnes |
+| --- | --- |
+| Identité | Société (+ ticker), Secteur |
+| Marché | Clôture veille, Var. j, Cap. |
+| Valorisation | PER, EPS, PEG |
+| Analystes | Consensus (barre + libellé + score de 1 à 5, à 1 décimale), Objectif, Potentiel (% seul, en gras) |
+| Volatilité | 10 j, 30 j, 50 j |
+| Dividende | DIV% (rendement du dividende), EX-DIV (date de détachement) |
+| Agenda | Résultats |
+
+**Onglets.** Ce sont des liens de navigation, et non des boutons : l’onglet courant est annoncé comme page courante.
+- **Libellé** : 16 px, graisse 600, en Texte 2, 28 px entre deux onglets. Au survol, il passe en Texte 1.
+- **Onglet courant** : en Texte 1, souligné d’un trait de 2 px en Texte 1 posé sur le filet.
+- **Navigation** : un filet de 1 px Filet fort sur toute la largeur, et 24 px d’écart avant le bloc suivant.
+- Aucune couleur vive : la navigation n’est pas une donnée.
+
+**Tableau des secteurs.** Une ligne par secteur de l’indice, avec les règles des tableaux ci-dessus, dans un cadre fermé, sans pied de pagination. Il tient en largeur à 1 440 px.
+- **Colonnes** : Secteur, Valeurs, Poids, Var. j, PER, DIV%, Consensus, Vol. 30 j, Potentiel.
+- **Calculs** : les moyennes sont celles de la synthèse, calculées sur les valeurs du secteur retenues par les filtres. Le poids rapporte leur capitalisation à celle de tout l’indice, filtres ignorés.
+- **Rendu** :
+  - formats, couleurs, pastille et score du consensus comme dans le Dashboard ;
+  - la barre de répartition est absente, car un secteur n’a pas de votes propres ;
+  - le poids n’est pas coloré.
+- **Tri** : par défaut, le poids décroissant. Il se fait sur place, les valeurs absentes en fin de tableau.
+- **Nom du secteur** : un lien en graisse 550, qui ouvre le Dashboard filtré sur ce seul secteur.
+- **Infobulles** : chaque en-tête rappelle la méthode de calcul.
+
+**Calendrier corporate.** Les événements à venir de l’indice, publications de résultats et détachements de dividende, groupés par jour, dans un seul tableau : les colonnes s’alignent d’un jour à l’autre.
+- **Barre d’horizon** : trois boutons, « 7 j », « 30 j » et « 90 j », au rendu des boutons de menu de filtre ; 30 jours par défaut. Le décompte « N événements » en micro est à droite. L’horizon est conservé d’un onglet et d’un indice à l’autre.
+- **En-tête de jour** : « Aujourd’hui », « Demain » ou le jour de la semaine, puis la date (« Jeudi · 3 décembre 2026 », « 1er » pour le premier du mois), en titre de section (16 px, graisse 650, Texte 1). L’écart « dans N jours » suit en micro, en Texte 3, à partir de deux jours.
+  - L’en-tête est posé sur un filet Filet fort, avec 24 px d’air au-dessus de chaque jour sauf le premier.
+  - Il reste visible au défilement horizontal, comme la colonne Société.
+- **Colonnes** : Société (figée), Secteur, Événement, Cap., Consensus, Potentiel, DIV%. Les rendus sont ceux du Dashboard, et le consensus s’affiche en pastille et score, sans barre.
+- **Cellule Événement** : une étiquette neutre, « RÉSULTATS » ou « EX-DIV », en capitales de 12 px, Texte 2, avec un filet Filet fort et sans couleur, car le type d’événement n’est pas une donnée connotée.
+- **Tri** : le tableau ne trie pas, l’ordre chronologique est le sens de la vue. Dans un jour, les lignes vont de la plus forte capitalisation à la plus faible. Les en-têtes restent focalisables pour leur infobulle.
+- **Source** : la mention « Source : Yahoo Finance. Dates susceptibles d’évoluer. » en micro, sous le tableau, à la place du pied de tableau.
+
+**Screener.** L’onglet cherche dans les 542 valeurs des trois marchés, quel que soit l’indice choisi. Il empile la barre supérieure, les onglets, puis son contenu ; ni synthèse, ni barre de filtres.
+- **Barre supérieure** : les sélecteurs de marché et d’indice sont masqués (le choix est conservé pour le retour aux autres onglets). À leur place, « Univers mis à jour le … » et l’indicateur de chargement pendant un rafraîchissement de l’univers.
+- **En-tête** : « Tous les marchés · 542 valeurs » en titre de section ; à côté, en micro et en Texte 3, « Données approfondies à jour pour F valeurs sur 542 ».
+- **Constructeur de critères** : un panneau (fond Panneau, filet Filet, coins à 4 px, 16 px de marge intérieure), une ligne de 40 px par critère, 8 px entre deux lignes.
+  - **Choix de l’indicateur** : un `<select>` natif de 280 px et 32 px de haut, groupé par famille (Périmètre, Marché, Valorisation, Analystes, Risque, Croissance et rentabilité). Il est accessible et sobre ; seule la liste déroulante reste native.
+  - **Critère numérique** : deux champs « min » et « max » de 104 px, au rendu du champ de recherche, puis l’unité (%, Md€) en micro, en Texte 3. Sous un champ de capitalisation, la valeur comprise en micro, en Texte 3, au format des cellules (« = 1,2 T€ »).
+  - **Critère de liste** (marché, indice, secteur, consensus) : un menu de filtre à cases, qui résume la sélection (« Marché · 2 »).
+  - **Retrait** : « × » à droite de la ligne, en Texte 3, Texte 1 au survol.
+  - **Erreur de saisie** : en micro et en ambre (`--amber`), sous la ligne ; le critère n’est pas envoyé.
+  - **Pied du panneau**, sous un filet : « + Ajouter un critère » (20 au plus), la bascule « Toutes les conditions » / « Au moins une » au rendu de la barre d’horizon, et « Réinitialiser » à droite.
+  - Une saisie part 300 ms après la dernière frappe. Le critère ajouté prend le focus.
+- **Note des euros** : sous le constructeur, en micro et en Texte 3 : « Montants en euros, convertis au taux du 30/11/2026 : 1 € = 1,10 $ · 0,85 £ · 160 ¥ ».
+- **Décompte** : en micro, à droite au-dessus du tableau : « N valeurs retenues sur 542 », suivi de « · M écartées faute de données » quand un critère n’a pu être évalué.
+- **Tableau** : Société (figée), Marché, Secteur, Cap. en euros (« 1,21 T€ »), une colonne par indicateur des critères, puis PER, DIV%, Consensus (pastille et score, sans barre) et Potentiel s’ils n’y sont pas déjà. Formats, crans, infobulles et règles d’absence sont ceux du Dashboard. Tri par l’API au clic sur l’en-tête (Marché et Secteur ne trient pas), 20 lignes puis 20 de plus, défilement horizontal si les critères sont nombreux.
+- **État conservé** : critères, combinaison, tri et lignes chargées survivent au changement d’onglet et au passage par la page d’une valeur, dont le lien de retour s’intitule alors « ← Screener ».
+- **Menu « Screens »** : à droite de l’en-tête de l’onglet, au rendu des boutons de menu de filtre ; son panneau (360 px) s’aligne sur le bord droit du bouton.
+  - **Sections** « Prédéfinis » et « Mes screens », en capitales de 12 px, Texte 2. Les six prédéfinis (Value, Rendement, Croissance raisonnable (GARP), Momentum, Qualité, Plébiscitées) montrent leur nom en graisse 550 et leur description d’une ligne en micro, Texte 3. Les screens enregistrés vont du plus récent au plus ancien, avec « ✎ » (renommer) et « × » (supprimer) à droite, en Texte 3 ; « Aucun screen enregistré » sinon.
+  - **Pied**, sous un filet : « Mettre à jour « nom » » quand le screen enregistré ouvert a été modifié, puis « Enregistrer le screen actuel », qui déplie un champ de nom (1 à 60 caractères) et un bouton « Enregistrer » dans le panneau. La note « Enregistrés dans ce navigateur » en micro, Texte 3, termine le panneau.
+  - **Confirmations** (remplacer un nom pris, supprimer) : sur la ligne concernée, dans le panneau, avec « Confirmer » et « Annuler » ; jamais de boîte de dialogue du navigateur. Erreurs (nom invalide, 50 screens au plus, stockage indisponible) en micro, en ambre.
+  - **Screen ouvert** : son nom en titre de section au-dessus du constructeur, suivi de « · modifié » en Texte 3 dès que les critères, la combinaison ou le tri changent ; revenir à l’identique efface la mention. Un critère retiré à l’ouverture (indicateur disparu) est signalé en micro, en ambre, sous le constructeur.
+
+**Macro.** L’onglet réunit les repères que suivent les analystes : 26 séries de marché et 10 indicateurs économiques, quel que soit l’indice choisi. Il empile la barre supérieure, les onglets, puis son contenu ; ni synthèse, ni barre de filtres.
+- **Barre supérieure** : sélecteurs masqués (le choix est conservé), « Macro mise à jour le … » et « Chargement des données macro… » pendant un rafraîchissement.
+- **Deux sections**, « Marchés » puis « Économie », en titre de section, séparées de 40 px. Chaque section est **un seul tableau** dans un cadre fermé : les groupes (Indices actions, Taux américains, Devises et crypto, Matières premières, Risque ; Croissance et emploi, Inflation, Politique monétaire) sont des lignes d’en-tête, au style des libellés de groupe (capitales 12 px, graisse 600, Texte 2), posées sur un filet Filet fort, avec 20 px d’air au-dessus. Les colonnes s’alignent ainsi d’un groupe à l’autre, comme les jours du calendrier.
+- **Colonnes des marchés** : Série (figée), Dernier, Date, 1 j, 1 sem., 1 mois, YTD, 1 an, Tendance 1 an. **Colonnes de l’économie** : Indicateur (figée), Zone, Dernier, Période, Précédent, Écart, Il y a 1 an, Tendance 2 ans. Date, Zone et Période sont des repères secondaires, en Texte 2.
+- **Libellé de la série** : graisse 550, Texte 1, comme le nom d’une société. Il est focalisable et ouvre au survol ou au focus l’infobulle de la série (« Pourquoi c’est important », « Calcul et source ») ; curseur d’aide.
+- **Formats** :
+  - niveaux : cours à 4 décimales sous 10 (EUR/USD 1,0933), 2 au-delà (7 344,73) ; taux en % à 2 décimales (4,92 %) ; écarts de taux en points de base entiers (368 pb) ;
+  - variations : en % à 1 décimale pour les cours, les indices et le VIX ; en pb entiers signés pour les taux et écarts (−3 pb) ;
+  - économie : % à 1 décimale (2 pour un taux directeur), créations d’emplois en milliers signés (+165 k), confiance en points ; écart en points de % (« −0,1 pt »), en pb pour un taux directeur (« +25 pb ») ;
+  - périodes : « oct 26 », « T3 26 », et « depuis le 17 sep 26 » pour un taux directeur.
+- **Couleurs** : seules les variations de **cours** (indices actions, devises, Bitcoin, matières premières) prennent les couleurs de marché, avec flèche ▲▼. Le fond de mouvement fort (≥ 3 %) ne s’applique qu’à la colonne 1 j : sur un mois ou un an, 3 % n’a rien d’exceptionnel. Les variations des taux, des écarts de taux et du VIX, et les écarts économiques, restent en Texte 1, signés, sans flèche : leur hausse n’est ni bonne ni mauvaise en soi.
+- **Tendance** : courbe SVG de 96 × 24 px sans axe, trait de 1,5 px en Texte 2, point final de 3 px en Texte 1. Chaque courbe a sa propre échelle. Elle n’est jamais colorée.
+- **Absences** : « — » pour une valeur inconnue ; cellules en chargement (skeleton) pour une série jamais récupérée pendant un rafraîchissement. Une série conservée après un échec garde ses valeurs : la colonne Date ou Période dit leur âge.
+- **Source** : « Sources : Yahoo Finance et FRED (Réserve fédérale de Saint-Louis). Données de clôture, rafraîchies une fois par jour. » en micro, Texte 3, sous le second tableau.
+
+**Menus de filtre.** Un bouton ouvre, sous lui, un panneau de choix qui reste ouvert pendant qu’on coche. Échap, un second clic ou un clic en dehors le ferme, et un seul menu est ouvert à la fois.
+- **Bouton** : 32 px de haut, comme le champ de recherche, avec des coins à 5 px et un chevron de 10 px en Texte 3, qui pivote à l’ouverture.
+  - Au repos, texte en Texte 2, filet 1 px Filet fort et fond transparent.
+  - Avec une sélection, texte en Texte 1, fond Survol et filet Texte 2, sans couleur vive.
+  - Le bouton résume la sélection : « Secteur », « Secteur : Energy » ou « Secteur · 2 ».
+- **Panneau** : fond Panneau, filet Filet fort, coins à 4 px, ombre portée sombre, 4 px sous le bouton, par-dessus le tableau.
+  - Lignes de 36 px, case native à gauche, fond Survol au survol.
+  - Secteur : le décompte en micro et en Texte 3, aligné à droite. La liste fait au plus 420 px de haut et défile au-delà ; les 11 secteurs Yahoo y tiennent.
+  - Consensus : chaque libellé est dans la pastille colorée du tableau.
+  - Potentiel : deux choix exclusifs, « Tous » et « Positif », suivis d’une note en micro.
+- **Champ de recherche** : la croix native du navigateur est masquée, car elle est bleue. Échap et « Effacer les filtres » la remplacent.
+
+Trois réglages sont exposés : palette (classique vert / rouge ou daltonisme bleu / orange), teinte des mouvements forts (oui / non), densité (compacte 56 px ou confort 64 px). Tri par défaut : capitalisation décroissante. Le PER et l’EPS s’entendent sur les 12 derniers mois publiés (trailing). Le potentiel compare l’objectif de cours moyen à la clôture de la veille.
+
+## Page d’une valeur
+
+On l’ouvre en cliquant sur le nom ou le ticker dans le tableau ; elle a sa propre URL, `/valeur/{ticker}`. La barre supérieure reste en place. La page empile, de haut en bas :
+
+1. **Lien de retour** — « ← » suivi du nom de l’indice, ou de « Screener » quand on vient du Screener, en Texte 2. Il ramène à l’onglet d’où l’on vient, dans l’état où on l’a laissé.
+2. **En-tête** — à gauche, le nom en titre d’écran (24 px), le ticker en micro et le secteur. À droite, la clôture en chiffre clé suivie du code de devise, la variation du jour (même rendu que Var. j) et la date de clôture.
+3. **Indicateurs** — un panneau qui reprend les colonnes du tableau en paires libellé / valeur, groupées par famille. Les formats et l’échelle de connotation sont ceux du tableau ; les montants portent leur code de devise (« 120,00 USD », « 91,6 Md USD »).
+4. **Graphique et consensus** — deux panneaux côte à côte (2/3, 1/3).
+   - **Cours sur 6 mois** : ligne de 2 px avec un lavis à 10 % dessous, en vert Hausse ou rouge Baisse selon la variation sur la période, rappelée dans le titre. La grille est horizontale, en traits pleins de 1 px Filet ; les graduations sont rondes, et les mois sont en Texte 3. Le dernier point porte sa valeur. Un réticule de 1 px Filet fort et une infobulle suivent la souris ou les flèches du clavier. « Voir les données » déplie le tableau des clôtures.
+   - **Consensus** : une barre de répartition par mois (−3 mois à mois en cours), avec le décompte des votes en micro dessous. Puis la fourchette des objectifs sur un axe horizontal, du bas au haut : un repère violet `#8E90FF` pour l’objectif moyen (étiqueté au-dessus) et un repère Texte 1 pour la clôture (étiqueté au-dessous).
+5. **Données approfondies** — quatre groupes : Croissance, Rentabilité, Bilan, Risque. Chaque libellé, souligné en pointillé, ouvre une infobulle avec la définition et les seuils de couleur. Les montants sont en milliards (« 478,8 Md USD »).
+6. **Actualités** — les 10 dernières. Le titre est un lien qui ouvre l’article dans un nouvel onglet ; dessous, la source et la date en micro, et le résumé sur deux lignes en Texte 2.
+
+Les seuils de couleur des données approfondies sont fixés par la spec `stock-page`. Par exemple, une marge opérationnelle de 25 % ou plus est très favorable, et une dette / fonds propres au-delà de 3 est très défavorable. La marge brute, trop dépendante du secteur, n’est pas colorée.
+
+## Points à vérifier
+
+- [x] Confirmer que l’option `tnum` d’Archivo survit au service Google Fonts ; sinon, héberger la police soi-même. Résultat : la police est auto-hébergée (`@fontsource-variable/archivo`), et `tnum` ainsi que les axes de graisse et de chasse sont présents et vérifiés dans le navigateur.
+- [ ] Tester le mode daltonisme : son orange `#F5A04A` est proche de l’ambre du consensus `#E9B35A`. L’échelle de connotation, verte et rouge, devra aussi avoir sa version daltonisme (jetons `--tone-*`).
+- [ ] Remplacer les champs à compléter : nom de l’app, date de clôture, fournisseur de données. La date de clôture et le fournisseur (Yahoo Finance) sont faits. **Le nom de l’app reste provisoire** (« Fundamentals », défini dans `frontend/src/config.ts`).
+- [x] Remplacer les données d’exemple (sociétés fictives) par le flux réel.
+- [x] Vérifier sur les données réelles que chaque indice n’a qu’une devise de cotation, ce qu’impose la règle 2. Sinon, afficher la devise dans la cellule pour les exceptions. Résultat au 27/11/2026 : S&P 100 et Nasdaq 100 tout en USD, Euro Stoxx 50 tout en EUR, Nikkei 225 tout en JPY. **Le FTSE 100 a trois exceptions** : CPG.L et IHG.L en USD, MTLN.L en EUR. Il faudra afficher leur devise dans la cellule.
+- [x] Les couleurs Marché (hausse / baisse) n’avaient pas de colonne dans le tableau. Résultat : elles colorent la colonne Var. j (variation du jour), avec la pastille teintée des mouvements de 3 % ou plus.
+- [x] Espace fine du séparateur de milliers : Archivo n’a pas de glyphe pour U+202F (espace fine insécable), et le glyphe de secours est quasi invisible. On utilise donc U+2009 (espace fine), présente dans Archivo. Les cellules chiffrées sont en `nowrap`, l’espace reste donc insécable dans les faits.
+- [x] En-têtes en capitales : l’unité est rendue hors capitales, pour que « GBp » (pence) ne s’affiche pas « GBP » (livres).

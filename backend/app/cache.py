@@ -1,0 +1,228 @@
+"""Cache SQLite : une fiche JSON par valeur, et la date du dernier rafraîchissement par marché.
+
+La couche légère de l'univers a ses propres tables (`universe_quotes`, `fx_rates`) ; sa fraîcheur
+est rangée dans `market_refresh` sous la clé `universe`. Les séries macro sont dans `macro_series`,
+leur fraîcheur sous la clé `macro`.
+
+Une connexion par opération et une transaction par écriture : chaque valeur écrite est
+immédiatement visible des lectures concurrentes (affichage progressif).
+"""
+import os
+import sqlite3
+from contextlib import closing
+from datetime import date, datetime
+from pathlib import Path
+
+from app.models import (
+    EconomySeriesOut, FxOut, MarketNewsItemOut, MarketSeriesOut, NewsRecord, StockDetailsRecord, StockSnapshot,
+    UniverseQuote,
+)
+
+DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "cache.sqlite3"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS snapshots (
+    market TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    as_of TEXT,
+    status TEXT NOT NULL,
+    PRIMARY KEY (market, ticker)
+);
+CREATE TABLE IF NOT EXISTS market_refresh (
+    market TEXT PRIMARY KEY,
+    last_refreshed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS stock_details (
+    market TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (market, ticker)
+);
+CREATE TABLE IF NOT EXISTS news (
+    ticker TEXT PRIMARY KEY,
+    payload TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS universe_quotes (
+    ticker TEXT PRIMARY KEY,
+    payload TEXT NOT NULL,
+    as_of TEXT
+);
+CREATE TABLE IF NOT EXISTS fx_rates (
+    currency TEXT PRIMARY KEY,
+    rate REAL NOT NULL,
+    as_of TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS macro_series (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    as_of TEXT
+);
+CREATE TABLE IF NOT EXISTS market_news (
+    id TEXT PRIMARY KEY,
+    published_at TEXT NOT NULL,
+    importance INTEGER NOT NULL,
+    category TEXT NOT NULL,
+    payload TEXT NOT NULL
+);
+"""
+
+UNIVERSE_KEY = "universe"  # clé de fraîcheur de l'univers dans `market_refresh`
+MACRO_KEY = "macro"  # clé de fraîcheur des données macro dans `market_refresh`
+MARKET_NEWS_KEY = "market_news"  # clé de fraîcheur des actualités marché dans `market_refresh`
+
+
+def db_path() -> Path:
+    return Path(os.environ.get("FUNDAMENTALS_DB") or DEFAULT_DB)
+
+
+class Cache:
+    def __init__(self, path: Path | None = None):
+        self.path = Path(path or db_path())
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self._connect()) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(SCHEMA)
+
+    def _connect(self) -> sqlite3.Connection:
+        return sqlite3.connect(self.path, timeout=30)
+
+    def upsert(self, market: str, snapshot: StockSnapshot, details: StockDetailsRecord | None = None) -> None:
+        """Écrit la fiche, et ses détails s'ils sont fournis, dans une même transaction."""
+        with closing(self._connect()) as conn, conn:
+            if details is not None:
+                conn.execute(
+                    "INSERT INTO stock_details (market, ticker, payload) VALUES (?, ?, ?) "
+                    "ON CONFLICT (market, ticker) DO UPDATE SET payload = excluded.payload",
+                    (market, snapshot.ticker, details.model_dump_json()),
+                )
+            conn.execute(
+                "INSERT INTO snapshots (market, ticker, payload, as_of, status) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (market, ticker) DO UPDATE SET payload = excluded.payload, "
+                "as_of = excluded.as_of, status = excluded.status",
+                (market, snapshot.ticker, snapshot.model_dump_json(),
+                 snapshot.as_of.isoformat() if snapshot.as_of else None, snapshot.data_status),
+            )
+
+    def read_market(self, market: str) -> dict[str, StockSnapshot]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT ticker, payload FROM snapshots WHERE market = ?", (market,)).fetchall()
+        return {ticker: StockSnapshot.model_validate_json(payload) for ticker, payload in rows}
+
+    def read_all_snapshots(self) -> dict[str, StockSnapshot]:
+        """Toutes les fiches de tous les marchés, en une requête (Screener)."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT ticker, payload FROM snapshots").fetchall()
+        return {ticker: StockSnapshot.model_validate_json(payload) for ticker, payload in rows}
+
+    def read_all_details(self) -> dict[str, StockDetailsRecord]:
+        """Toutes les données approfondies de tous les marchés, en une requête (Screener)."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT ticker, payload FROM stock_details").fetchall()
+        return {ticker: StockDetailsRecord.model_validate_json(payload) for ticker, payload in rows}
+
+    def read_as_of(self) -> dict[str, datetime]:
+        """Date de dernière récupération réussie de chaque fiche, tous marchés confondus (compte-gouttes)."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT ticker, as_of FROM snapshots WHERE as_of IS NOT NULL").fetchall()
+        return {ticker: datetime.fromisoformat(as_of) for ticker, as_of in rows}
+
+    def last_refreshed_at(self, market: str) -> datetime | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT last_refreshed_at FROM market_refresh WHERE market = ?", (market,)).fetchone()
+        return datetime.fromisoformat(row[0]) if row else None
+
+    def set_last_refreshed_at(self, market: str, when: datetime) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "INSERT INTO market_refresh (market, last_refreshed_at) VALUES (?, ?) "
+                "ON CONFLICT (market) DO UPDATE SET last_refreshed_at = excluded.last_refreshed_at",
+                (market, when.isoformat()),
+            )
+
+    def read_details(self, market: str, ticker: str) -> StockDetailsRecord | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT payload FROM stock_details WHERE market = ? AND ticker = ?", (market, ticker)).fetchone()
+        return StockDetailsRecord.model_validate_json(row[0]) if row else None
+
+    def read_news(self, ticker: str) -> NewsRecord | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT payload FROM news WHERE ticker = ?", (ticker,)).fetchone()
+        return NewsRecord.model_validate_json(row[0]) if row else None
+
+    def write_news(self, ticker: str, record: NewsRecord) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "INSERT INTO news (ticker, payload) VALUES (?, ?) "
+                "ON CONFLICT (ticker) DO UPDATE SET payload = excluded.payload",
+                (ticker, record.model_dump_json()),
+            )
+
+    # --- Couche légère de l'univers ------------------------------------------
+
+    def write_universe(self, quotes: list[UniverseQuote], fx: FxOut) -> None:
+        """Écrit les valeurs et les taux de change dans une même transaction."""
+        with closing(self._connect()) as conn, conn:
+            conn.executemany(
+                "INSERT INTO universe_quotes (ticker, payload, as_of) VALUES (?, ?, ?) "
+                "ON CONFLICT (ticker) DO UPDATE SET payload = excluded.payload, as_of = excluded.as_of",
+                [(q.ticker, q.model_dump_json(), q.as_of.isoformat() if q.as_of else None) for q in quotes],
+            )
+            conn.executemany(
+                "INSERT INTO fx_rates (currency, rate, as_of) VALUES (?, ?, ?) "
+                "ON CONFLICT (currency) DO UPDATE SET rate = excluded.rate, as_of = excluded.as_of",
+                [(currency, rate, fx.date.isoformat()) for currency, rate in fx.rates.items()],
+            )
+
+    def read_universe(self) -> dict[str, UniverseQuote]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT ticker, payload FROM universe_quotes").fetchall()
+        return {ticker: UniverseQuote.model_validate_json(payload) for ticker, payload in rows}
+
+    def read_fx(self) -> FxOut:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT currency, rate, as_of FROM fx_rates").fetchall()
+        dates = [date.fromisoformat(as_of) for _, _, as_of in rows]
+        return FxOut(date=max(dates, default=None), rates={currency: rate for currency, rate, _ in rows})
+
+    # --- Séries macro --------------------------------------------------------------
+
+    def write_macro_series(self, series: MarketSeriesOut | EconomySeriesOut) -> None:
+        """Une transaction par série : chacune est visible dès qu'elle est écrite (affichage progressif)."""
+        kind = "market" if isinstance(series, MarketSeriesOut) else "economy"
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "INSERT INTO macro_series (id, kind, payload, as_of) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, payload = excluded.payload, as_of = excluded.as_of",
+                (series.id, kind, series.model_dump_json(), series.as_of.isoformat() if series.as_of else None),
+            )
+
+    def read_macro(self) -> tuple[dict[str, MarketSeriesOut], dict[str, EconomySeriesOut]]:
+        """Séries de marché et indicateurs économiques en cache, par identifiant."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT id, kind, payload FROM macro_series").fetchall()
+        markets = {i: MarketSeriesOut.model_validate_json(p) for i, kind, p in rows if kind == "market"}
+        economy = {i: EconomySeriesOut.model_validate_json(p) for i, kind, p in rows if kind == "economy"}
+        return markets, economy
+
+    # --- Actualités marché (spec market-news) -----------------------------------
+
+    def write_market_news(self, items: list[MarketNewsItemOut]) -> None:
+        """Remplace la sélection en cache dans une même transaction (liste déjà bornée et triée)."""
+        with closing(self._connect()) as conn, conn:
+            conn.execute("DELETE FROM market_news")
+            conn.executemany(
+                "INSERT INTO market_news (id, published_at, importance, category, payload) VALUES (?, ?, ?, ?, ?)",
+                [(item.id, item.published_at.isoformat(), item.importance, item.category, item.model_dump_json())
+                 for item in items],
+            )
+
+    def read_market_news(self) -> list[MarketNewsItemOut]:
+        """Actualités marché en cache, triées par importance décroissante puis date décroissante."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT payload FROM market_news ORDER BY importance DESC, published_at DESC"
+            ).fetchall()
+        return [MarketNewsItemOut.model_validate_json(p) for (p,) in rows]

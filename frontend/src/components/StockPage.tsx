@@ -1,0 +1,136 @@
+import { useEffect } from 'react'
+import type { Stock } from '../api'
+import { COLUMNS, type CurrencyContext, type Family } from '../columns'
+import { APP_NAME } from '../config'
+import { ABSENT, accountsCurrency, formatBillions, formatDate, formatNumber } from '../format'
+import { Link } from './Link'
+import { useStock } from '../useStock'
+import { ConsensusDetail } from './ConsensusDetail'
+import { DayChange } from './DayChange'
+import { Fundamentals } from './Fundamentals'
+import { NewsList } from './NewsList'
+import { PriceChart } from './PriceChart'
+
+interface Props {
+  ticker: string
+  /** Chemin de l'onglet d'où l'on vient (spec stock-page, « Retour au tableau »). */
+  backTo: string
+  /** Libellé de l'indice du tableau, pour le lien de retour (« ← S&P 100 »). */
+  backLabel: string | null
+  /** Appelé à chaque réponse : marché et indices de la valeur (ouverture directe par l'URL). */
+  onLoaded: (market: string, indices: string[]) => void
+}
+
+// Colonnes déjà présentes dans l'en-tête de la page.
+const IN_HEADER = new Set(['name', 'sector', 'lastClose', 'dayChangePct'])
+const INDICATORS = COLUMNS.filter((c) => !IN_HEADER.has(c.id))
+const FAMILIES = [...new Set(INDICATORS.map((c) => c.family))] as Family[]
+// Référence vide : toute devise diffère, donc chaque montant est suivi du code de devise de la valeur.
+const ALWAYS_SHOW_CURRENCY: CurrencyContext = { quote: '', accounts: '' }
+
+/** Page individuelle d'une valeur (spec stock-page). */
+export function StockPage({ ticker, backTo, backLabel, onLoaded }: Props) {
+  const { data, error, notFound, retry } = useStock(ticker)
+
+  useEffect(() => {
+    if (data) onLoaded(data.market, data.indices)
+  }, [data, onLoaded])
+
+  useEffect(() => {
+    if (data) document.title = `${data.stock.name} (${data.stock.ticker}) · ${APP_NAME}`
+    return () => { document.title = APP_NAME }
+  }, [data])
+
+  const back = <Link to={backTo} className="back-link">← {backLabel ?? 'Tableau'}</Link>
+
+  if (notFound) {
+    return (
+      <div className="stock-page">
+        {back}
+        <p className="empty">Valeur introuvable</p>
+      </div>
+    )
+  }
+  if (!data) {
+    return (
+      <div className="stock-page">
+        {back}
+        {error
+          ? <p className="topbar-error" role="alert">Données indisponibles : {error} <button type="button" onClick={retry}>Réessayer</button></p>
+          : <p className="empty" role="status">Chargement…</p>}
+      </div>
+    )
+  }
+
+  const s = data.stock
+  return (
+    <div className="stock-page">
+      {back}
+      {error && <p className="topbar-error" role="alert">Données indisponibles : {error} <button type="button" onClick={retry}>Réessayer</button></p>}
+      <StockHeader stock={s} />
+      <Indicators stock={s} />
+      <div className="stock-columns">
+        <PriceChart history={data.history} currency={s.currency} />
+        <ConsensusDetail trend={data.consensusTrend} range={data.targetRange} close={s.lastClose} currency={s.currency} />
+      </div>
+      <Fundamentals
+        details={data.details}
+        accountsCurrency={s.financialCurrency ?? (s.currency && accountsCurrency(s.currency))}
+        quoteCurrency={s.currency}
+      />
+      <NewsList news={data.news} />
+    </div>
+  )
+}
+
+function StockHeader({ stock: s }: { stock: Stock }) {
+  const close = formatNumber(s.lastClose, 2)
+  return (
+    <header className="stock-header">
+      <div>
+        <h1 className="stock-name">{s.name} <span className="micro">{s.ticker}</span></h1>
+        <span className="stock-sector">{s.sector ?? ABSENT}</span>
+      </div>
+      <div className="stock-quote">
+        <span className="stock-close num">{close != null ? `${close}${s.currency ? ` ${s.currency}` : ''}` : ABSENT}</span>
+        {s.dayChangePct != null && <DayChange pct={s.dayChangePct} />}
+        {s.lastCloseDate && <span className="micro">Clôture du <span className="num">{formatDate(s.lastCloseDate)}</span></span>}
+      </div>
+    </header>
+  )
+}
+
+/** Indicateurs du tableau, groupés par famille, avec les mêmes formats et la même échelle de couleur. */
+function Indicators({ stock }: { stock: Stock }) {
+  return (
+    <section className="panel indicators" aria-label="Indicateurs">
+      {FAMILIES.map((family) => (
+        <div key={family} className="indicator-group">
+          <h2 className="group-title">{family}</h2>
+          <dl>
+            {INDICATORS.filter((c) => c.family === family).map((c) => {
+              // Dans le tableau, « Md » est porté par l'en-tête (« Cap. Md$ ») ; ici, la valeur le porte.
+              const content = c.id === 'marketCap' ? capitalization(stock) : c.render(stock, ALWAYS_SHOW_CURRENCY)
+              const tone = content != null ? c.tone?.(stock) : null
+              return (
+                <div key={c.id} className="fact" data-column={c.id}>
+                  <dt>{c.header}</dt>
+                  <dd className={`num${tone ? ` tone-${tone}` : ''}`}>
+                    {content ?? <span className="absent">{ABSENT}</span>}
+                  </dd>
+                </div>
+              )
+            })}
+          </dl>
+        </div>
+      ))}
+    </section>
+  )
+}
+
+function capitalization(s: Stock): string | null {
+  const billions = formatBillions(s.marketCap)
+  if (billions == null) return null
+  const code = s.currency ? accountsCurrency(s.currency) : null
+  return `${billions} Md${code ? ` ${code}` : ''}`
+}
