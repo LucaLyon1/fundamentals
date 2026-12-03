@@ -13,7 +13,9 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
+
+from pydantic import Field, field_validator
 
 from app.cache import MACRO_KEY, MARKET_NEWS_KEY, UNIVERSE_KEY, Cache
 from app.market_news import UniverseMatcher
@@ -27,11 +29,12 @@ from app.refresh import Refresher, utcnow
 from app.retry import with_retry
 from app.screener import screen, screener_rows, sort_rows
 from app.source_yahoo import download_financials, download_history, normalize_financials
+from app.technicals import TechnicalSnapshot, snapshot as technical_indicators
 from app.universe import members
 
 FRESH_FOR = timedelta(hours=24)  # fiche complète, cache à la demande, macro
 MAX_TICKERS = 5  # valeurs analysées par tour : borne aussi les appels Yahoo
-LONG_PERIODS = ("2y", "5y")
+LONG_PERIODS = ("1y", "2y", "5y")
 # Séries macro transmises aux agents et à la carte de contexte macro.
 MACRO_IDS = (
     "us2y", "us10y", "us2s10s", "fed-funds", "ecb-deposit", "us-cpi", "us-core-pce", "ea-hicp",
@@ -90,7 +93,7 @@ class FinancialStatements(ApiModel):
 class RiskMetrics(ApiModel):
     ticker: str
     currency: str | None = None
-    period: str  # fenêtre de l'historique utilisé : 6mo, 2y ou 5y
+    period: str  # fenêtre de l'historique utilisé : 6mo, 1y, 2y ou 5y
     sessions: int
     vol30: float | None = None
     annual_vol: float | None = None  # volatilité annualisée sur toute la fenêtre, en %
@@ -129,16 +132,30 @@ SECTORS = (
 )
 MIN_UPSIDE = 10.0  # upside minimal du consensus, en %
 SUPPORTIVE_CONSENSUS = ("buy", "strong_buy")
-MAX_SCREEN_ROWS = 25  # candidats transmis à l'Analyst ; la carte en montre 12
+MAX_SCREEN_ROWS = 25  # candidats transmis au Financial Analyst ; la carte ne montre que les valeurs retenues
 MIN_GROUP = 3  # valeurs nécessaires pour une médiane de secteur ou de marché
 
 
+DEFAULT_SCREEN_COUNT = 5
+MAX_SCREEN_COUNT = 10
+
+
 class DropScreenParams(ApiModel):
-    """Paramètres du screening, lus dans la demande par le modèle léger ; défauts : tout l'univers, 3 mois, -10 %."""
+    """Paramètres du screening, lus dans la demande par le modèle léger ; défauts : tout l'univers, 3 mois, -10 %,
+    5 valeurs retenues."""
     period: DropPeriod = "3m"
     min_drop: float = 10.0  # baisse minimale, en % (valeur positive)
     markets: list[Literal["us", "europe", "asia"]] = []
     sectors: list[str] = []  # secteurs Yahoo (`SECTORS`) ; les noms inconnus sont ignorés
+    count: int = DEFAULT_SCREEN_COUNT  # valeurs à retenir, ramené entre 1 et 10
+
+    @field_validator("count", mode="before")
+    @classmethod
+    def _clamp_count(cls, value: Any) -> int:
+        try:
+            return min(max(int(value), 1), MAX_SCREEN_COUNT)
+        except (TypeError, ValueError):
+            return DEFAULT_SCREEN_COUNT
 
 
 class DropScreenRow(ApiModel):
@@ -169,6 +186,7 @@ class DropScreen(ApiModel):
     criteria: list[str]  # critères appliqués, en clair : repris par la carte et par les agents
     scope_count: int  # valeurs examinées, après le filtre de marché et de secteur
     match_count: int
+    count: int  # valeurs à retenir, demandé par l'utilisateur
     rows: list[DropScreenRow]  # les plus fortes baisses d'abord, `MAX_SCREEN_ROWS` au plus
     provenance: Provenance
 
@@ -238,6 +256,57 @@ def screen_drops(rows: list[ScreenerStock], params: DropScreenParams) -> tuple[i
         for r in matched[:MAX_SCREEN_ROWS]
     ]
     return len(scope), out, len(matched)
+
+
+# --- Largeur de marché (Market Strategist) -----------------------------------------------
+
+class BreadthRow(ApiModel):
+    group: Literal["market", "sector"]
+    key: str  # identifiant du marché (`us`) ou nom du secteur
+    label: str
+    count: int
+    perf1m: float | None = Field(None, alias="perf1m")  # médianes, en %
+    perf3m: float | None = Field(None, alias="perf3m")
+    above_ma200: float | None = None  # part des valeurs au-dessus de leur moyenne 200 jours, en %
+    forward_pe: float | None = None  # médiane des P/E prévisionnels positifs
+    vol30: float | None = None
+
+
+class TechnicalFacts(TechnicalSnapshot):
+    """Indicateurs techniques d'une valeur, avec la fenêtre d'historique utilisée et sa provenance."""
+    period: str  # 2y, 5y ou 6mo (repli sur l'historique de la fiche)
+    provenance: Provenance
+
+
+class MarketBreadth(ApiModel):
+    markets: list[BreadthRow]
+    sectors: list[BreadthRow]
+    provenance: Provenance
+
+
+def _median(values: list[float | None]) -> float | None:
+    known = [v for v in values if v is not None]
+    return statistics.median(known) if known else None
+
+
+def breadth_row(group: Literal["market", "sector"], key: str, label: str, rows: list[ScreenerStock]) -> BreadthRow:
+    """Agrégats d'un groupe : une valeur sans la donnée est exclue de cet agrégat seulement."""
+    ma = [r.from_ma200 for r in rows if r.from_ma200 is not None]
+    return BreadthRow(
+        group=group, key=key, label=label, count=len(rows),
+        perf1m=_median([r.perf1m for r in rows]), perf3m=_median([r.perf3m for r in rows]),
+        above_ma200=sum(1 for v in ma if v > 0) / len(ma) * 100 if ma else None,
+        forward_pe=_median([r.forward_pe for r in rows if r.forward_pe is not None and r.forward_pe > 0]),
+        vol30=_median([r.vol30 for r in rows]),
+    )
+
+
+def market_breadth(rows: list[ScreenerStock], sectors: list[str] | None = None) -> tuple[list[BreadthRow], list[BreadthRow]]:
+    """Une ligne par marché, puis une par secteur (ceux demandés, ou les onze), sur tout l'univers."""
+    markets = [breadth_row("market", m.id, m.label, [r for r in rows if r.market == m.id]) for m in MARKETS]
+    wanted = [s for s in SECTORS if s in sectors] if sectors else list(SECTORS)
+    by_sector = [breadth_row("sector", s, s, [r for r in rows if r.sector == s]) for s in wanted]
+    return [m for m in markets if m.count], [s for s in by_sector if s.count]
 
 
 # --- Calculs purs ---------------------------------------------------------------------
@@ -433,7 +502,7 @@ class TerminalTools:
         last = self.cache.last_refreshed_at(UNIVERSE_KEY)
         return DropScreen(
             period=params.period, criteria=drop_criteria(params), scope_count=scope_count, match_count=match_count,
-            rows=matched,
+            count=params.count, rows=matched,
             provenance=Provenance(sources=["yahoo:cotation", "yahoo:fiche"], as_of=last, stale=not self._fresh(last)),
         )
 
@@ -472,7 +541,7 @@ class TerminalTools:
         )
 
     def price_history(self, ticker: str) -> tuple[str, list[PricePoint], Provenance]:
-        """Historique le plus long disponible : 5 ans, puis 2 ans (cache à la demande), puis 6 mois (fiche)."""
+        """Historique le plus long disponible : 5 ans, 2 ans, puis 1 an (cache à la demande), puis 6 mois (fiche)."""
         for period in reversed(LONG_PERIODS):
             entry = self.cache.read_on_demand(f"history_long:{ticker}:{period}")
             if entry is not None:
@@ -500,3 +569,18 @@ class TerminalTools:
             from_low52w=facts.row.from_low52w,
             provenance=provenance,
         )
+
+    def market_breadth(self, sectors: list[str] | None = None) -> MarketBreadth:
+        """Largeur de marché sur tout l'univers en cache, sans appel réseau."""
+        rows = screener_rows(self.universe, self.cache.read_universe(), self.cache.read_all_snapshots(),
+                             self.cache.read_all_details())
+        markets, by_sector = market_breadth(rows, sectors)
+        last = self.cache.last_refreshed_at(UNIVERSE_KEY)
+        return MarketBreadth(markets=markets, sectors=by_sector,
+                             provenance=Provenance(sources=["yahoo:cotation"], as_of=last, stale=not self._fresh(last)))
+
+    def technical_snapshot(self, ticker: str) -> TechnicalFacts:
+        """Indicateurs techniques sur l'historique le plus long en cache (2 ans récupérés à la demande)."""
+        period, points, provenance = self.price_history(ticker)
+        snap = technical_indicators(ticker, points, self.lookup_stock(ticker).row.currency)
+        return TechnicalFacts(**snap.model_dump(), period=period, provenance=provenance)

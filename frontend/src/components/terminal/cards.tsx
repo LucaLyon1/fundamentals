@@ -7,9 +7,9 @@ import { formatEconomyChange, formatEconomyValue, formatMarketChange, formatMark
 import type { MetricId } from '../../api'
 import { METRICS } from '../../screenerCatalog'
 import type {
-  ConsensusCard, DropScreenCard, DropScreenRow, FinancialStatementsCard, FundamentalsRow, FundamentalsTableCard, KpiStripCard,
-  MacroContextCard, MacroItem, MentorCritiqueCard, NewsImpactCard, PriceChartCard, RiskProfileCard, Stance,
-  TableColumn, TerminalCard, ThesisSynthesisCard,
+  BreadthItem, ConsensusCard, DropScreenCard, DropScreenRow, FinancialStatementsCard, FundamentalsRow, FundamentalsTableCard,
+  KpiStripCard, MacroContextCard, MacroItem, MarketBreadthCard, MentorCritiqueCard, NewsImpactCard, PriceChartCard,
+  RiskProfileCard, Stance, TableColumn, TechnicalRow, TechnicalSnapshotCard, TerminalCard, ThesisSynthesisCard, Trend,
 } from '../../terminalTypes'
 import { CONSENSUS_LABELS, ConsensusBar, SCORE_DECIMALS } from '../ConsensusCell'
 import { DayChange } from '../DayChange'
@@ -368,16 +368,23 @@ export function RiskProfileView({ card }: { card: RiskProfileCard }) {
 
 // --- DropScreenCard -------------------------------------------------------------------------
 
-/** Résultats du screening : critères en clair, puis les valeurs, le panier de l'Analyst en tête. */
-export function DropScreenView({ card }: { card: DropScreenCard }) {
+/** En-tête du screening : « 5 retenues sur 82 candidates » ; les vues plus anciennes gardent leur ancien libellé. */
+function screenHeadline(card: DropScreenCard): string {
+  if (card.selectedCount != null) {
+    const n = card.selectedCount
+    return `${n} retenue${n > 1 ? 's' : ''} sur ${card.matchCount} candidate${card.matchCount > 1 ? 's' : ''}`
+  }
   const shown = card.rows.length < card.matchCount ? ` · ${card.rows.length} affichées` : ''
+  const m = card.matchCount
+  return `${m} valeur${m > 1 ? 's' : ''} sur ${card.scopeCount} répond${m > 1 ? 'ent' : ''} aux critères${shown}`
+}
+
+/** Résultats du screening : critères en clair, puis les valeurs retenues par le Financial Analyst. */
+export function DropScreenView({ card }: { card: DropScreenCard }) {
   return (
     <>
       <div className="term-screen-head">
-        <p className="micro">
-          {card.matchCount} valeur{card.matchCount > 1 ? 's' : ''} sur {card.scopeCount} répond{card.matchCount > 1 ? 'ent' : ''} aux
-          critères{shown}
-        </p>
+        <p className="micro">{screenHeadline(card)}</p>
         <ul className="term-criteria micro">
           {card.criteria.map((c) => <li key={c}>{c}</li>)}
         </ul>
@@ -394,6 +401,112 @@ export function DropScreenView({ card }: { card: DropScreenCard }) {
           </>
         )} />
     </>
+  )
+}
+
+// --- MarketBreadthCard ----------------------------------------------------------------------
+
+/** Largeur de marché : une ligne par marché, puis une par secteur ; médianes sur l'univers en cache. */
+export function MarketBreadthView({ card }: { card: MarketBreadthCard }) {
+  const groups = [
+    { id: 'markets', label: 'Marchés', items: card.markets },
+    { id: 'sectors', label: 'Secteurs', items: card.sectors },
+  ]
+  const row = (b: BreadthItem) => (
+    <tr key={`${b.group}-${b.key}`}>
+      <th scope="row">{b.label}</th>
+      <td className="num">{b.count}</td>
+      <td className="num"><Change pct={b.perf1m} /></td>
+      <td className="num"><Change pct={b.perf3m} /></td>
+      <td className="num"><Toned text={formatPercent(b.aboveMa200, 0)} /></td>
+      <td className="num"><Toned text={formatNumber(b.forwardPe, 1)} tone={peTone(b.forwardPe)} /></td>
+      <td className="num"><Toned text={formatPercent(b.vol30, 1)} /></td>
+    </tr>
+  )
+  return (
+    <div className="term-table-wrap">
+      <table className="term-table">
+        <caption className="micro">Médianes · part des valeurs au-dessus de leur moyenne 200 jours</caption>
+        {groups.map((g) => g.items.length > 0 && (
+          <tbody key={g.id}>
+            <tr className="term-group-row">
+              <th scope="colgroup">{g.label}</th>
+              <th scope="col" className="num">Valeurs</th>
+              <th scope="col" className="num">Perf. 1 m</th>
+              <th scope="col" className="num">Perf. 3 m</th>
+              <th scope="col" className="num">&gt; MM200</th>
+              <th scope="col" className="num">P/E prév.</th>
+              <th scope="col" className="num">Vol. 30 j</th>
+            </tr>
+            {g.items.map(row)}
+          </tbody>
+        ))}
+      </table>
+    </div>
+  )
+}
+
+// --- TechnicalSnapshotCard --------------------------------------------------------------------
+
+const TREND_LABELS: Record<Trend, string> = { up: '▲ Haussière', neutral: 'Neutre', down: '▼ Baissière' }
+const TREND_PILL: Record<Trend, Stance> = { up: 'bullish', neutral: 'neutral', down: 'bearish' }
+
+/** RSI : suracheté au-dessus de 70, survendu sous 30 ; neutre entre les deux. */
+function rsiTone(v: number | null): Tone | null {
+  if (v == null) return null
+  return v > 70 ? 'bad' : v < 30 ? 'good' : null
+}
+
+function macdState(r: TechnicalRow): string | null {
+  if (r.macdHist == null) return null
+  const side = r.macdHist >= 0 ? 'Au-dessus du signal' : 'Sous le signal'
+  return r.macdCrossDate ? `${side} depuis le ${formatDate(r.macdCrossDate)}` : side
+}
+
+function levelsText(values: number[], currency: string | null): string | null {
+  return values.length === 0 ? null : withCurrency(values.map((v) => formatNumber(v, 2)).join(' · '), currency)
+}
+
+/** Indicateurs techniques par valeur, calculés sur les clôtures quotidiennes. */
+export function TechnicalSnapshotView({ card }: { card: TechnicalSnapshotCard }) {
+  const compact = card.density === 'compact'
+  return (
+    <div className="term-table-wrap">
+      <table className="term-table">
+        <caption className="micro">Clôtures quotidiennes sur {PERIOD_LABELS[card.period]} · écarts du cours aux moyennes mobiles</caption>
+        <thead>
+          <tr>
+            <th scope="col">Valeur</th>
+            <th scope="col">Tendance</th>
+            <th scope="col" className="num">vs MM50</th>
+            <th scope="col" className="num">vs MM200</th>
+            <th scope="col" className="num">RSI 14</th>
+            {!compact && <th scope="col">MACD</th>}
+            <th scope="col" className="num">Supports</th>
+            <th scope="col" className="num">Résistances</th>
+            {!compact && <th scope="col" className="num">Range 52 s.</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {card.rows.map((r) => (
+            <tr key={r.ticker}>
+              <th scope="row">
+                <span className="term-company">{r.ticker}</span>
+                <span className="micro">{withCurrency(formatNumber(r.lastClose, 2), r.currency) ?? ABSENT}</span>
+              </th>
+              <td><span className={`sentiment-pill ${TREND_PILL[r.trend]}`}>{TREND_LABELS[r.trend]}</span></td>
+              <td className="num"><Toned text={formatPercent(r.vsSma50, 1, true)} /></td>
+              <td className="num"><Toned text={formatPercent(r.vsSma200, 1, true)} /></td>
+              <td className="num"><Toned text={formatNumber(r.rsi14, 0)} tone={rsiTone(r.rsi14)} /></td>
+              {!compact && <td className="micro"><Toned text={macdState(r)} /></td>}
+              <td className="num"><Toned text={levelsText(r.supports, r.currency)} /></td>
+              <td className="num"><Toned text={levelsText(r.resistances, r.currency)} /></td>
+              {!compact && <td className="num"><Toned text={formatPercent(r.range52w, 0)} /></td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 
@@ -442,6 +555,7 @@ export function ThesisSynthesisView({ card }: { card: ThesisSynthesisCard }) {
         <span className={`sentiment-pill ${card.stance}`}>{STANCE_LABELS[card.stance]}</span>
         {card.headline}
       </p>
+      {(card.sections ?? []).map((s) => <Points key={s.label} title={s.label} items={s.items} />)}
       <Points title="Arguments" items={card.points} />
       <Points title="Risques" items={card.risks} />
     </div>

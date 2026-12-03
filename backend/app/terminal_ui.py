@@ -1,6 +1,6 @@
 """Catalogue GenUI « Option A » du Terminal (spec ai-terminal) et sélection des cartes par Jev.
 
-Le catalogue est fermé : une carte est l'un des onze modèles ci-dessous (union discriminée par `type`), validée
+Le catalogue est fermé : une carte est l'un des modèles ci-dessous (union discriminée par `type`), validée
 strictement avant envoi. Les cartes de faits ne portent que des chiffres issus des outils déterministes ; les
 cartes d'opinion ne portent que du texte rédigé par les agents.
 """
@@ -13,6 +13,7 @@ from pydantic.alias_generators import to_camel
 from typesafe_sdk import Choice, Noul, Score
 
 from app.ai_clients import JevDecisionClient
+from app.visual_grammar import ResolvedVisual
 from app.models import (
     ApiModel, Breakdown, MetricId, NewsSentiment, PricePoint, Provenance, RecommendationLabel, TargetRange,
     TerminalMessage,
@@ -98,7 +99,7 @@ FUNDAMENTALS_COLUMNS: list[str] = [
     "profitMargin", "returnOnEquity", "debtToEquity", "upsidePct", "consensus",
 ]
 DROP_SCREEN_COLUMNS: list[str] = [
-    "sector", "perf", "sectorMedian", "fromHigh52w", "revenueGrowth", "earningsGrowth", "operatingMargin", "pe",
+    "sector", "marketCapEur", "perf", "sectorMedian", "fromHigh52w", "revenueGrowth", "earningsGrowth", "operatingMargin", "pe",
     "forwardPe", "upsidePct", "consensus",
 ]
 MAX_TABLE_ROWS = 12
@@ -128,7 +129,7 @@ class PriceSeries(StrictModel):
 class PriceChartCard(CardBase):
     type: Literal["PriceChartCard"] = "PriceChartCard"
     epistemic_kind: Literal["facts"] = "facts"
-    period: Literal["6mo", "2y", "5y"]
+    period: Literal["6mo", "1y", "2y", "5y"]
     series: list[PriceSeries] = Field(min_length=1, max_length=5)
 
 
@@ -182,7 +183,7 @@ class MacroContextCard(CardBase):
 
 class RiskRow(StrictModel):
     ticker: str
-    period: Literal["6mo", "2y", "5y"]
+    period: Literal["6mo", "1y", "2y", "5y"]
     sessions: int
     vol30: float | None = None
     annual_vol: float | None = None
@@ -197,6 +198,62 @@ class RiskProfileCard(CardBase):
     type: Literal["RiskProfileCard"] = "RiskProfileCard"
     epistemic_kind: Literal["facts"] = "facts"
     rows: list[RiskRow] = Field(min_length=1, max_length=5)
+
+
+class BreadthItem(StrictModel):
+    """Agrégats d'un marché ou d'un secteur sur l'univers en cache (spec terminal-specialists)."""
+    group: Literal["market", "sector"]
+    key: str
+    label: str
+    count: int
+    perf1m: float | None = Field(None, alias="perf1m")
+    perf3m: float | None = Field(None, alias="perf3m")
+    above_ma200: float | None = None
+    forward_pe: float | None = None
+    vol30: float | None = None
+
+
+class MarketBreadthCard(CardBase):
+    type: Literal["MarketBreadthCard"] = "MarketBreadthCard"
+    epistemic_kind: Literal["facts"] = "facts"
+    markets: list[BreadthItem] = Field(min_length=1)
+    sectors: list[BreadthItem] = []
+
+
+class TechnicalRow(StrictModel):
+    """Indicateurs techniques d'une valeur, calculés sur ses clôtures quotidiennes."""
+    ticker: str
+    currency: str | None = None
+    sessions: int
+    last_close: float | None = None
+    sma20: float | None = None
+    sma50: float | None = None
+    sma200: float | None = None
+    vs_sma20: float | None = None
+    vs_sma50: float | None = None
+    vs_sma200: float | None = None
+    cross50_200: Literal["golden", "death"] | None = None
+    cross50_200_date: date | None = None
+    rsi14: float | None = None
+    macd: float | None = None
+    macd_signal: float | None = None
+    macd_hist: float | None = None
+    macd_cross: Literal["bullish", "bearish"] | None = None
+    macd_cross_date: date | None = None
+    trend: Literal["up", "down", "neutral"]
+    supports: list[float] = []
+    resistances: list[float] = []
+    range52w: float | None = None
+    window_high: float | None = None
+    window_high_date: date | None = None
+    from_window_high: float | None = None
+
+
+class TechnicalSnapshotCard(CardBase):
+    type: Literal["TechnicalSnapshotCard"] = "TechnicalSnapshotCard"
+    epistemic_kind: Literal["facts"] = "facts"
+    period: Literal["6mo", "1y", "2y", "5y"]
+    rows: list[TechnicalRow] = Field(min_length=1, max_length=MAX_TABLE_ROWS)
 
 
 class NewsImpactItem(StrictModel):
@@ -233,23 +290,44 @@ class DropScreenCard(CardBase):
     criteria: list[str] = Field(min_length=1)
     scope_count: int
     match_count: int
+    selected_count: int | None = None  # valeurs retenues (le nombre demandé) ; absent des vues plus anciennes
     columns: list[TableColumn] = Field(default_factory=lambda: list(DROP_SCREEN_COLUMNS), min_length=1)
     rows: list[DropScreenRowOut] = Field(min_length=1, max_length=MAX_TABLE_ROWS)
 
 
 # --- Cartes d'opinion -----------------------------------------------------------------
 
+class OpinionSection(StrictModel):
+    """Rubrique propre à un spécialiste : « Régime », « Valorisation », « Niveaux clés »…"""
+    label: str = Field(min_length=1, max_length=40)
+    items: list[str] = Field(min_length=1, max_length=8)
+
+
 class ThesisSynthesisCard(CardBase):
     type: Literal["ThesisSynthesisCard"] = "ThesisSynthesisCard"
     epistemic_kind: Literal["opinion"] = "opinion"
-    agent: Literal["analyst", "economist"]
+    # Les spécialistes ; « analyst » et « economist » restent valides pour relire les vues sauvegardées.
+    agent: Literal["market_strategist", "financial_analyst", "technical_analyst", "analyst", "economist"]
     headline: str
     stance: Stance
+    sections: list[OpinionSection] = Field(default_factory=list, max_length=4)
     points: list[str] = Field(min_length=1, max_length=6)
     risks: list[str] = Field(default_factory=list, max_length=5)
 
 
+class AgentVisualCard(CardBase):
+    """Visuel d'un spécialiste (spec agent-visuals) : modèle de sa bibliothèque résolu sur les faits du tour. Opinion
+    s'il lit un modèle nourri d'hypothèses de l'IA (DCF), faits sinon. Aucun chiffre ne vient d'un LLM."""
+    type: Literal["AgentVisualCard"] = "AgentVisualCard"
+    epistemic_kind: Literal["facts", "opinion"]
+    agent: Literal["market_strategist", "financial_analyst", "technical_analyst"]
+    template_id: str
+    template_status: Literal["builtin", "kept", "draft"]
+    visual: ResolvedVisual
+
+
 class MentorCritiqueCard(CardBase):
+    """Carte de l'ancien Trader Mentor : plus produite, conservée pour relire les vues sauvegardées."""
     type: Literal["MentorCritiqueCard"] = "MentorCritiqueCard"
     epistemic_kind: Literal["opinion"] = "opinion"
     agent: Literal["trader_mentor"] = "trader_mentor"
@@ -262,7 +340,8 @@ class MentorCritiqueCard(CardBase):
 
 TerminalCard = Annotated[
     KpiStripCard | FundamentalsTableCard | PriceChartCard | ConsensusCard | FinancialStatementsCard
-    | MacroContextCard | RiskProfileCard | NewsImpactCard | DropScreenCard | ThesisSynthesisCard | MentorCritiqueCard,
+    | MacroContextCard | MarketBreadthCard | RiskProfileCard | TechnicalSnapshotCard | NewsImpactCard | DropScreenCard
+    | ThesisSynthesisCard | MentorCritiqueCard | AgentVisualCard,
     Field(discriminator="type"),
 ]
 CARD_ADAPTER: TypeAdapter[TerminalCard] = TypeAdapter(TerminalCard)
@@ -275,11 +354,16 @@ CARD_PURPOSE = {
     "ConsensusCard": "analyst consensus, votes and price targets",
     "FinancialStatementsCard": "multi-year income statement, balance sheet and cash flow",
     "MacroContextCard": "rates, inflation, policy rates, FX and commodities snapshot",
+    "MarketBreadthCard": "market breadth by market and sector: median performance, share above the 200-day "
+                         "average, median forward P/E and volatility",
     "RiskProfileCard": "volatility, drawdown and beta risk profile",
+    "TechnicalSnapshotCard": "technical indicators per stock: trend, moving averages, RSI, MACD, supports and "
+                             "resistances",
     "NewsImpactCard": "recent market-moving news linked to the subject",
     "DropScreenCard": "screening results: stocks that fell while their fundamentals hold, with sector comparison",
-    "ThesisSynthesisCard": "AI analyst or economist synthesis and thesis",
-    "MentorCritiqueCard": "AI trader mentor critique: biases, invalidation criteria, risk/reward",
+    "ThesisSynthesisCard": "AI specialist opinion: market strategist, financial analyst or technical analyst",
+    "MentorCritiqueCard": "AI trader mentor critique (legacy saved views only)",
+    "AgentVisualCard": "chart or table built by an AI specialist from its visual library",
 }
 
 
@@ -305,6 +389,10 @@ DENSITY_CRITERIA = {
     "standard": "Normal reading: the card's full content at regular size",
     "expanded": "The answer hinges on this card: show it wide with all details",
 }
+
+
+# Tableaux de valeurs, toujours en tête des cartes d'un tour, dans cet ordre.
+STOCK_TABLE_ORDER = {"DropScreenCard": 0, "FundamentalsTableCard": 1}
 
 
 class JevUISelector:
@@ -345,7 +433,8 @@ class JevUISelector:
                 "priority": round(min(max(answers.scores.get(f"priority_{c.id}", 0.0) / top, 0.0), 1.0), 3),
                 "density": density if density in DENSITY_CRITERIA else "standard",
             }))
-        return sorted(out, key=lambda c: c.priority, reverse=True)
+        # Les tableaux de valeurs passent devant tout le reste, quelle que soit leur priorité (spec ai-terminal).
+        return sorted(out, key=lambda c: (STOCK_TABLE_ORDER.get(c.type, len(STOCK_TABLE_ORDER)), -c.priority))
 
 
 # --- Vues sauvegardées ------------------------------------------------------------------

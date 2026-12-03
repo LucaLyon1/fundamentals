@@ -5,7 +5,7 @@ import {
 } from './api'
 import {
   isKnownCard, type AgentName, type Intent, type TerminalCard, type TerminalContext, type TerminalEvent,
-  type TerminalMessage, type TerminalStatus, type TerminalViewSummary,
+  type SpecialistName, type TerminalMessage, type TerminalStatus, type TerminalViewSummary,
 } from './terminalTypes'
 
 /** Durée de la transition d'élagage avant le retrait d'une carte (ms). */
@@ -31,6 +31,13 @@ export interface AgentProgress {
   error: string | null
 }
 
+/** Visuel qu'un spécialiste construit à la volée : une carte de chargement l'attend sur le canvas. */
+export interface VisualBuild {
+  buildId: string
+  agent: SpecialistName
+  label: string
+}
+
 /** Télémétrie du tour en cours (ou du dernier tour). */
 export interface Turn {
   running: boolean
@@ -46,6 +53,8 @@ export interface Turn {
   cardIds: string[]
   /** Cartes du tour précédent : un tour qui ne fait que modifier le canvas les garde comme cartes actuelles. */
   previousCardIds: string[]
+  /** Visuels en construction, remplacés par leur carte ou retirés en cas d'échec. */
+  building: VisualBuild[]
   error: { message: string; variable: string | null } | null
 }
 
@@ -62,7 +71,7 @@ export const EMPTY_TERMINAL: TerminalState = { messages: [], cards: [], pruning:
 export function newTurn(previousCardIds: string[] = []): Turn {
   return {
     running: true, stopped: false, stage: 'routing', intent: null, tickers: [], fetches: [], agents: [], candidates: null,
-    cardIds: [], previousCardIds, error: null,
+    cardIds: [], previousCardIds, building: [], error: null,
   }
 }
 
@@ -123,9 +132,20 @@ export function applyEvent(state: TerminalState, event: TerminalEvent): Terminal
         ...state,
         cards,
         pruning: state.pruning.filter((id) => id !== card.id),
-        turn: { ...turn, cardIds: turn.cardIds.includes(card.id) ? turn.cardIds : [...turn.cardIds, card.id] },
+        turn: {
+          ...turn,
+          cardIds: turn.cardIds.includes(card.id) ? turn.cardIds : [...turn.cardIds, card.id],
+          building: turn.building.filter((b) => b.buildId !== card.id),
+        },
       }
     }
+    case 'visual_building':
+      return withTurn({
+        building: upsert(turn.building, { buildId: event.buildId, agent: event.agent, label: event.label },
+          (b) => b.buildId === event.buildId),
+      })
+    case 'visual_failed':
+      return withTurn({ building: turn.building.filter((b) => b.buildId !== event.buildId) })
     case 'message_delta': {
       const last = state.messages.at(-1)
       const messages = turn.stage === 'writing' && last?.role === 'assistant'
@@ -134,13 +154,18 @@ export function applyEvent(state: TerminalState, event: TerminalEvent): Terminal
       return { ...state, messages, turn: { ...turn, stage: 'writing' } }
     }
     case 'done':
-      return withTurn({ running: false, stage: 'done' })
+      return withTurn({ running: false, stage: 'done', building: [] })
     case 'error':
-      return withTurn({ running: false, error: { message: event.message, variable: event.variable ?? null } })
+      return withTurn({ running: false, building: [], error: { message: event.message, variable: event.variable ?? null } })
   }
 }
 
+/** Tableaux de valeurs, toujours en tête du canvas (spec ai-terminal), dans cet ordre. */
+const STOCK_TABLES: TerminalCard['type'][] = ['DropScreenCard', 'FundamentalsTableCard']
+
 export interface CardGroups {
+  /** Tableaux de valeurs du dernier tour, au-dessus de tout le reste. */
+  stocks: TerminalCard[]
   /** Opinions IA du dernier tour : la réponse argumentée, lue en premier. */
   opinion: TerminalCard[]
   /** Faits vérifiés du dernier tour. */
@@ -159,9 +184,11 @@ export function groupCards(cards: TerminalCard[], currentIds: string[] | null): 
   const isCurrent = (c: TerminalCard) => (currentIds ? currentIds.includes(c.id) : !c.pinned)
   const current = cards.filter(isCurrent)
   const rest = cards.filter((c) => !isCurrent(c))
+  const isTable = (c: TerminalCard) => STOCK_TABLES.includes(c.type)
   return {
+    stocks: current.filter(isTable).sort((a, b) => STOCK_TABLES.indexOf(a.type) - STOCK_TABLES.indexOf(b.type)),
     opinion: current.filter((c) => c.epistemicKind === 'opinion'),
-    facts: current.filter((c) => c.epistemicKind !== 'opinion'),
+    facts: current.filter((c) => c.epistemicKind !== 'opinion' && !isTable(c)),
     pinned: rest.filter((c) => c.pinned),
     earlier: rest.filter((c) => !c.pinned),
   }
@@ -244,12 +271,12 @@ export function useTerminal(active: boolean) {
       await streamTerminal({ prompt, history, cards, context: sentContext }, (event) => setState((s) => applyEvent(s, event)),
         controller.signal)
       // Flux terminé sans `done` ni `error` : le tour est clos.
-      setState((s) => (s.turn?.running ? { ...s, turn: { ...s.turn, running: false, stage: 'done' } } : s))
+      setState((s) => (s.turn?.running ? { ...s, turn: { ...s.turn, running: false, stage: 'done', building: [] } } : s))
     } catch (e) {
       const error = e as Error
       setState((s) => (error.name === 'AbortError'
-        ? { ...s, turn: s.turn && { ...s.turn, running: false, stopped: true } }
-        : { ...s, turn: { ...(s.turn ?? newTurn()), running: false,
+        ? { ...s, turn: s.turn && { ...s.turn, running: false, stopped: true, building: [] } }
+        : { ...s, turn: { ...(s.turn ?? newTurn()), running: false, building: [],
             error: { message: error instanceof ApiError ? error.message : 'Erreur inattendue du Terminal.', variable: null } } }))
     } finally {
       if (abortRef.current === controller) abortRef.current = null

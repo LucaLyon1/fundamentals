@@ -2,7 +2,10 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { dropScreenCard, fundamentalsCard, kpiCard, macroCard, mentorCard, thesisCard } from '../../terminal-test-utils'
+import {
+  dropScreenCard, fundamentalsCard, kpiCard, macroCard, mentorCard, technicalOpinionCard, thesisCard,
+} from '../../terminal-test-utils'
+import type { MarketBreadthCard, TechnicalRow, TechnicalSnapshotCard } from '../../terminalTypes'
 import { GenUIRenderer } from './GenUIRenderer'
 
 const card = () => screen.getByRole('article')
@@ -29,7 +32,7 @@ describe('cartes GenUI', () => {
     expect(screen.getByText(/^Source :/)).toHaveTextContent('Source : Yahoo Finance (fiche) · périmé')
   })
 
-  it('carte d’opinion : badge « Opinion IA · Trader Mentor », distinct des faits', () => {
+  it('ancienne carte du Trader Mentor (vue sauvegardée) : badge « Opinion IA · Trader Mentor », distinct des faits', () => {
     render(<GenUIRenderer card={mentorCard()} />)
     expect(within(card()).getByText('Opinion IA · Trader Mentor')).toBeInTheDocument()
     expect(within(card()).queryByText('Faits vérifiés')).not.toBeInTheDocument()
@@ -39,9 +42,9 @@ describe('cartes GenUI', () => {
     expect(screen.getByText(/^Source :/)).toHaveTextContent('IA · Trader Mentor')
   })
 
-  it('synthèse de l’Analyst : position haussière fléchée, arguments et risques', () => {
+  it('synthèse du Financial Analyst : position haussière fléchée, arguments et risques', () => {
     render(<GenUIRenderer card={thesisCard()} />)
-    expect(within(card()).getByText('Opinion IA · Analyst')).toBeInTheDocument()
+    expect(within(card()).getByText('Opinion IA · Financial Analyst')).toBeInTheDocument()
     expect(screen.getByText('▲ Haussier')).toHaveClass('sentiment-pill', 'bullish')
     expect(screen.getByText('Restrictions export Chine')).toBeInTheDocument()
   })
@@ -73,6 +76,84 @@ describe('cartes GenUI', () => {
     rerender(<GenUIRenderer card={dropScreenCard({ density: 'compact', period: '1m' })} />)
     expect(headers()).toContain('Perf. 1 m')
     expect(headers()).not.toContain('Croiss. bénéf.')
+  })
+
+  it('screening des baisses : la capitalisation de chaque valeur recommandée, après le secteur', () => {
+    const card = dropScreenCard()
+    render(<GenUIRenderer card={dropScreenCard({ columns: ['sector', 'marketCapEur', 'perf'],
+      rows: card.rows.map((r) => ({ ...r, marketCapEur: 245.3e9 })) })} />)
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent).slice(1, 3)).toEqual(['Secteur', 'Cap.'])
+    for (const row of screen.getAllByRole('rowheader')) expect(row.closest('tr')).toHaveTextContent(/245\s?Md€/)
+  })
+
+  it('screening des baisses : « 5 retenues sur 82 candidates » quand la carte porte le nombre retenu', () => {
+    render(<GenUIRenderer card={dropScreenCard({ selectedCount: 2 })} />)
+    expect(screen.getByText('2 retenues sur 82 candidates')).toBeInTheDocument()
+    expect(screen.getAllByRole('rowheader')).toHaveLength(2)
+  })
+
+  it('synthèse du Technical Analyst : badge expérimental et rubriques Tendance, Niveaux clés, Invalidation', () => {
+    render(<GenUIRenderer card={technicalOpinionCard()} />)
+    expect(within(card()).getByText('Opinion IA · Technical Analyst · Expérimental')).toBeInTheDocument()
+    const titles = screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)
+    expect(titles).toEqual(['Tendance', 'Niveaux clés', 'Invalidation', 'Arguments', 'Risques'])
+    expect(screen.getByText('NVDA : clôture sous 112,00 USD')).toBeInTheDocument()
+    expect(screen.getByText(/^Source :/)).toHaveTextContent('IA · Technical Analyst')
+  })
+
+  it('ancienne synthèse de l’Economist (vue sauvegardée) : sans rubriques, badge d’origine', () => {
+    render(<GenUIRenderer card={thesisCard({ agent: 'economist', sections: undefined })} />)
+    expect(within(card()).getByText('Opinion IA · Economist')).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['Arguments', 'Risques'])
+  })
+
+  it('largeur de marché : marchés puis secteurs, performances connotées, « — » pour une valeur absente', () => {
+    const breadth: MarketBreadthCard = {
+      type: 'MarketBreadthCard', id: 'market-breadth', title: 'Largeur de marché', priority: 0.7, density: 'standard',
+      pinned: false, epistemicKind: 'facts', subjects: ['macro'],
+      provenance: { sources: ['yahoo:cotation'], asOf: '2026-12-02T09:31:00Z', stale: false },
+      markets: [{ group: 'market', key: 'us', label: 'États-Unis', count: 167, perf1m: 2.4, perf3m: -1.5, aboveMa200: 61,
+        forwardPe: 21.3, vol30: 24.1 }],
+      sectors: [{ group: 'sector', key: 'Energy', label: 'Energy', count: 20, perf1m: null, perf3m: 3, aboveMa200: null,
+        forwardPe: null, vol30: null }],
+    }
+    render(<GenUIRenderer card={breadth} />)
+    expect(within(card()).getByText('Faits vérifiés')).toBeInTheDocument()
+    const groups = screen.getAllByRole('columnheader').filter((h) => h.getAttribute('scope') === 'colgroup')
+    expect(groups.map((g) => g.textContent)).toEqual(['Marchés', 'Secteurs'])
+    const us = screen.getByRole('rowheader', { name: 'États-Unis' }).closest('tr')!
+    expect(us).toHaveTextContent('▲ +2,4 %')
+    expect(us).toHaveTextContent('61 %')
+    expect(screen.getByRole('rowheader', { name: 'Energy' }).closest('tr')!).toHaveTextContent('—')
+  })
+
+  it('indicateurs techniques : une ligne par valeur, tendance en pastille, RSI connoté au-delà de 70', () => {
+    const row: TechnicalRow = {
+      ticker: 'NVDA', currency: 'USD', sessions: 500, lastClose: 131.2, sma20: 128, sma50: 125, sma200: 110,
+      vsSma20: 2.5, vsSma50: 5, vsSma200: 19.3, cross50200: 'golden', cross50200Date: '2026-05-04', rsi14: 74.6,
+      macd: 2.1, macdSignal: 1.6, macdHist: 0.5, macdCross: 'bullish', macdCrossDate: '2026-11-20', trend: 'up',
+      supports: [120.5, 112], resistances: [], range52w: 92, windowHigh: 135, windowHighDate: '2026-11-25',
+      fromWindowHigh: -2.8,
+    }
+    const tech: TechnicalSnapshotCard = {
+      type: 'TechnicalSnapshotCard', id: 'technicals-nvda-amd', title: 'Indicateurs techniques', priority: 0.7,
+      density: 'standard', pinned: false, epistemicKind: 'facts', subjects: ['NVDA', 'AMD'], period: '1y',
+      provenance: { sources: ['yahoo:history'], asOf: '2026-12-02T09:31:00Z', stale: false },
+      rows: [row, { ...row, ticker: 'AMD', trend: 'down', rsi14: 28, supports: [], macdHist: null }],
+    }
+    render(<GenUIRenderer card={tech} />)
+    const rows = screen.getAllByRole('rowheader')
+    expect(rows.map((r) => r.querySelector('.term-company')!.textContent)).toEqual(['NVDA', 'AMD'])
+    const nvda = rows[0].closest('tr')!
+    expect(within(nvda).getByText('▲ Haussière')).toHaveClass('sentiment-pill', 'bullish')
+    expect(within(nvda).getByText('75')).toHaveClass('tone-bad')
+    expect(nvda).toHaveTextContent('120,50 · 112,00 USD')
+    expect(nvda).toHaveTextContent('Au-dessus du signal depuis le 20 nov 26')
+    const amd = rows[1].closest('tr')!
+    expect(within(amd).getByText('▼ Baissière')).toHaveClass('bearish')
+    expect(within(amd).getByText('28')).toHaveClass('tone-good')
+    // Panier d'un screening : 1 an de clôtures.
+    expect(screen.getByText(/^Clôtures quotidiennes sur 1 an/)).toBeInTheDocument()
   })
 
   it('tableau : les colonnes de la carte, dans son ordre, rendues d’après le catalogue du Screener', () => {

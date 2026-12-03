@@ -10,7 +10,8 @@ from app.models import EconomySeriesOut, MarketNewsItemOut, MarketSeriesOut, Mac
 from app.refresh import Refresher
 from app.source_yahoo import normalize_financials
 from app.terminal_tools import (
-    DropScreenParams, FetchTask, TerminalTools, annual_vol, drop_criteria, max_drawdown, screen_drops,
+    DropScreenParams, FetchTask, TerminalTools, annual_vol, drop_criteria, market_breadth, max_drawdown,
+    screen_drops,
 )
 from tests.conftest import FIXTURES, FakeFetch, make_universe
 
@@ -240,3 +241,55 @@ def test_screen_reads_the_whole_universe_from_the_cache(env):
     screen = tools.screen_drops(DropScreenParams(min_drop=0.0001))
     assert screen.scope_count == 3 and screen.match_count == len(screen.rows)
     assert screen.provenance.sources == ["yahoo:cotation", "yahoo:fiche"]
+
+
+# --- Largeur de marché et indicateurs techniques (spec terminal-specialists) ------------------
+
+def test_market_breadth_medians_and_share_above_ma200():
+    rows = [
+        _stock("A", perf1m=1.0, perf3m=5.0, from_ma200=3.0, forward_pe=20.0, vol30=20.0),
+        _stock("B", perf1m=3.0, perf3m=7.0, from_ma200=-2.0, forward_pe=-5.0, vol30=30.0),
+        _stock("C", perf1m=None, perf3m=9.0, from_ma200=None, forward_pe=None, vol30=None),
+        _stock("E", market="europe", sector="Industrials", perf1m=-1.0, from_ma200=4.0),
+    ]
+    markets, sectors = market_breadth(rows)
+    us = next(m for m in markets if m.key == "us")
+    assert us.count == 3
+    assert us.perf1m == pytest.approx(2.0)  # C exclue de cet agrégat seulement
+    assert us.perf3m == pytest.approx(7.0)
+    assert us.above_ma200 == pytest.approx(50.0)  # A au-dessus, B en dessous, C inconnue
+    assert us.forward_pe == pytest.approx(20.0)  # P/E négatif exclu
+    assert us.vol30 == pytest.approx(25.0)
+    assert [s.key for s in sectors] == ["Industrials", "Technology"]
+    assert [m.key for m in markets] == ["us", "europe"]
+
+
+def test_market_breadth_limited_to_requested_sectors():
+    _, sectors = market_breadth([_stock("A"), _stock("E", sector="Energy")], ["Energy"])
+    assert [s.key for s in sectors] == ["Energy"]
+
+
+def test_market_breadth_tool_reads_cache_only(env):
+    tools, _, refresher, _, yahoo = env
+    refresher.refresh_now("us")
+    breadth = tools.market_breadth()
+    assert [m.key for m in breadth.markets] == ["us"] and breadth.markets[0].count == 3
+    assert breadth.provenance.sources == ["yahoo:cotation"]
+    assert yahoo.calls == []
+
+
+def test_technical_snapshot_on_long_history(env):
+    tools, _, refresher, _, _ = env
+    refresher.refresh_now("us")
+    assert tools.run_fetch(FetchTask("history_long", "AAPL", "2y"))
+    tech = tools.technical_snapshot("AAPL")
+    assert tech.period == "2y" and tech.sessions == len(HISTORY_2Y)
+    assert tech.sma200 is not None and tech.rsi14 is not None
+    assert tech.provenance.sources == ["yahoo:history"]
+
+
+def test_technical_snapshot_without_history_is_null(env):
+    tools, _, _, _, _ = env
+    tech = tools.technical_snapshot("MSFT")  # rien en cache : ni fiche ni historique
+    assert tech.sessions == 0
+    assert tech.sma50 is None and tech.rsi14 is None and tech.macd is None and tech.supports == []

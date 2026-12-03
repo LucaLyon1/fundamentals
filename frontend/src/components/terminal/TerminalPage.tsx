@@ -5,6 +5,7 @@ import { STAGES, type TerminalHandle } from '../../useTerminal'
 import { AgentPipelineBar, TurnSummary } from './AgentPipelineBar'
 import { SavedViewsMenu } from './SavedViewsMenu'
 import { TerminalCanvas } from './TerminalCanvas'
+import { VisualLibraryMenu } from './VisualLibraryMenu'
 
 const CONTEXT_LABELS: Record<NonNullable<TerminalContext['source']>, string> = {
   stock: 'Fiche valeur', screener: 'Screener', macro: 'Macro', news: 'News',
@@ -56,6 +57,7 @@ export function TerminalPage({ terminal }: { terminal: TerminalHandle }) {
             onRename={(id, title) => void terminal.renameView(id, title)}
             onDelete={(id) => void terminal.deleteView(id)}
           />
+          <VisualLibraryMenu />
           <button type="button" className="filter-trigger" onClick={terminal.reset}>Nouveau canvas</button>
         </span>
       </header>
@@ -162,6 +164,7 @@ export function TerminalPage({ terminal }: { terminal: TerminalHandle }) {
               currentIds={turn ? turn.cardIds : null}
               pruning={state.pruning}
               skeletons={waitingForCards ? SKELETONS : 0}
+              building={turn?.building ?? []}
               onTogglePin={terminal.togglePin}
               onRemove={terminal.removeCard}
             />

@@ -49,6 +49,13 @@ CREATE TABLE IF NOT EXISTS news (
     ticker TEXT PRIMARY KEY,
     payload TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS visual_templates (
+    id TEXT PRIMARY KEY,
+    agent TEXT NOT NULL,
+    status TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS universe_quotes (
     ticker TEXT PRIMARY KEY,
     payload TEXT NOT NULL,
@@ -194,6 +201,32 @@ class Cache:
                 "ON CONFLICT (ticker) DO UPDATE SET payload = excluded.payload",
                 (ticker, record.model_dump_json()),
             )
+
+    # --- Modèles de visuels des spécialistes (spec agent-visuals) ------------
+
+    def write_visual_template(self, template_id: str, agent: str, status: str, payload: Any,
+                              created_at: datetime) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "INSERT INTO visual_templates (id, agent, status, payload, created_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (id) DO UPDATE SET status = excluded.status, payload = excluded.payload",
+                (template_id, agent, status, json.dumps(payload, ensure_ascii=False), created_at.isoformat()))
+
+    def read_visual_templates(self) -> list[tuple[str, str, str, Any, datetime]]:
+        """(id, agent, status, payload, created_at), du plus ancien au plus récent."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT id, agent, status, payload, created_at FROM visual_templates ORDER BY created_at").fetchall()
+        return [(i, a, st, json.loads(p), datetime.fromisoformat(c)) for i, a, st, p, c in rows]
+
+    def set_visual_template_status(self, template_id: str, status: str) -> bool:
+        with closing(self._connect()) as conn, conn:
+            return conn.execute("UPDATE visual_templates SET status = ? WHERE id = ?",
+                                (status, template_id)).rowcount > 0
+
+    def delete_visual_templates(self, ids: list[str]) -> int:
+        with closing(self._connect()) as conn, conn:
+            return sum(conn.execute("DELETE FROM visual_templates WHERE id = ?", (i,)).rowcount for i in ids)
 
     # --- Couche légère de l'univers ------------------------------------------
 

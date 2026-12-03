@@ -374,7 +374,8 @@ STATEMENT_LINES = {
                ("Operating Income", "Résultat opérationnel"), ("Net Income", "Résultat net"),
                ("Diluted EPS", "BPA dilué")),
     "balance": (("Total Assets", "Total actif"), ("Cash And Cash Equivalents", "Trésorerie"),
-                ("Total Debt", "Dette totale"), ("Stockholders Equity", "Capitaux propres")),
+                ("Total Debt", "Dette totale"), ("Stockholders Equity", "Capitaux propres"),
+                ("Ordinary Shares Number", "Nombre d'actions")),
     "cashflow": (("Operating Cash Flow", "Flux de trésorerie opérationnel"),
                  ("Capital Expenditure", "Investissements"), ("Free Cash Flow", "Free cash flow")),
 }

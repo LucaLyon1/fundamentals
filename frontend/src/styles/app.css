@@ -2244,6 +2244,73 @@ th.sorted .sort-button {
 .term-swatch.series-4 { background: var(--series-4); }
 .term-swatch.series-5 { background: var(--series-5); }
 
+/* Visuels des spécialistes : couleurs d'identité pour les séries, connotation seulement si le modèle déclare un sens. */
+.term-visual { display: flex; flex-direction: column; gap: 10px; }
+.term-visual-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 4px var(--gutter);
+}
+.term-visual-chart .grid .axis-title { fill: var(--text-2); }
+.term-chart-svg .baseline { stroke: var(--rule-strong); stroke-width: 1; }
+.term-chart-svg .category,
+.term-chart-svg .point-label,
+.term-chart-svg .value { fill: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.term-chart-svg .value { fill: var(--text-1); }
+.term-visual-bars .bar { stroke: none; }
+.term-visual-bars .bar.series-1 { fill: var(--series-1); }
+.term-visual-bars .bar.series-2 { fill: var(--series-2); }
+.term-visual-bars .bar.series-3 { fill: var(--series-3); }
+.term-visual-bars .bar.series-4 { fill: var(--series-4); }
+.term-visual-bars .bar.series-5 { fill: var(--series-5); }
+.term-visual-bars .bar.up { fill: var(--up); }
+.term-visual-bars .bar.down { fill: var(--down); }
+.term-visual-bars .bar.total { fill: var(--text-2); }
+.term-chart-svg .ref-line { stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 4 3; }
+.term-chart-svg .ref-zone { fill: var(--rule); opacity: 0.6; }
+.term-chart-svg .ref text { fill: var(--text-3); font-size: 11px; }
+.term-visual-scatter .quadrant { stroke: var(--rule-strong); stroke-width: 1; stroke-dasharray: 4 3; }
+.term-visual-scatter .quadrant-label { fill: var(--text-3); font-size: 11px; letter-spacing: 0.04em; }
+.term-visual-scatter .dot { fill: var(--series-2); stroke: var(--panel); stroke-width: 2; }
+.term-visual-heatmap .cell { fill: var(--hover); stroke: none; }
+.term-visual-heatmap .cell.up { fill: color-mix(in srgb, var(--up) 28%, var(--panel)); }
+.term-visual-heatmap .cell.down { fill: color-mix(in srgb, var(--down) 28%, var(--panel)); }
+.term-visual-heatmap .cell.empty { fill: var(--panel); stroke: var(--rule); }
+.term-visual-heatmap .cell.center { stroke: var(--text-1); stroke-width: 1.5; }
+.term-visual-heatmap .cell-value { fill: var(--text-1); font-size: 12px; font-variant-numeric: tabular-nums; }
+.term-visual-notes { display: flex; flex-direction: column; gap: 2px; margin: 0; padding-left: 16px; color: var(--text-2); }
+.term-visual-table { max-height: 320px; overflow: auto; }
+.term-visual-toggle {
+  align-self: flex-start;
+  padding: 2px 8px;
+  background: none;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.term-visual-toggle:hover,
+.term-visual-toggle[aria-expanded="true"] { color: var(--text-1); border-color: var(--text-2); }
+
+/* Modèle créé à la volée : pastille au pointillé des opinions, bouton pour le garder. */
+.term-visual-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.term-new-pill {
+  padding: 0 6px;
+  border: 1px dashed var(--rule-strong);
+  border-radius: 3px;
+  color: var(--text-1);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+}
+.term-visual-toggle:disabled { cursor: default; color: var(--text-3); }
+.term-library-item { cursor: default; }
+
+/* Visuel en construction : squelette Graphite à la place du visuel attendu. */
+.term-card-building { gap: 10px; min-height: 200px; }
+.term-skeleton-chart { display: block; flex: 1; min-height: 120px; }
+
 .term-news { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .term-news-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0 0; }
 
@@ -2262,3 +2329,6 @@ th.sorted .sort-button {
 .term-points { max-width: 100ch; margin: 0; padding-left: 18px; color: var(--text-1); }
 .term-points li + li { margin-top: 4px; }
 .term-risk-reward { max-width: 100ch; margin: 0; }
+
+/* Spécialistes (spec terminal-specialists) : la pastille de tendance reste sur une ligne dans les tableaux. */
+.term-table .sentiment-pill { white-space: nowrap; }

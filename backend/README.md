@@ -254,21 +254,57 @@ Le détail des champs d'une fiche est dans `/docs`, et le comportement attendu d
 
 L'onglet Terminal (spec `ai-terminal`) combine deux moteurs :
 
-- **System One** prend les décisions rapides, en un appel parallèle à chaque étape : intention et agents à lancer, besoin de données, maintien de chaque carte non épinglée (élaguée sous 0,45), puis inclusion, priorité et densité de chaque carte candidate. Le moteur est **Laya** (modèle local, par défaut) ou **TypeSafe Jev** (API hébergée), au choix par `SYSTEM_ONE`. Les deux reçoivent les mêmes questions (`noul`, `choice`, `score`) ; le scoring des news utilise le même moteur.
-- **Claude** (Anthropic) rédige : le niveau rapide extrait les tickers et écrit la réponse en flux ; le niveau de raisonnement fait tourner les agents **Analyst**, **Economist** et **Trader Mentor**, en parallèle et en sortie structurée. Sur les modèles qui le permettent, un refus déclenche le repli côté serveur (`server-side-fallback`).
+- **System One** prend les décisions rapides, en un appel parallèle à chaque étape : intention et spécialistes à lancer, besoin de données, besoin de pairs (`wants_peers`), maintien de chaque carte non épinglée (élaguée sous 0,45), puis inclusion, priorité et densité de chaque carte candidate. Le moteur est **Laya** (modèle local, par défaut) ou **TypeSafe Jev** (API hébergée), au choix par `SYSTEM_ONE`. Les deux reçoivent les mêmes questions (`noul`, `choice`, `score`) ; le scoring des news utilise le même moteur.
+- **Claude** (Anthropic) rédige : le niveau rapide extrait les tickers et écrit la réponse en flux ; le niveau de raisonnement fait tourner les spécialistes (voir ci-dessous) en sortie structurée, en parallèle sauf en screening. Sur les modèles qui le permettent, un refus déclenche le repli côté serveur (`server-side-fallback`).
 
-Aucun LLM ne calcule de chiffre : les outils de `terminal_tools.py` lisent le cache SQLite (`universe_quotes`, fiches, données approfondies, macro, news) et ne lancent un fetch Yahoo borné (`with_retry`, verrou par clé, table `on_demand_cache`, fraîcheur 24 h) que pour les états financiers pluriannuels, l'historique 2 ou 5 ans, ou une fiche absente ou périmée. Les cartes (`terminal_ui.py`) sont validées strictement avant envoi et portent leur provenance.
+### Spécialistes
 
-Une demande qui ne cite aucune valeur et cherche des actions en baisse sans justification économique déclenche le screening de tout l'univers en cache (`screen_drops`, sans appel réseau). Le modèle rapide le détecte pendant le routage et en lit la période, la baisse minimale, les marchés et les secteurs. L'outil garde les valeurs dont la croissance, la marge et le consensus tiennent, les compare à la médiane de leur secteur et transmet les 25 plus fortes baisses à l'Analyst, qui en tire un panier.
+`terminal_agents.py` décrit chaque spécialiste en un seul endroit (spec `terminal-specialists`) : son identité, son profil (la question `needs_<nom>` posée à System One, activé à partir de 0,55), sa routine (étapes numérotées dans son prompt), les faits qu'il reçoit et sa sortie structurée.
+
+| Spécialiste | Appelé pour | Faits reçus | Rubriques de sa carte |
+|---|---|---|---|
+| `market_strategist` | Vue descendante : régime macro, taux, banques centrales, appétit pour le risque, rotation entre régions et secteurs, allocation | `macro`, `breadth` (largeur de marché), `stocks`, `news`, `basket` | Régime, Inclinaisons |
+| `financial_analyst` | Valorisation face aux pairs, croissance, marges, bilan, free cash flow, consensus, états financiers, sélection sur les fondamentaux | `stocks`, `peers`, `financials`, `news`, `screen`, `dcfInputs` (1 à 3 valeurs) | Valorisation, Catalyseurs, DCF (hypothèses refusées) |
+| `technical_analyst` (expérimental) | Tendance, moyennes mobiles, momentum, supports et résistances, timing | `technicals` (indicateurs sur 2 ans de clôtures, récupérés à la demande), `stocks`, `basket` | Tendance, Niveaux clés, Invalidation |
+
+Si System One n'active aucun spécialiste, l'intention choisit (`FALLBACK_AGENT`) : `macro` et `news` donnent le Market Strategist, `technical_analysis` le Technical Analyst, les autres le Financial Analyst. Les indicateurs techniques (`technicals.py` : moyennes mobiles 20/50/200, RSI 14 de Wilder, MACD 12/26/9, tendance, pivots) et la largeur de marché (`market_breadth`, médianes par marché et par secteur sur l'univers en cache) sont calculés en Python pur. Le Technical Analyst ne lit que les clôtures : ni volume, ni plus haut ou plus bas intraday.
+
+Les spécialistes travaillent en équipe. Chacun reçoit un bloc `ÉQUIPE` (les autres spécialistes du tour et leur `role`), et une règle commune lui fait traiter sa part seulement, sans jamais dire qu'il ne peut pas faire ce qu'un autre traite. En screening, le Financial Analyst tourne d'abord. Le tour récupère alors 1 an de clôtures de chaque valeur de son panier (`BASKET_HISTORY`, cache à la demande de 24 h) ; les autres reçoivent ensuite ce panier (`basket`, ou les premières candidates s'il échoue) pour le commenter, et le Technical Analyst ses indicateurs techniques.
+
+Les tableaux de valeurs (`DropScreenCard`, puis `FundamentalsTableCard`) passent toujours en tête des cartes du tour, quelle que soit leur priorité (`STOCK_TABLE_ORDER`). Ils ne montrent que les valeurs que vise la demande : un tableau de fondamentaux n'ajoute au plus 3 pairs que si `wants_peers` passe 0,5. Les pairs restent dans les faits du Financial Analyst.
+
+Aucun LLM ne calcule de chiffre : les outils de `terminal_tools.py` lisent le cache SQLite (`universe_quotes`, fiches, données approfondies, macro, news) et ne lancent un fetch Yahoo borné (`with_retry`, verrou par clé, table `on_demand_cache`, fraîcheur 24 h) que pour les états financiers pluriannuels, l'historique 1, 2 ou 5 ans, ou une fiche absente ou périmée. Les cartes (`terminal_ui.py`) sont validées strictement avant envoi et portent leur provenance.
+
+Une demande qui ne cite aucune valeur et cherche des actions en baisse sans justification économique déclenche le screening de tout l'univers en cache (`screen_drops`, sans appel réseau). Le modèle rapide le détecte pendant le routage et en lit la période, la baisse minimale, les marchés, les secteurs et le nombre de valeurs voulu (`count`, de 1 à 10, 5 par défaut). L'outil garde les valeurs dont la croissance, la marge et le consensus tiennent, les compare à la médiane de leur secteur et transmet les 25 plus fortes baisses au Financial Analyst, qui en retient exactement `count`. La `DropScreenCard` n'affiche que ces valeurs (« N retenues sur M candidates ») ; si l'agent échoue, elle montre les `count` premières candidates.
 
 Quand le canvas porte des cartes, le client envoie leur contenu complet (`cards[].content`). Le modèle rapide lit alors la demande face à ce canvas pendant le routage, en parallèle de System One, et en tire des modifications : lignes à retirer, garder ou ajouter, colonnes à ajouter ou retirer, tri, carte à supprimer. `terminal_edit.py` les applique sans LLM. Les lignes ajoutées et les nouvelles colonnes viennent des outils. La carte modifiée est revalidée, puis renvoyée en `card_ready` avec le même `id` ; une carte supprimée est renvoyée en `card_pruned`. Si la demande ne veut rien d'autre, le tour s'arrête là (intention `canvas_edit`, aucun agent) et la réponse décrit les changements.
+
+### Visuels des spécialistes
+
+Après son analyse, chaque spécialiste peut montrer ses propres visuels (spec `agent-visuals`). Le LLM ne fournit jamais de données : il choisit un modèle, ou en écrit un dans une grammaire déclarative, et Python résout chaque nombre depuis les faits du tour.
+
+- **Grammaire** (`visual_grammar.py`) : un `VisualSpec` strict (`kind` parmi `line`, `bar`, `scatter`, `waterfall`, `heatmap`, `table`) se lie à un jeu de données du tour (`stocks`, `peers`, `basket`, `history`, `rsi`, `technicals`, `breadth`, `macro`, `financials`, `dcf`) par noms de champs. Champ inconnu, HTML, données littérales et combinaisons non permises sont refusés avec leur motif (`describe_errors`). Limites : 5 séries, 40 points pour un nuage (3 au moins), 260 séances, 7 × 7 cellules, tableau de 10 × 8. `resolve` produit le `ResolvedVisual` ; une valeur sans donnée est omise et nommée, et la troncature est signalée par `total`.
+- **Bibliothèque** (`visual_library.py`, table `visual_templates`) : 12 modèles intégrés (`BUILTIN_TEMPLATES`, jamais écrits en base) : 3 pour le Market Strategist et le Technical Analyst, 6 pour le Financial Analyst (3 de DCF, et Marges, Multiples de valorisation, Chiffre d'affaires et free cash flow, pour qu'il ait un visuel hors DCF), plus les modèles créés à la volée, en `draft` puis `kept` si l'utilisateur les garde. Seuls les intégrés et les gardés sont proposés au choix ; les brouillons de plus de 30 jours sont purgés au démarrage.
+- **Choix** : après les agents, en parallèle de la sélection GenUI, System One reçoit pour chaque spécialiste réussi une question `show_<id>` par modèle dont le jeu de données est présent, et une question `new_visual`. Les réponses classent les modèles sans les filtrer : le mieux classé qui a des données est toujours montré, le suivant seulement s'il atteint 0,5 (`VISUAL_THRESHOLD`), soit 2 `AgentVisualCard` au plus, placées après les tableaux de valeurs. Une ligne de cours à plusieurs séries (cours et moyennes) ne se résout que sur une valeur. Une carte lisant le jeu `dcf` est une opinion, les autres sont des faits.
+- **Création à la volée** : si `new_visual` atteint 0,6 et que le spécialiste a moins de 2 visuels, il écrit un modèle (`VisualTemplateDraft`, niveau de raisonnement). Au plus une création par tour, la plus probable. Le tour émet `visual_building { buildId, agent, label }` avant les autres cartes, puis `card_ready` avec `id` = `buildId`. Un modèle refusé est renvoyé une fois avec son motif ; refusé de nouveau, le tour émet `visual_failed { buildId, agent, message }` et la réponse le mentionne. Un modèle valide est enregistré en `draft`.
+- **DCF** (`valuation.py`, spec `valuation-models`) : pour une analyse ou une comparaison de 1 à 3 valeurs (`MAX_DCF`), les états financiers sont récupérés et le Financial Analyst reçoit `dcfInputs`. Il ne donne que ses hypothèses (`DcfAssumptions` : croissance du chiffre d'affaires sur 5 ans, marge de free cash flow, WACC, croissance terminale, chacune justifiée). Python projette 5 ans, calcule la valeur terminale de Gordon-Shapiro, le pont jusqu'à la valeur par action et une sensibilité 5 × 5 WACC × croissance terminale. Hors bornes (croissance −30 à 50 %, marge −20 à 60 %, WACC 5 à 15 %, croissance terminale −1 à 4 %, écart WACC − croissance d'au moins 2 points), les hypothèses sont refusées et le motif apparaît dans la rubrique DCF et la réponse. Sont écartés : les financières, moins de deux exercices, aucun nombre d'actions.
+
+| Endpoint | Réponse |
+|---|---|
+| `GET /api/terminal/visuals/templates` | Modèles intégrés et gardés de chaque spécialiste : `[{ id, agent, status, title, purpose, spec, createdAt }]` |
+| `POST /api/terminal/visuals/templates/{id}/keep` | Le modèle, passé de `draft` à `kept` ; 404 si inconnu |
+| `DELETE /api/terminal/visuals/templates/{id}` | 204 ; 409 pour un modèle intégré, 404 si inconnu |
 
 | Module | Rôle |
 |---|---|
 | `ai_clients.py` | Lecture de `.env`, protocoles `JevDecisionClient` (System One) et `LLMProvider`, clients Laya, Jev et Claude, adaptateurs rejoués pour les tests |
 | `terminal_tools.py` | Outils déterministes et fetch à la demande |
-| `terminal_agents.py` | Agents, consignes et sorties structurées |
-| `terminal_ui.py` | Catalogue GenUI fermé (onze cartes), sélection par Jev, modèles des vues |
+| `terminal_agents.py` | Spécialistes : identités, profils, routines, sorties structurées |
+| `technicals.py` | Indicateurs techniques, calculs purs sur les clôtures |
+| `valuation.py` | DCF : entrées, bornes des hypothèses, projections, pont et sensibilité |
+| `visual_grammar.py` | Grammaire des visuels des spécialistes et résolution contre les faits du tour |
+| `visual_library.py` | Bibliothèque des modèles de visuels (intégrés, gardés, brouillons) |
+| `terminal_ui.py` | Catalogue GenUI fermé (quatorze cartes, dont `AgentVisualCard`, et `MentorCritiqueCard` conservée pour les anciennes vues), sélection par Jev, modèles des vues |
 | `terminal_edit.py` | Modifications des cartes du canvas (lignes, colonnes, tri, suppression), appliquées sans LLM |
 | `terminal_service.py` | Pipeline d'un tour et événements SSE |
 
@@ -278,7 +314,7 @@ Copier les variables dans `backend/.env` (ignoré par git), puis relancer le ser
 
 | Variable | Rôle | Défaut |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Clé Anthropic (agents et réponse) | — |
+| `ANTHROPIC_API_KEY` | Clé Anthropic (spécialistes et réponse) | — |
 | `SYSTEM_ONE` | Moteur System One : `laya` ou `jev` | `laya` |
 | `LAYA_URL` | Adresse du serveur `laya-serve` | `http://127.0.0.1:8001` |
 | `LAYA_MODEL` | Modèle Laya : `multilingual` (lit le français), `english`, `typed-decisions` | `multilingual` |
@@ -286,7 +322,7 @@ Copier les variables dans `backend/.env` (ignoré par git), puis relancer le ser
 | `TYPESAFE_API_KEY` | Clé TypeSafe, si `SYSTEM_ONE=jev` | — |
 | `JEV_MODEL` | Modèle Jev | `jev-latest` |
 | `TERMINAL_FAST_MODEL` | Niveau rapide : tickers et réponse | `claude-haiku-5-5` |
-| `TERMINAL_REASONING_MODEL` | Niveau de raisonnement : les trois agents | `claude-sonnet-5-5` |
+| `TERMINAL_REASONING_MODEL` | Niveau de raisonnement : les trois spécialistes | `claude-sonnet-5-5` |
 
 ```dotenv
 ANTHROPIC_API_KEY=sk-ant-...

@@ -8,8 +8,9 @@ from pydantic import ValidationError
 from app.ai_clients import ReplayJevClient
 from app.models import Provenance
 from app.terminal_ui import (
-    FundamentalsRow, FundamentalsTableCard, Kpi, KpiStripCard, MentorCritiqueCard, JevUISelector,
-    ThesisSynthesisCard, dump_card, validate_card,
+    BreadthItem, FundamentalsRow, FundamentalsTableCard, Kpi, KpiStripCard, MarketBreadthCard, MentorCritiqueCard,
+    JevUISelector, OpinionSection, TechnicalRow, TechnicalSnapshotCard, TerminalViewIn, ThesisSynthesisCard,
+    dump_card, validate_card,
 )
 
 NOW = datetime(2026, 12, 2, 9, 0, tzinfo=timezone.utc)
@@ -80,8 +81,58 @@ def test_jev_selects_orders_and_sizes_cards():
     assert len(jev.calls) == 1 and len(jev.calls[0][1]) == 9
 
 
+def test_stock_table_comes_first_whatever_its_priority():
+    # Scénario « Priorité basse donnée par le moteur ».
+    jev = ReplayJevClient({"include_*": 0.9, "priority_kpi-msft": 3, "priority_analyst-msft": 3,
+                           "priority_fundamentals-msft": 0})
+    chosen = asyncio.run(JevUISelector(jev).select("MSFT ?", "stock_analysis", candidates()))
+    assert [c.id for c in chosen] == ["fundamentals-msft", "kpi-msft", "analyst-msft"]
+
+
 def test_jev_keeps_at_least_one_card():
     jev = ReplayJevClient({"include_*": 0.1, "include_fundamentals-msft": 0.3})
     chosen = asyncio.run(JevUISelector(jev).select("?", "general", candidates()))
     assert [c.id for c in chosen] == ["fundamentals-msft"]
     assert asyncio.run(JevUISelector(jev).select("?", "general", [])) == []
+
+
+# --- Cartes des spécialistes (spec terminal-specialists) -------------------------------------
+
+def test_specialist_fact_cards_validate():
+    breadth = MarketBreadthCard(
+        id="breadth", title="Largeur de marché", provenance=PROV, subjects=["macro"],
+        markets=[BreadthItem(group="market", key="us", label="États-Unis", count=167, perf1m=1.2, above_ma200=61.0)],
+        sectors=[BreadthItem(group="sector", key="Energy", label="Energy", count=20, perf3m=-4.0)])
+    tech = TechnicalSnapshotCard(
+        id="technicals-nvda", title="Technique", provenance=PROV, subjects=["NVDA"], period="2y",
+        rows=[TechnicalRow(ticker="NVDA", sessions=500, trend="up", rsi14=64.2, supports=[120.5, 112.0])])
+    for card in (breadth, tech):
+        data = dump_card(card)
+        assert data["epistemicKind"] == "facts" and validate_card(data) == card
+    assert dump_card(breadth)["markets"][0]["perf1m"] == 1.2  # alias explicite, pas « perf1M »
+
+
+def test_specialist_opinion_card_sections():
+    card = ThesisSynthesisCard(
+        id="technical-nvda", title="Technical Analyst", provenance=PROV, agent="technical_analyst",
+        headline="Tendance haussière", stance="bullish", points=["Au-dessus des moyennes"],
+        sections=[OpinionSection(label="Tendance", items=["NVDA : haussière"]),
+                  OpinionSection(label="Niveaux clés", items=["Support 120,50 USD"])])
+    data = dump_card(card)
+    assert validate_card(data) == card
+    with pytest.raises(ValidationError):
+        validate_card({**data, "sections": [data["sections"][0]] * 5})  # au plus 4 rubriques
+    with pytest.raises(ValidationError):
+        validate_card({**data, "agent": "trader_mentor"})
+
+
+def test_saved_view_with_legacy_agent_cards_still_loads():
+    # Scénario « Vue sauvegardée avant le changement d'agents ».
+    mentor = MentorCritiqueCard(id="mentor-nvda", title="Critique", provenance=PROV, headline="Prudence",
+                                invalidation_criteria=["Clôture sous la MM200"], risk_reward="Asymétrie faible")
+    economist = ThesisSynthesisCard(id="economist-macro", title="Synthèse Economist", provenance=PROV,
+                                    agent="economist", headline="Désinflation", stance="neutral", points=["Taux"])
+    view = TerminalViewIn.model_validate({"title": "Ancienne vue",
+                                          "cards": [dump_card(mentor), dump_card(economist)]})
+    assert [c.type for c in view.cards] == ["MentorCritiqueCard", "ThesisSynthesisCard"]
+    assert view.cards[1].agent == "economist" and view.cards[1].sections == []

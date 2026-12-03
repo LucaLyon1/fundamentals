@@ -4,9 +4,10 @@ import { epistemicBadge, sourceLabel } from '../../terminalLabels'
 import type { CardSpan } from '../../terminalLayout'
 import type { Provenance, TerminalCard } from '../../terminalTypes'
 import {
-  ConsensusView, DropScreenView, FinancialStatementsView, FundamentalsTable, KpiStrip, MacroContextView, MentorCritiqueView,
-  NewsImpactView, PriceChartView, RiskProfileView, ThesisSynthesisView,
+  ConsensusView, DropScreenView, FinancialStatementsView, FundamentalsTable, KpiStrip, MacroContextView, MarketBreadthView,
+  MentorCritiqueView, NewsImpactView, PriceChartView, RiskProfileView, TechnicalSnapshotView, ThesisSynthesisView,
 } from './cards'
+import { AgentVisualView } from './visuals'
 
 function body(card: TerminalCard): ReactNode {
   switch (card.type) {
@@ -16,11 +17,14 @@ function body(card: TerminalCard): ReactNode {
     case 'ConsensusCard': return <ConsensusView card={card} />
     case 'FinancialStatementsCard': return <FinancialStatementsView card={card} />
     case 'MacroContextCard': return <MacroContextView card={card} />
+    case 'MarketBreadthCard': return <MarketBreadthView card={card} />
     case 'RiskProfileCard': return <RiskProfileView card={card} />
+    case 'TechnicalSnapshotCard': return <TechnicalSnapshotView card={card} />
     case 'NewsImpactCard': return <NewsImpactView card={card} />
     case 'DropScreenCard': return <DropScreenView card={card} />
     case 'ThesisSynthesisCard': return <ThesisSynthesisView card={card} />
     case 'MentorCritiqueCard': return <MentorCritiqueView card={card} />
+    case 'AgentVisualCard': return <AgentVisualView card={card} />
   }
 }
 

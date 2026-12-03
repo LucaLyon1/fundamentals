@@ -1,6 +1,6 @@
 /** Libellés et formats du Terminal (spec ai-terminal) : fonctions pures, partagées par ses composants. */
 import { formatCap, formatNumber, formatPercent } from './format'
-import type { AgentName, Intent, Kpi, PriceChartCard, TerminalCard, TerminalStatus } from './terminalTypes'
+import type { AgentName, Intent, Kpi, PriceChartCard, TerminalCard, TerminalStatus, VisualKind } from './terminalTypes'
 
 const NBSP = '\u00a0'
 
@@ -18,27 +18,37 @@ export function terminalProblems(status: TerminalStatus): string[] {
 }
 
 export const AGENT_LABELS: Record<AgentName, string> = {
+  market_strategist: 'Market Strategist', financial_analyst: 'Financial Analyst', technical_analyst: 'Technical Analyst',
+  // Anciens agents, pour les vues sauvegardées.
   analyst: 'Analyst', economist: 'Economist', trader_mentor: 'Trader Mentor',
 }
+
+/** Spécialistes dont le rôle est expérimental : leur badge le dit. */
+const EXPERIMENTAL_AGENTS: readonly AgentName[] = ['technical_analyst']
 
 export const INTENT_LABELS: Record<Intent, string> = {
   stock_analysis: 'Analyse de valeur',
   comparison: 'Comparaison',
+  technical_analysis: 'Analyse technique',
   macro: 'Macro',
   news: 'Actualités',
-  thesis_critique: 'Critique de thèse',
   drop_screen: 'Baisses sans justification',
   canvas_edit: 'Modification du canvas',
   general: 'Question générale',
 }
 
-export const PERIOD_LABELS: Record<PriceChartCard['period'], string> = { '6mo': '6 mois', '2y': '2 ans', '5y': '5 ans' }
+/** Types de visuels des spécialistes. */
+export const VISUAL_KIND_LABELS: Record<VisualKind, string> = {
+  line: 'Courbe', bar: 'Barres', scatter: 'Nuage de points', waterfall: 'Cascade', heatmap: 'Carte de chaleur', table: 'Tableau',
+}
+
+export const PERIOD_LABELS: Record<PriceChartCard['period'], string> = { '6mo': '6 mois', '1y': '1 an', '2y': '2 ans', '5y': '5 ans' }
 
 export const SUGGESTIONS = [
   'Compare NVDA et AMD compte tenu des taux US actuels',
   'Résume l’inflation US et la pente des taux',
   'Analyse ASML : valorisation, consensus et risques',
-  'Critique mon idée d’achat sur Apple',
+  'Où sont les supports de TotalEnergies ?',
 ]
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -58,7 +68,13 @@ export function sourceLabel(source: string): string {
 
 /** Badge Faits / Opinion (spec ai-terminal, « Ancrage et séparation Faits / Opinion »). */
 export function epistemicBadge(card: TerminalCard): string {
-  if (card.type === 'ThesisSynthesisCard' || card.type === 'MentorCritiqueCard') return `Opinion IA · ${AGENT_LABELS[card.agent]}`
+  if (card.type === 'AgentVisualCard' && card.epistemicKind === 'facts') {
+    return `Faits vérifiés · Visuel du ${AGENT_LABELS[card.agent]}`
+  }
+  if (card.type === 'ThesisSynthesisCard' || card.type === 'MentorCritiqueCard' || card.type === 'AgentVisualCard') {
+    const badge = `Opinion IA · ${AGENT_LABELS[card.agent]}`
+    return EXPERIMENTAL_AGENTS.includes(card.agent) ? `${badge} · Expérimental` : badge
+  }
   return 'Faits vérifiés'
 }
 

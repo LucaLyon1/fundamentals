@@ -41,6 +41,7 @@ from app.terminal_ui import (
 )
 from app.trickle import DeepTrickle, settings_from_env
 from app.universe import identity_quote, members as universe_members
+from app.visual_library import SPECIALISTS, BuiltinTemplateError, VisualTemplate
 
 STALE_AFTER = timedelta(hours=24)
 MARKET_NEWS_STALE_AFTER = timedelta(hours=2)
@@ -412,6 +413,29 @@ def create_app(
     def delete_terminal_view(view_id: str) -> Response:
         if not cache.delete_terminal_view(view_id):
             raise HTTPException(404, f"Vue inconnue : {view_id}")
+        return Response(status_code=204)
+
+    # --- Bibliothèque des visuels des spécialistes (spec agent-visuals) -------------------
+
+    @app.get("/api/terminal/visuals/templates", response_model=list[VisualTemplate])
+    def list_visual_templates() -> list[VisualTemplate]:
+        return [t for agent in SPECIALISTS for t in terminal.library.templates(agent)]
+
+    @app.post("/api/terminal/visuals/templates/{template_id}/keep", response_model=VisualTemplate)
+    def keep_visual_template(template_id: str) -> VisualTemplate:
+        try:
+            return terminal.library.keep(template_id)
+        except KeyError:
+            raise HTTPException(404, f"Modèle inconnu : {template_id}") from None
+
+    @app.delete("/api/terminal/visuals/templates/{template_id}", status_code=204)
+    def delete_visual_template(template_id: str) -> Response:
+        try:
+            terminal.library.remove(template_id)
+        except BuiltinTemplateError:
+            raise HTTPException(409, "Un modèle intégré ne se retire pas.") from None
+        except KeyError:
+            raise HTTPException(404, f"Modèle inconnu : {template_id}") from None
         return Response(status_code=204)
 
     return app

@@ -10,7 +10,7 @@ export const COLUMNS = 12
 /** Cartes illisibles sur 4 colonnes : texte d'opinion, tableaux larges, graphique. */
 const WIDE_TYPES: readonly CardType[] = [
   'FundamentalsTableCard', 'RiskProfileCard', 'FinancialStatementsCard', 'DropScreenCard', 'PriceChartCard',
-  'ThesisSynthesisCard', 'MentorCritiqueCard',
+  'MarketBreadthCard', 'TechnicalSnapshotCard', 'ThesisSynthesisCard', 'MentorCritiqueCard', 'AgentVisualCard',
 ]
 
 export interface CardSpan {

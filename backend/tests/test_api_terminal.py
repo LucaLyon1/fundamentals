@@ -15,14 +15,22 @@ from app.terminal_service import TerminalService
 from app.models import Provenance
 from app.terminal_tools import DropScreen, DropScreenParams, DropScreenRow, TerminalTools, drop_criteria
 from app.terminal_ui import FundamentalsRow, FundamentalsTableCard, dump_card
+from app.visual_grammar import parse_spec
+from app.visual_library import VisualLibrary
 from tests.conftest import FakeFetch, make_universe
-from tests.test_terminal_tools import FakeYahoo
+from app.source_yahoo import normalize_financials
+from tests.test_terminal_tools import FINANCIALS, FakeYahoo
 
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
-THESIS = {"headline": "Lecture équilibrée", "stance": "neutral", "points": ["Croissance soutenue"],
-          "risks": ["Valorisation"]}
-MENTOR = {"headline": "Idée défendable mais concentrée", "strengths": ["Momentum"], "biases": ["Biais de confirmation"],
-          "invalidation_criteria": ["Clôture sous la MM200"], "risk_reward": "Asymétrie modeste"}
+ANALYST = {"headline": "Lecture équilibrée", "stance": "neutral", "points": ["Croissance soutenue"],
+           "risks": ["Valorisation"], "valuations": [{"ticker": "NVDA", "verdict": "premium", "reason": "P/E élevé"}],
+           "catalysts": ["Résultats"]}
+STRATEGIST = {"headline": "Désinflation lente", "stance": "neutral", "regime": "Ralentissement", "points": ["Taux"],
+              "risks": ["Inflation"], "tilts": [{"target": "Europe", "position": "overweight", "reason": "Valorisation"}]}
+TECHNICAL = {"headline": "Tendance haussière", "stance": "bullish", "points": ["Au-dessus des moyennes"],
+             "risks": ["RSI élevé"], "views": [{"ticker": "NVDA", "trend": "haussière", "levels": ["support 120,50"],
+                                               "invalidation": "clôture sous 112"}]}
+OUTPUTS = {"AnalystOutput": ANALYST, "StrategistOutput": STRATEGIST, "TechnicalOutput": TECHNICAL}
 
 
 def parse_sse(text: str) -> list[dict]:
@@ -45,14 +53,13 @@ def make_client(tmp_path, base_quote):
         yahoo = FakeYahoo()
         tools = TerminalTools(universe, cache, refresher, fetch_financials=yahoo.financials,
                               fetch_history=yahoo.history, sleep=lambda _: None, clock=lambda: NOW)
-        llm = llm or ReplayLLMClient({"ThesisOutput": THESIS, "MentorOutput": MENTOR,
-                                      "TickerExtraction": {"tickers": [], "companies": []}},
+        llm = llm or ReplayLLMClient({**OUTPUTS, "TickerExtraction": {"tickers": [], "companies": []}},
                                      reply=["Voici ", "l'analyse."])
         service = TerminalService(tools, jev or ReplayJevClient({"include_*": 0.9}), llm, clock=lambda: NOW)
         app = create_app(universe, cache, refresher=refresher, clock=lambda: NOW, ai_settings=settings or AISettings(),
                          terminal=service if terminal else None)
         client = TestClient(app)
-        client.yahoo, client.fetch, client.llm = yahoo, fetch, llm
+        client.yahoo, client.fetch, client.llm, client.cache = yahoo, fetch, llm, cache
         return client
 
     return build
@@ -101,42 +108,60 @@ def test_missing_key_returns_explicit_error_event(make_client):
 
 def test_multi_agent_request(make_client):
     # Scénario « Requête multi-agents » et « Retour progressif avant la fin de l'analyse ».
-    jev = ReplayJevClient({"intent": "comparison", "needs_analyst": 0.9, "needs_economist": 0.8,
-                           "needs_trader_mentor": 0.85, "include_*": 0.9, "priority_*": 2})
+    jev = ReplayJevClient({"intent": "comparison", "needs_financial_analyst": 0.9, "needs_market_strategist": 0.8,
+                           "needs_technical_analyst": 0.85, "include_*": 0.9, "priority_*": 2})
     client = make_client(jev=jev)
-    events = stream(client, "Compare NVDA et AMD compte tenu des taux US actuels et critique mon idée d'achat sur NVDA")
+    events = stream(client, "Compare NVDA et AMD compte tenu des taux US actuels, et dis-moi où en sont leurs graphiques")
     t = types(events)
     assert t[:2] == ["routing", "routing"] and t[-1] == "done"
     decided = events[1]
     assert decided["intent"] == "comparison" and decided["tickers"] == ["NVDA", "AMD"]
-    assert sorted(decided["agents"]) == ["analyst", "economist", "trader_mentor"]
+    assert sorted(decided["agents"]) == ["financial_analyst", "market_strategist", "technical_analyst"]
     # Télémétrie avant les cartes : agents lancés, terminés, sélection, puis cartes, puis réponse.
     assert t.count("agent_started") == 3 and t.count("agent_completed") == 3
     assert t.index("agent_completed") < t.index("ui_selecting") < t.index("card_ready") < t.index("message_delta")
     cards = ready_cards(events)
     kinds = {c["type"]: c["epistemicKind"] for c in cards}
-    assert kinds["MentorCritiqueCard"] == "opinion" and kinds["ThesisSynthesisCard"] == "opinion"
-    assert kinds["FundamentalsTableCard"] == "facts"
-    assert [r["ticker"] for r in next(c for c in cards if c["type"] == "FundamentalsTableCard")["rows"]][:2] == ["NVDA", "AMD"]
+    assert kinds["ThesisSynthesisCard"] == "opinion" and "MentorCritiqueCard" not in kinds
+    assert kinds["FundamentalsTableCard"] == kinds["MarketBreadthCard"] == kinds["TechnicalSnapshotCard"] == "facts"
+    opinions = {c["agent"]: c for c in cards if c["type"] == "ThesisSynthesisCard"}
+    assert set(opinions) == {"market_strategist", "financial_analyst", "technical_analyst"}
+    assert [s["label"] for s in opinions["market_strategist"]["sections"]] == ["Régime", "Inclinaisons"]
+    assert opinions["market_strategist"]["sections"][1]["items"] == ["Surpondérer Europe : Valorisation"]
+    assert [s["label"] for s in opinions["financial_analyst"]["sections"]] == ["Valorisation", "Catalyseurs"]
+    assert opinions["financial_analyst"]["sections"][0]["items"] == ["NVDA : Prime, P/E élevé"]
+    assert [s["label"] for s in opinions["technical_analyst"]["sections"]] == ["Tendance", "Niveaux clés", "Invalidation"]
+    # Tableaux limités aux valeurs citées : ni pair ni valeur de plus.
+    assert [r["ticker"] for r in next(c for c in cards if c["type"] == "FundamentalsTableCard")["rows"]] == ["NVDA", "AMD"]
+    assert [r["ticker"] for r in next(c for c in cards if c["type"] == "TechnicalSnapshotCard")["rows"]] == ["NVDA", "AMD"]
+    # Le Technical Analyst demande l'historique 2 ans de chaque valeur.
+    assert decided["fetch"] is True
+    # Historiques 2 ans pour le Technical Analyst, états financiers pour le DCF du Financial Analyst.
+    assert sorted(client.yahoo.calls) == ["financials:AMD", "financials:NVDA", "history:AMD:2y", "history:NVDA:2y"]
     assert "".join(e["text"] for e in events if e["type"] == "message_delta") == "Voici l'analyse."
     assert events[-1]["cardIds"] == [c["id"] for c in cards]
 
 
 def test_single_agent_request(make_client):
     # Scénario « Requête ciblée mono-agent ».
-    jev = ReplayJevClient({"intent": "macro", "needs_economist": 0.92, "needs_analyst": 0.1,
-                           "needs_trader_mentor": 0.05, "include_*": 0.9})
+    jev = ReplayJevClient({"intent": "macro", "needs_market_strategist": 0.92, "needs_financial_analyst": 0.1,
+                           "needs_technical_analyst": 0.05, "include_*": 0.9})
     client = make_client(jev=jev)
     events = stream(client, "Résume l'inflation US et la pente des taux")
-    assert [e["agent"] for e in events if e["type"] == "agent_started"] == ["economist"]
-    assert [c[1] for c in client.llm.calls if c[0] == "reasoning"] == ["ThesisOutput"]
-    thesis = next(c for c in ready_cards(events) if c["type"] == "ThesisSynthesisCard")
-    assert thesis["agent"] == "economist" and thesis["subjects"] == ["macro"]
+    assert [e["agent"] for e in events if e["type"] == "agent_started"] == ["market_strategist"]
+    assert [c[1] for c in client.llm.calls if c[0] == "reasoning"] == ["StrategistOutput"]
+    strategist_prompt = next(p for tier, name, p in client.llm.calls if name == "StrategistOutput")
+    assert '"breadth"' in strategist_prompt and '"macro"' in strategist_prompt
+    cards = ready_cards(events)
+    thesis = next(c for c in cards if c["type"] == "ThesisSynthesisCard")
+    assert thesis["agent"] == "market_strategist" and thesis["subjects"] == ["macro"]
+    breadth = next(c for c in cards if c["type"] == "MarketBreadthCard")
+    assert [m["key"] for m in breadth["markets"]] == ["us"]
 
 
 def test_metrics_are_traceable_to_tools(make_client, base_quote):
     # Scénario « Traçabilité d'une métrique » : le P/E affiché est celui de l'outil, avec sa provenance.
-    client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "needs_analyst": 0.9, "include_*": 0.9}))
+    client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "needs_financial_analyst": 0.9, "include_*": 0.9}))
     kpi = next(c for c in ready_cards(stream(client, "Valorisation de MSFT ?")) if c["type"] == "KpiStripCard")
     pe = next(i for i in kpi["items"] if i["label"] == "P/E")
     assert pe["value"] == base_quote.pe
@@ -146,7 +171,9 @@ def test_metrics_are_traceable_to_tools(make_client, base_quote):
 
 def test_cached_data_triggers_no_fetch(make_client):
     # Scénario « Données déjà en cache ».
-    client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "needs_analyst": 0.9}))
+    client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "needs_financial_analyst": 0.9}))
+    # États financiers d'AAPL déjà en cache (le Financial Analyst les lit pour le DCF).
+    client.cache.write_on_demand("financials:AAPL", "financials", normalize_financials(FINANCIALS), NOW)
     before = sum(client.fetch.calls.values())
     events = stream(client, "Analyse AAPL")
     assert "data_fetching" not in types(events)
@@ -155,7 +182,7 @@ def test_cached_data_triggers_no_fetch(make_client):
 
 def test_on_demand_fetch_feeds_statements_card(make_client):
     # Scénario « Fetch à la demande déclenché ».
-    jev = ReplayJevClient({"intent": "stock_analysis", "needs_analyst": 0.9, "needs_financial_statements": 0.9,
+    jev = ReplayJevClient({"intent": "stock_analysis", "needs_financial_analyst": 0.9, "needs_financial_statements": 0.9,
                            "include_*": 0.9})
     client = make_client(jev=jev)
     events = stream(client, "Évolution de la marge et du bilan d'AAPL sur 4 ans")
@@ -168,7 +195,7 @@ def test_on_demand_fetch_feeds_statements_card(make_client):
 
 def test_unpinned_off_topic_cards_are_pruned(make_client):
     # Scénario « Élagage automatique sur changement de sujet ».
-    jev = ReplayJevClient({"intent": "stock_analysis", "needs_analyst": 0.9, "keep_card_*": 0.1, "include_*": 0.9})
+    jev = ReplayJevClient({"intent": "stock_analysis", "needs_financial_analyst": 0.9, "keep_card_*": 0.1, "include_*": 0.9})
     client = make_client(jev=jev)
     cards = [
         {"id": "macro-context", "type": "MacroContextCard", "title": "Contexte macro", "pinned": True,
@@ -186,27 +213,28 @@ def test_unpinned_off_topic_cards_are_pruned(make_client):
 
 def test_context_from_gateway_preloads_ticker(make_client):
     # Scénario « Ouverture depuis une fiche valeur » : le ticker vient du contexte, pas du prompt.
-    client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "needs_analyst": 0.9}))
+    client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "needs_financial_analyst": 0.9}))
     events = stream(client, "Analyse cette valeur", context={"source": "stock", "tickers": ["NVDA"]})
     assert events[1]["tickers"] == ["NVDA"]
 
 
 def test_agent_failure_does_not_stop_the_turn(make_client):
-    llm = ReplayLLMClient({"ThesisOutput": RuntimeError("panne"), "MentorOutput": MENTOR})
-    client = make_client(jev=ReplayJevClient({"needs_analyst": 0.9, "needs_trader_mentor": 0.9, "include_*": 0.9}),
-                         llm=llm)
-    events = stream(client, "Critique mon achat de NVDA")
+    # Scénario « Échec d'un spécialiste ».
+    llm = ReplayLLMClient({"AnalystOutput": RuntimeError("panne"), "TechnicalOutput": TECHNICAL})
+    client = make_client(jev=ReplayJevClient({"needs_financial_analyst": 0.9, "needs_technical_analyst": 0.9,
+                                              "include_*": 0.9}), llm=llm)
+    events = stream(client, "Je pense acheter NVDA, bonne idée ?")
     done = {e["agent"]: e for e in events if e["type"] == "agent_completed"}
-    assert done["analyst"]["ok"] is False and done["analyst"]["error"] == "Erreur inattendue du Terminal."
-    assert done["trader_mentor"]["ok"] is True and types(events)[-1] == "done"
-    assert "MentorCritiqueCard" in {c["type"] for c in ready_cards(events)}
+    assert done["financial_analyst"]["ok"] is False and done["financial_analyst"]["error"] == "Erreur inattendue du Terminal."
+    assert done["technical_analyst"]["ok"] is True and types(events)[-1] == "done"
+    assert [c["agent"] for c in ready_cards(events) if c["type"] == "ThesisSynthesisCard"] == ["technical_analyst"]
 
 
 # --- Vues sauvegardées ------------------------------------------------------------------------
 
 def test_views_crud(make_client):
     # Scénario « Sauvegarde et réouverture d'une vue ».
-    client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "needs_analyst": 0.9, "include_*": 0.9}))
+    client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "needs_financial_analyst": 0.9, "include_*": 0.9}))
     events = stream(client, "Analyse ASML")
     cards = ready_cards(events)
     cards[0]["pinned"] = True
@@ -276,47 +304,53 @@ def _screen(params: DropScreenParams) -> DropScreen:
                           market_median=-2.0, revenue_growth=10.0, earnings_growth=15.0, operating_margin=30.0,
                           pe=30.0, forward_pe=24.0, upside_pct=35.0, recommendation_label="buy")
             for t, p in (("AMD", -31.0), ("NVDA", -24.0), ("MSFT", -12.0))]
-    return DropScreen(period=params.period, criteria=drop_criteria(params), scope_count=5, match_count=3, rows=rows,
-                      provenance=Provenance(sources=["yahoo:cotation"], as_of=NOW))
+    return DropScreen(period=params.period, criteria=drop_criteria(params), scope_count=5, match_count=3,
+                      count=params.count, rows=rows, provenance=Provenance(sources=["yahoo:cotation"], as_of=NOW))
 
 
 def test_drop_screen_request_screens_the_universe(make_client, monkeypatch):
     seen: list[DropScreenParams] = []
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: seen.append(params) or _screen(params))
     llm = ReplayLLMClient({
-        "ThesisOutput": {**THESIS, "basket": ["MSFT", "AMD", "INVENTÉ"]},
+        "AnalystOutput": {**ANALYST, "basket": ["MSFT", "AMD", "INVENTÉ"]}, "StrategistOutput": STRATEGIST,
         "RequestReading": {"wants_screen": True, "params": {"period": "1m", "minDrop": 15, "markets": ["us"]}},
     })
     # Laya hésite (intention « comparison ») : la lecture du modèle léger décide du screening.
-    jev = ReplayJevClient({"intent": "comparison", "needs_economist": 0.8, "include_*": 0.9})
+    jev = ReplayJevClient({"intent": "comparison", "needs_market_strategist": 0.8, "include_*": 0.9})
     client = make_client(jev=jev, llm=llm)
     events = stream(client, "Give me a basket of stocks that went down in price without any economic justification")
 
     decided = events[1]
     assert decided["intent"] == "drop_screen" and decided["tickers"] == []
-    assert decided["agents"] == ["analyst", "economist"]  # l'Analyst est toujours de la partie
-    screening = [e for e in events if e["type"] == "data_fetching"]
-    assert [e["status"] for e in screening] == ["started", "done"] and screening[0]["key"] == "screen"
+    assert decided["agents"] == ["financial_analyst", "market_strategist"]  # le Financial Analyst est toujours là
+    fetching = [(e["key"], e["status"]) for e in events if e["type"] == "data_fetching"]
+    # Screening, puis 1 an de clôtures des valeurs du panier, une fois celui-ci retenu.
+    assert fetching == [("screen", "started"), ("screen", "done"),
+                        ("history_long:MSFT:1y", "started"), ("history_long:MSFT:1y", "done"),
+                        ("history_long:AMD:1y", "started"), ("history_long:AMD:1y", "done")]
+    assert sorted(client.yahoo.calls) == ["history:AMD:1y", "history:MSFT:1y"]
     assert seen == [DropScreenParams(period="1m", min_drop=15, markets=["us"])]
-    # L'Analyst reçoit le screening dans ses FAITS.
-    analyst_prompt = next(p for tier, name, p in client.llm.calls if name == "ThesisOutput" and '"screen"' in p)
-    assert '"sectorMedian": -8.0' in analyst_prompt
+    # Le Financial Analyst reçoit le screening, et le nombre demandé, dans ses FAITS.
+    analyst_prompt = next(p for tier, name, p in client.llm.calls if name == "AnalystOutput" and '"screen"' in p)
+    assert '"sectorMedian": -8.0' in analyst_prompt and '"count": 5' in analyst_prompt
 
     cards = ready_cards(events)
     table = next(c for c in cards if c["type"] == "DropScreenCard")
-    # Panier de l'Analyst en tête, tickers inventés ignorés.
-    assert [(r["ticker"], r["inBasket"]) for r in table["rows"]] == [("MSFT", True), ("AMD", True), ("NVDA", False)]
+    # Seul le panier du Financial Analyst est affiché, tickers inventés ignorés.
+    assert [(r["ticker"], r["inBasket"]) for r in table["rows"]] == [("MSFT", True), ("AMD", True)]
+    assert table["selectedCount"] == 2
     assert table["criteria"][0] == "Baisse d'au moins 15\u00a0% sur 1 mois" and table["matchCount"] == 3
     assert table["density"] == "expanded"  # le tableau est la réponse, quelle que soit la densité choisie
+    assert table["columns"][:2] == ["sector", "marketCapEur"]  # capitalisation des valeurs recommandées
     assert decided["fetch"] is False
-    thesis = next(c for c in cards if c["type"] == "ThesisSynthesisCard" and c["agent"] == "analyst")
+    thesis = next(c for c in cards if c["type"] == "ThesisSynthesisCard" and c["agent"] == "financial_analyst")
     assert thesis["subjects"] == ["MSFT", "AMD"]
 
 
 def test_drop_screen_uses_default_parameters(make_client, monkeypatch):
     seen: list[DropScreenParams] = []
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: seen.append(params) or _screen(params))
-    llm = ReplayLLMClient({"ThesisOutput": THESIS, "RequestReading": {"wants_screen": True}})
+    llm = ReplayLLMClient({"AnalystOutput": ANALYST, "RequestReading": {"wants_screen": True}})
     client = make_client(jev=ReplayJevClient({"intent": "general", "include_*": 0.9}), llm=llm)
     events = stream(client, "Actions en baisse sans raison ?")
     assert events[1]["intent"] == "drop_screen" and seen == [DropScreenParams()]
@@ -325,7 +359,7 @@ def test_drop_screen_uses_default_parameters(make_client, monkeypatch):
 
 def test_other_requests_are_not_screened(make_client, monkeypatch):
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: pytest.fail("pas de screening"))
-    llm = ReplayLLMClient({"ThesisOutput": THESIS, "RequestReading": {"wants_screen": False}})
+    llm = ReplayLLMClient({"AnalystOutput": ANALYST, "RequestReading": {"wants_screen": False}})
     client = make_client(jev=ReplayJevClient({"intent": "macro", "include_*": 0.9}), llm=llm)
     events = stream(client, "Quel est l'impact de la hausse des taux sur les marchés ?")
     assert events[1]["intent"] == "macro"
@@ -334,7 +368,7 @@ def test_other_requests_are_not_screened(make_client, monkeypatch):
 
 def test_named_stock_is_analysed_not_screened(make_client, monkeypatch):
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: pytest.fail("pas de screening"))
-    llm = ReplayLLMClient({"ThesisOutput": THESIS, "RequestReading": {"wants_screen": True}})
+    llm = ReplayLLMClient({"AnalystOutput": ANALYST, "RequestReading": {"wants_screen": True}})
     client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "include_*": 0.9}), llm=llm)
     events = stream(client, "Pourquoi NVDA a-t-elle baissé sans raison ?")
     assert events[1]["intent"] == "stock_analysis" and events[1]["tickers"] == ["NVDA"]
@@ -377,10 +411,346 @@ def test_edit_request_changes_the_table_in_place(make_client):
 
 def test_edit_and_new_analysis_in_one_request(make_client):
     reading = {"edits": [{"card_id": "fundamentals-aapl-msft", "remove_card": True}], "needs_new_analysis": True}
-    llm = ReplayLLMClient({"RequestReading": reading, "ThesisOutput": THESIS})
-    client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "needs_analyst": 0.9, "include_*": 0.9}),
+    llm = ReplayLLMClient({"RequestReading": reading, "AnalystOutput": ANALYST})
+    client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "needs_financial_analyst": 0.9, "include_*": 0.9}),
                          llm=llm)
     events = stream(client, "Supprime ce tableau et analyse AMD", cards=[_canvas_table()])
     assert events[1]["intent"] == "stock_analysis" and events[1]["tickers"] == ["AMD"]
     assert {"type": "card_pruned", "cardId": "fundamentals-aapl-msft"} in events
     assert "agent_started" in types(events)
+
+
+def test_drop_screen_shows_exactly_the_requested_count(make_client, monkeypatch):
+    # Scénario « Panier de baisses injustifiées » : 2 demandées, le panier en propose 3, 2 sont affichées.
+    monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
+    llm = ReplayLLMClient({"AnalystOutput": {**ANALYST, "basket": ["NVDA", "MSFT", "AMD"]},
+                           "RequestReading": {"wants_screen": True, "params": {"count": 2}}})
+    client = make_client(jev=ReplayJevClient({"intent": "general", "include_*": 0.9}), llm=llm)
+    events = stream(client, "2 valeurs qui ont baissé sans raison")
+    table = next(c for c in ready_cards(events) if c["type"] == "DropScreenCard")
+    assert [r["ticker"] for r in table["rows"]] == ["NVDA", "MSFT"]
+    assert (table["selectedCount"], table["matchCount"]) == (2, 3)
+
+
+def test_drop_screen_without_selection_shows_first_candidates(make_client, monkeypatch):
+    # Scénario « Sélection indisponible ».
+    monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
+    llm = ReplayLLMClient({"AnalystOutput": RuntimeError("panne"),
+                           "RequestReading": {"wants_screen": True, "params": {"count": 2}}})
+    client = make_client(jev=ReplayJevClient({"intent": "general", "include_*": 0.9}), llm=llm)
+    table = next(c for c in ready_cards(stream(client, "2 baisses injustifiées")) if c["type"] == "DropScreenCard")
+    assert [(r["ticker"], r["inBasket"]) for r in table["rows"]] == [("AMD", False), ("NVDA", False)]
+
+
+def test_drop_screen_with_fewer_candidates_than_requested(make_client, monkeypatch):
+    # Scénario « Moins de candidates que demandé » : la réponse le dit.
+    monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
+    llm = ReplayLLMClient({"AnalystOutput": {**ANALYST, "basket": ["AMD", "NVDA", "MSFT"]},
+                           "RequestReading": {"wants_screen": True, "params": {"count": 5}}})
+    client = make_client(jev=ReplayJevClient({"intent": "general", "include_*": 0.9}), llm=llm)
+    events = stream(client, "5 valeurs qui ont baissé sans raison")
+    table = next(c for c in ready_cards(events) if c["type"] == "DropScreenCard")
+    assert len(table["rows"]) == 3
+    reply_prompt = llm.calls[-1][2]
+    assert "5 valeurs demandées, mais les critères n'en retiennent que 3" in reply_prompt
+
+
+# --- Spécialistes et tableaux limités (spec terminal-specialists) -------------------------------
+
+def test_technical_intent_falls_back_to_technical_analyst(make_client):
+    # Scénario « Aucun spécialiste au-dessus du seuil » et « Historique absent du cache ».
+    client = make_client(jev=ReplayJevClient({"intent": "technical_analysis", "include_*": 0.9}))
+    events = stream(client, "Où sont les supports de NVDA ?")
+    assert events[1]["agents"] == ["technical_analyst"] and events[1]["tickers"] == ["NVDA"]
+    fetching = [(e["key"], e["status"]) for e in events if e["type"] == "data_fetching"]
+    assert fetching == [("history_long:NVDA:2y", "started"), ("history_long:NVDA:2y", "done")]
+    t = types(events)
+    assert t.index("data_fetching") < t.index("card_ready")
+    tech = next(c for c in ready_cards(events) if c["type"] == "TechnicalSnapshotCard")
+    assert tech["period"] == "2y" and tech["rows"][0]["sma200"] is not None
+
+
+def test_single_stock_table_has_no_peers_unless_asked(make_client):
+    # Scénarios « Une valeur sans demande de pairs » et « Comparaison aux pairs demandée ».
+    plain = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "include_*": 0.9}))
+    table = next(c for c in ready_cards(stream(plain, "Analyse les fondamentaux d'AAPL"))
+                 if c["type"] == "FundamentalsTableCard")
+    assert [r["ticker"] for r in table["rows"]] == ["AAPL"]
+
+    peers = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "wants_peers": 0.9, "include_*": 0.9}))
+    table = next(c for c in ready_cards(stream(peers, "AAPL face à ses pairs")) if c["type"] == "FundamentalsTableCard")
+    assert table["rows"][0]["ticker"] == "AAPL" and 2 <= len(table["rows"]) <= 4
+
+
+def test_five_cited_stocks_give_five_rows(make_client):
+    # Scénario « Cinq valeurs citées ».
+    client = make_client(jev=ReplayJevClient({"intent": "comparison", "wants_peers": 0.1, "include_*": 0.9}))
+    events = stream(client, "Compare AAPL, MSFT, NVDA, AMD et ASML")
+    tables = [c for c in ready_cards(events) if c["type"] == "FundamentalsTableCard"]
+    assert tables and all([r["ticker"] for r in c["rows"]] == ["AAPL", "MSFT", "NVDA", "AMD", "ASML"] for c in tables)
+
+
+def _agent_prompt(llm, output_name):
+    return next(p for _tier, name, p in llm.calls if name == output_name)
+
+
+def test_screening_runs_the_analyst_first_and_shares_the_basket(make_client, monkeypatch):
+    # Scénarios « Panier transmis au Strategist » et « Strategist et screening ».
+    monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
+    llm = ReplayLLMClient({"AnalystOutput": {**ANALYST, "basket": ["NVDA", "MSFT"]}, "StrategistOutput": STRATEGIST,
+                           "RequestReading": {"wants_screen": True, "params": {"count": 2}}})
+    jev = ReplayJevClient({"intent": "general", "needs_market_strategist": 0.9, "include_*": 0.9})
+    client = make_client(jev=jev, llm=llm)
+    events = stream(client, "2 valeurs qui ont baissé sans raison")
+    order = [(e["type"], e["agent"]) for e in events if e["type"] in ("agent_started", "agent_completed")]
+    assert order == [("agent_started", "financial_analyst"), ("agent_completed", "financial_analyst"),
+                     ("agent_started", "market_strategist"), ("agent_completed", "market_strategist")]
+    strategist = _agent_prompt(llm, "StrategistOutput")
+    basket = json.loads(strategist.split("FAITS :\n", 1)[1])["basket"]
+    assert [r["ticker"] for r in basket] == ["NVDA", "MSFT"]
+    assert "Financial Analyst : comptes, valorisation" in strategist
+    assert "Market Strategist : vision descendante" in _agent_prompt(llm, "AnalystOutput")
+
+
+def test_technical_analyst_reads_the_basket_history(make_client, monkeypatch):
+    # Scénario « Historique du panier ».
+    monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
+    llm = ReplayLLMClient({"AnalystOutput": {**ANALYST, "basket": ["NVDA", "MSFT"]}, "TechnicalOutput": TECHNICAL,
+                           "RequestReading": {"wants_screen": True, "params": {"count": 2}}})
+    jev = ReplayJevClient({"intent": "general", "needs_technical_analyst": 0.9, "include_*": 0.9})
+    events = stream(make_client(jev=jev, llm=llm), "2 valeurs qui ont baissé sans raison")
+    technicals = json.loads(_agent_prompt(llm, "TechnicalOutput").split("FAITS :\n", 1)[1])["technicals"]
+    assert [t["ticker"] for t in technicals] == ["NVDA", "MSFT"] and all(t["period"] == "1y" for t in technicals)
+    snapshot = next(c for c in ready_cards(events) if c["type"] == "TechnicalSnapshotCard")
+    assert snapshot["subjects"] == ["NVDA", "MSFT"] and snapshot["period"] == "1y"
+
+
+def test_failed_analyst_hands_the_first_candidates_to_the_others(make_client, monkeypatch):
+    monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
+    llm = ReplayLLMClient({"AnalystOutput": RuntimeError("panne"), "StrategistOutput": STRATEGIST,
+                           "RequestReading": {"wants_screen": True, "params": {"count": 2}}})
+    jev = ReplayJevClient({"intent": "general", "needs_market_strategist": 0.9, "include_*": 0.9})
+    stream(make_client(jev=jev, llm=llm), "2 baisses injustifiées")
+    basket = json.loads(_agent_prompt(llm, "StrategistOutput").split("FAITS :\n", 1)[1])["basket"]
+    assert [r["ticker"] for r in basket] == ["AMD", "NVDA"]
+
+
+def test_specialists_run_in_parallel_outside_screening(make_client):
+    # Scénario « Hors screening » : tous démarrent avant le premier résultat, et personne ne reçoit de panier.
+    llm = ReplayLLMClient(OUTPUTS)
+    jev = ReplayJevClient({"intent": "stock_analysis", "tickers": ["SAP"], "needs_market_strategist": 0.9,
+                           "needs_financial_analyst": 0.9, "include_*": 0.9})
+    events = stream(make_client(jev=jev, llm=llm), "Analyse SAP")
+    kinds = [e["type"] for e in events if e["type"] in ("agent_started", "agent_completed")]
+    assert kinds.index("agent_completed") == kinds.count("agent_started") >= 2
+    assert all('"basket"' not in p for _t, name, p in llm.calls if name.endswith("Output") and name != "RequestReading")
+
+
+# --- DCF (spec valuation-models) -------------------------------------------------------------
+
+DCF_OK = {"ticker": "AAPL", "revenue_growth": [6, 6, 5, 5, 4], "growth_reason": "Historique", "fcf_margin": 25,
+          "margin_reason": "Marge stable", "wacc": 9, "wacc_reason": "Bêta proche de 1", "terminal_growth": 2.5,
+          "terminal_reason": "Croissance nominale"}
+
+
+def test_analyst_receives_dcf_inputs_for_one_stock(make_client):
+    # Scénario « Analyse d'une valeur ».
+    llm = ReplayLLMClient({**OUTPUTS, "TickerExtraction": {"tickers": [], "companies": []}})
+    client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "needs_financial_analyst": 0.9}), llm=llm)
+    stream(client, "Analyse AAPL")
+    assert client.yahoo.calls == ["financials:AAPL"]
+    facts = json.loads(_agent_prompt(llm, "AnalystOutput").split("FAITS :\n", 1)[1])
+    inputs = facts["dcfInputs"][0]
+    assert inputs["ticker"] == "AAPL" and len(inputs["revenue"]) >= 2 and inputs["shares"] > 0
+
+
+def test_no_dcf_inputs_beyond_three_stocks(make_client):
+    # Scénario « Plus de 3 valeurs ».
+    llm = ReplayLLMClient({**OUTPUTS, "TickerExtraction": {"tickers": [], "companies": []}})
+    jev = ReplayJevClient({"intent": "comparison", "needs_financial_analyst": 0.9})
+    client = make_client(jev=jev, llm=llm)
+    stream(client, "Compare AAPL, MSFT, NVDA, AMD et ASML")
+    assert not any(c.startswith("financials:") for c in client.yahoo.calls)
+    assert '"dcfInputs"' not in _agent_prompt(llm, "AnalystOutput")
+
+
+def test_out_of_bounds_assumptions_are_named(make_client):
+    # Scénario « WACC trop proche de la croissance terminale ».
+    bad = {**DCF_OK, "wacc": 5, "terminal_growth": 3.5}
+    llm = ReplayLLMClient({**OUTPUTS, "AnalystOutput": {**ANALYST, "dcf": [bad]},
+                           "TickerExtraction": {"tickers": [], "companies": []}})
+    jev = ReplayJevClient({"intent": "stock_analysis", "needs_financial_analyst": 0.9, "include_*": 0.9})
+    events = stream(make_client(jev=jev, llm=llm), "Valeur intrinsèque d'AAPL ?")
+    note = "Hypothèses hors bornes : WACC − croissance terminale < 2 points (AAPL)"
+    assert note in llm.calls[-1][2]
+    analyst = next(c for c in ready_cards(events) if c.get("agent") == "financial_analyst")
+    assert {"label": "DCF", "items": [note]} in analyst["sections"]
+
+
+# --- Visuels des spécialistes (spec agent-visuals) -------------------------------------------
+
+PE_BARS = {"purpose": "Trailing P/E of the stocks discussed.",
+           "spec": {"kind": "bar", "title": "P/E des valeurs", "dataset": "stocks", "series": [{"field": "pe"}]}}
+
+
+@pytest.fixture
+def priced(monkeypatch):
+    """Lignes avec un P/E prévisionnel (absent de la cotation de test), pour le quadrant croissance / valorisation."""
+    compare = TerminalTools.compare_stocks
+    monkeypatch.setattr(TerminalTools, "compare_stocks", lambda self, tickers: [
+        s.model_copy(update={"row": s.row.model_copy(update={"forward_pe": 20.0 + i})})
+        for i, s in enumerate(compare(self, tickers))])
+
+
+def visuals(events):
+    return [c for c in ready_cards(events) if c["type"] == "AgentVisualCard"]
+
+
+def visual_questions(jev):
+    return [set(q) for _state, q in jev.calls if "new_visual" in q]
+
+
+def test_dcf_request_shows_two_opinion_visuals(make_client):
+    # Scénarios « DCF demandé » et « DCF » (carte d'opinion).
+    llm = ReplayLLMClient({**OUTPUTS, "AnalystOutput": {**ANALYST, "dcf": [DCF_OK]},
+                           "TickerExtraction": {"tickers": [], "companies": []}})
+    jev = ReplayJevClient({"intent": "stock_analysis", "needs_financial_analyst": 0.9, "include_*": 0.9,
+                           "show_fa-dcf-bridge": 0.9, "show_fa-dcf-sensitivity": 0.8})
+    events = stream(make_client(jev=jev, llm=llm), "Quelle valeur intrinsèque pour AAPL ?")
+    shown = visuals(events)
+    assert [c["templateId"] for c in shown] == ["fa-dcf-bridge", "fa-dcf-sensitivity"]
+    assert all(c["epistemicKind"] == "opinion" and c["agent"] == "financial_analyst" for c in shown)
+    assert shown[0]["title"] == "Pont de valorisation DCF · AAPL" and shown[0]["visual"]["spec"]["kind"] == "waterfall"
+    assert "visual_building" not in types(events) and "VisualTemplateDraft" not in [c[1] for c in llm.calls]
+
+
+def test_strategist_quadrant_is_a_facts_visual(make_client, priced):
+    # Scénario « Quadrant de faits ».
+    jev = ReplayJevClient({"intent": "comparison", "needs_market_strategist": 0.9, "needs_financial_analyst": 0.1,
+                           "include_*": 0.9, "show_ms-growth-value": 0.9})
+    events = stream(make_client(jev=jev), "Compare AAPL, MSFT et NVDA")
+    card = next(c for c in visuals(events) if c["templateId"] == "ms-growth-value")
+    assert card["epistemicKind"] == "facts" and card["agent"] == "market_strategist"
+    assert card["templateStatus"] == "builtin" and len(card["visual"]["points"]) == 3
+    # Après les tableaux de valeurs.
+    ids = [c["id"] for c in ready_cards(events)]
+    table = next(c["id"] for c in ready_cards(events) if c["type"] == "FundamentalsTableCard")
+    assert ids.index(table) < ids.index(card["id"])
+
+
+def test_drafts_are_never_asked_about(make_client):
+    # Scénario « Brouillons ignorés ».
+    jev = ReplayJevClient({"intent": "macro", "needs_market_strategist": 0.9, "include_*": 0.9})
+    client = make_client(jev=jev)
+    draft = VisualLibrary(client.cache, lambda: NOW).add_draft(
+        "market_strategist", "Brouillon", "Draft.", parse_spec(PE_BARS["spec"]))
+    stream(client, "Europe ou US, quels secteurs ?")
+    [questions] = visual_questions(jev)
+    assert f"show_{draft.id}" not in questions and "show_ms-sector-rotation" in questions
+
+
+def test_new_visual_is_built_and_stored_as_draft(make_client):
+    # Scénarios « Visuel nouveau » et « Visuel lent » : la carte de chargement précède le visuel, de même identifiant.
+    llm = ReplayLLMClient({**OUTPUTS, "VisualTemplateDraft": PE_BARS,
+                           "TickerExtraction": {"tickers": [], "companies": []}})
+    jev = ReplayJevClient({"intent": "comparison", "needs_market_strategist": 0.9, "needs_financial_analyst": 0.1,
+                           "include_*": 0.9, "new_visual": 0.9})
+    client = make_client(jev=jev, llm=llm)
+    events = stream(client, "Montre le P/E d'AAPL, MSFT et NVDA")
+    building = next(e for e in events if e["type"] == "visual_building")
+    assert building["agent"] == "market_strategist" and building["label"] == "Market Strategist"
+    t = types(events)
+    first_card, built = t.index("card_ready"), ready_cards(events)[-1]
+    assert first_card > t.index("visual_building") and built["id"] == building["buildId"]
+    assert built["templateStatus"] == "draft" and built["epistemicKind"] == "facts"
+    stored = VisualLibrary(client.cache, lambda: NOW).get(built["templateId"])
+    assert stored.status == "draft" and stored.title == "P/E des valeurs"
+    assert t[-1] == "done" and building["buildId"] in events[-1]["cardIds"]
+
+
+def test_best_ranked_visual_is_shown_without_being_asked(make_client, priced):
+    # Scénario « Demande sans graphique » : aucun modèle n'atteint 0,5, le mieux classé qui a des données est
+    # montré quand même (les performances de marché manquent dans les données de test : la rotation n'en a pas).
+    jev = ReplayJevClient({"intent": "comparison", "needs_market_strategist": 0.9, "needs_financial_analyst": 0.1,
+                           "include_*": 0.9, "show_ms-sector-rotation": 0.4, "show_ms-growth-value": 0.3})
+    events = stream(make_client(jev=jev), "Compare AAPL, MSFT et NVDA")
+    assert [c["templateId"] for c in visuals(events)] == ["ms-growth-value"]
+
+
+def test_second_visual_needs_the_threshold(make_client, priced):
+    def shown(script):
+        jev = ReplayJevClient({"intent": "comparison", "needs_financial_analyst": 0.9, "include_*": 0.9, **script})
+        return [c["templateId"] for c in visuals(stream(make_client(jev=jev), "Compare AAPL, MSFT et NVDA"))]
+
+    assert shown({"show_fa-margins": 0.4, "show_fa-valuation-multiples": 0.3}) == ["fa-margins"]
+    assert shown({"show_fa-margins": 0.6, "show_fa-valuation-multiples": 0.7}) == ["fa-valuation-multiples", "fa-margins"]
+
+
+def test_twice_refused_visual_ends_the_turn_normally(make_client):
+    # Scénario « Deuxième échec ».
+    prompts = []
+
+    def refused(_system, prompt):
+        prompts.append(prompt)
+        return {"purpose": "x", "spec": {**PE_BARS["spec"], "kind": "pie"}}
+
+    llm = ReplayLLMClient({**OUTPUTS, "VisualTemplateDraft": refused,
+                           "TickerExtraction": {"tickers": [], "companies": []}})
+    jev = ReplayJevClient({"intent": "macro", "needs_market_strategist": 0.9, "include_*": 0.9, "new_visual": 0.9})
+    client = make_client(jev=jev, llm=llm)
+    events = stream(client, "Montre la dispersion des performances par secteur")
+    assert len(prompts) == 2 and "kind" in prompts[1]  # le second essai reçoit le motif du refus
+    failed = next(e for e in events if e["type"] == "visual_failed")
+    assert failed["agent"] == "market_strategist" and "refusée deux fois" in failed["message"]
+    assert types(events)[-1] == "done" and not visuals(events)
+    assert "n'a pas pu construire le visuel" in llm.calls[-1][2]
+    assert client.cache.read_visual_templates() == []
+
+
+def test_failed_specialist_has_no_visual(make_client, priced):
+    llm = ReplayLLMClient({**OUTPUTS, "AnalystOutput": RuntimeError("panne"),
+                           "TickerExtraction": {"tickers": [], "companies": []}})
+    jev = ReplayJevClient({"intent": "comparison", "needs_financial_analyst": 0.9, "needs_market_strategist": 0.9,
+                           "include_*": 0.9, "show_*": 0.9})
+    events = stream(make_client(jev=jev, llm=llm), "Compare AAPL, MSFT et NVDA")
+    assert {c["agent"] for c in visuals(events)} == {"market_strategist"}
+    assert all(not any(q.startswith("show_fa-") for q in qs) for qs in visual_questions(jev))
+
+
+def test_at_most_one_visual_is_built_per_turn(make_client):
+    llm = ReplayLLMClient({**OUTPUTS, "VisualTemplateDraft": PE_BARS,
+                           "TickerExtraction": {"tickers": [], "companies": []}})
+    jev = ReplayJevClient({"intent": "comparison", "needs_market_strategist": 0.9, "needs_technical_analyst": 0.9,
+                           "needs_financial_analyst": 0.1, "include_*": 0.9, "new_visual": 0.9})
+    events = stream(make_client(jev=jev, llm=llm), "Compare NVDA et AMD")
+    assert len(visual_questions(jev)) == 2
+    assert types(events).count("visual_building") == 1
+    assert [c[1] for c in llm.calls].count("VisualTemplateDraft") == 1
+
+
+# --- Bibliothèque (endpoints) ----------------------------------------------------------------
+
+def test_library_lists_builtin_and_kept_templates_by_specialist(make_client):
+    client = make_client()
+    library = VisualLibrary(client.cache, lambda: NOW)
+    draft = library.add_draft("market_strategist", "P/E des valeurs", "P/E.", parse_spec(PE_BARS["spec"]))
+    listed = client.get("/api/terminal/visuals/templates").json()
+    assert [t["agent"] for t in listed].count("financial_analyst") == 6
+    assert draft.id not in [t["id"] for t in listed]  # un brouillon n'est pas dans la bibliothèque
+    r = client.post(f"/api/terminal/visuals/templates/{draft.id}/keep")
+    assert r.status_code == 200 and r.json()["status"] == "kept"
+    kept = next(t for t in client.get("/api/terminal/visuals/templates").json() if t["id"] == draft.id)
+    assert kept["agent"] == "market_strategist" and kept["spec"]["kind"] == "bar"
+
+
+def test_library_removes_kept_templates_only(make_client):
+    # Scénarios « Retrait » et « Modèle intégré ».
+    client = make_client()
+    library = VisualLibrary(client.cache, lambda: NOW)
+    draft = library.add_draft("market_strategist", "P/E des valeurs", "P/E.", parse_spec(PE_BARS["spec"]))
+    library.keep(draft.id)
+    assert client.delete(f"/api/terminal/visuals/templates/{draft.id}").status_code == 204
+    assert draft.id not in [t["id"] for t in client.get("/api/terminal/visuals/templates").json()]
+    assert client.delete("/api/terminal/visuals/templates/ta-rsi").status_code == 409
+    assert client.delete("/api/terminal/visuals/templates/inconnu").status_code == 404
+    assert client.post("/api/terminal/visuals/templates/inconnu/keep").status_code == 404

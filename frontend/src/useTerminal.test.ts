@@ -1,7 +1,7 @@
 /** État du Terminal : application des événements du flux (fonction pure) et lecture du flux SSE. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseSseBlock, streamTerminal } from './api'
-import { fundamentalsCard, kpiCard, macroCard, thesisCard } from './terminal-test-utils'
+import { fundamentalsCard, kpiCard, macroCard, thesisCard, visualCard } from './terminal-test-utils'
 import type { TerminalEvent } from './terminalTypes'
 import { applyEvent, EMPTY_TERMINAL, groupCards, newTurn, type TerminalState } from './useTerminal'
 
@@ -21,18 +21,22 @@ describe('applyEvent', () => {
     expect(after.turn!.cardIds).toEqual(['kpi-msft', 'fundamentals-aapl'])
   })
 
-  it('groupes du canvas : opinions puis faits du tour, épinglées, puis tours précédents', () => {
+  it('groupes du canvas : tableaux, opinions puis faits du tour, épinglées, puis tours précédents', () => {
     const cards = [kpiCard(), thesisCard(), macroCard({ pinned: true }), fundamentalsCard()]
     const ids = (g: ReturnType<typeof groupCards>) => Object.fromEntries(
       Object.entries(g).map(([k, list]) => [k, list.map((c: { id: string }) => c.id)]))
     expect(ids(groupCards(cards, ['kpi-msft', 'analyst-asml']))).toEqual({
-      opinion: ['analyst-asml'], facts: ['kpi-msft'], pinned: ['macro-context'], earlier: ['fundamentals-aapl'],
+      stocks: [], opinion: ['analyst-asml'], facts: ['kpi-msft'], pinned: ['macro-context'], earlier: ['fundamentals-aapl'],
     })
+    // Le tableau de valeurs du tour passe en tête ; épinglé et venu d'un tour précédent, il reste dans « Épinglées ».
+    expect(ids(groupCards(cards, ['kpi-msft', 'fundamentals-aapl'])).stocks).toEqual(['fundamentals-aapl'])
+    const pinnedTable = fundamentalsCard({ pinned: true })
+    expect(ids(groupCards([kpiCard(), pinnedTable], ['kpi-msft']))).toMatchObject({ stocks: [], pinned: ['fundamentals-aapl'] })
     // Une épinglée renvoyée par le tour reste avec les cartes du tour.
     expect(groupCards(cards, ['macro-context']).facts.map((c) => c.id)).toEqual(['macro-context'])
     // Sans tour (vue rouverte), les non épinglées sont les cartes actuelles.
     expect(ids(groupCards(cards, null))).toEqual({
-      opinion: ['analyst-asml'], facts: ['kpi-msft', 'fundamentals-aapl'], pinned: ['macro-context'], earlier: [],
+      stocks: ['fundamentals-aapl'], opinion: ['analyst-asml'], facts: ['kpi-msft'], pinned: ['macro-context'], earlier: [],
     })
   })
 
@@ -72,17 +76,17 @@ describe('applyEvent', () => {
 
   it('télémétrie : routage, données, agents et sélection', () => {
     const after = run(started(), [
-      { type: 'routing', stage: 'decided', intent: 'macro', agents: ['economist'], tickers: [], fetch: true },
+      { type: 'routing', stage: 'decided', intent: 'macro', agents: ['market_strategist'], tickers: [], fetch: true },
       { type: 'data_fetching', key: 'financials:AAPL', label: 'États financiers AAPL', status: 'started' },
       { type: 'data_fetching', key: 'financials:AAPL', label: 'États financiers AAPL', status: 'done' },
-      { type: 'agent_started', agent: 'economist', label: 'Economist' },
-      { type: 'agent_completed', agent: 'economist', label: 'Economist', ok: false, error: 'Délai dépassé', seconds: 30 },
+      { type: 'agent_started', agent: 'market_strategist', label: 'Market Strategist' },
+      { type: 'agent_completed', agent: 'market_strategist', label: 'Market Strategist', ok: false, error: 'Délai dépassé', seconds: 30 },
       { type: 'ui_selecting', candidates: 4 },
     ])
     expect(after.turn).toMatchObject({
       stage: 'ui', intent: 'macro', candidates: 4,
       fetches: [{ key: 'financials:AAPL', status: 'done' }],
-      agents: [{ agent: 'economist', status: 'failed', error: 'Délai dépassé', seconds: 30 }],
+      agents: [{ agent: 'market_strategist', status: 'failed', error: 'Délai dépassé', seconds: 30 }],
     })
   })
 
@@ -91,6 +95,24 @@ describe('applyEvent', () => {
     expect(after.turn).toMatchObject({
       running: false, stage: 'routing', error: { message: 'Variable ANTHROPIC_API_KEY manquante', variable: 'ANTHROPIC_API_KEY' },
     })
+  })
+
+  it('visuel en construction : remplacé par la carte du même identifiant', () => {
+    const building: TerminalEvent = { type: 'visual_building', buildId: 'visual-ms-new', agent: 'market_strategist', label: 'Market Strategist' }
+    const waiting = run(started(), [building])
+    expect(waiting.turn?.building).toEqual([{ buildId: 'visual-ms-new', agent: 'market_strategist', label: 'Market Strategist' }])
+    const built = run(waiting, [{ type: 'card_ready', card: visualCard({ id: 'visual-ms-new', templateStatus: 'draft' }) }])
+    expect(built.turn?.building).toEqual([])
+    expect(built.cards.map((c) => c.id)).toEqual(['visual-ms-new'])
+  })
+
+  it('visuel en échec : la carte de chargement est retirée, sans carte', () => {
+    const after = run(started(), [
+      { type: 'visual_building', buildId: 'visual-ms-new', agent: 'market_strategist', label: 'Market Strategist' },
+      { type: 'visual_failed', buildId: 'visual-ms-new', agent: 'market_strategist', message: 'spécification refusée deux fois' },
+    ])
+    expect(after.turn?.building).toEqual([])
+    expect(after.cards).toEqual([])
   })
 })
 

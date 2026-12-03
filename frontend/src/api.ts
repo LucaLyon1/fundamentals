@@ -1,6 +1,6 @@
 /** Contrat de l'API (specs market-universe, stock-snapshot, market-data-refresh). */
 import type {
-  TerminalEvent, TerminalStatus, TerminalStreamRequest, TerminalView, TerminalViewInput, TerminalViewSummary,
+  TerminalEvent, TerminalStatus, TerminalStreamRequest, TerminalView, TerminalViewInput, TerminalViewSummary, VisualTemplate,
 } from './terminalTypes'
 
 export interface IndexInfo {
@@ -549,6 +549,20 @@ export async function updateTerminalView(id: string, patch: Partial<TerminalView
 
 export async function deleteTerminalView(id: string): Promise<void> {
   await sendJson(`/api/terminal/views/${encodeURIComponent(id)}`, 'DELETE')
+}
+
+/** Bibliothèque des visuels des spécialistes (spec agent-visuals) : modèles intégrés et gardés. */
+export function fetchVisualTemplates(signal?: AbortSignal): Promise<VisualTemplate[]> {
+  return getJson<VisualTemplate[]>('/api/terminal/visuals/templates', signal)
+}
+
+/** Garde dans la bibliothèque un modèle créé à la volée. */
+export function keepVisualTemplate(id: string): Promise<VisualTemplate> {
+  return postJson<VisualTemplate>(`/api/terminal/visuals/templates/${encodeURIComponent(id)}/keep`, {})
+}
+
+export async function deleteVisualTemplate(id: string): Promise<void> {
+  await sendJson(`/api/terminal/visuals/templates/${encodeURIComponent(id)}`, 'DELETE')
 }
 
 /** Un bloc `event: <type>\ndata: <json>` du flux ; `null` s'il est incomplet ou illisible. */

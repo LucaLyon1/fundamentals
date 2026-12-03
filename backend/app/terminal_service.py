@@ -6,7 +6,7 @@
    le canvas s'arrête là : cartes remplacées sur place, sans agent ni nouvelle carte.
 2. Élagage des cartes non épinglées hors sujet, extraction des valeurs, récupération à la demande, outils
    (ou, sans valeur citée, screening de l'univers : baisses sans justification visible).
-3. Agents spécialisés en parallèle (modèle de raisonnement).
+3. Spécialistes en parallèle (modèle de raisonnement) : Market Strategist, Financial Analyst, Technical Analyst.
 4. Sélection des cartes par Jev (inclusion, priorité, densité).
 5. Assemblage déterministe, validation Pydantic, réponse courte (modèle léger, en flux).
 """
@@ -24,16 +24,21 @@ from typesafe_sdk import Choice, Noul
 from app.ai_clients import AIConfigError, JevAnswers, JevDecisionClient, LLMProvider, describe_error
 from app.models import ListCriterion, Provenance, ScreenerQuery, ScreenerStock, TerminalStreamRequest
 from app.refresh import utcnow
-from app.terminal_agents import AGENTS, AgentResult, MentorOutput, ThesisOutput, run_agent
+from app.terminal_agents import (
+    AGENTS, AgentResult, AnalystOutput, StrategistOutput, TechnicalOutput, build_visual, run_agent,
+)
 from app.terminal_edit import COLUMN_LABELS, CanvasEdit, EditResult, apply_edit, describe_canvas, edit_reply
 from app.terminal_tools import (
     SECTORS, DropScreen, DropScreenParams, FinancialStatements, RiskMetrics, StockFacts, TerminalTools,
 )
+from app.valuation import DcfResult, dcf, dcf_inputs
+from app.visual_grammar import VisualFacts, available_datasets, describe_errors, epistemic_kind, resolve
+from app.visual_library import VisualLibrary, VisualTemplate
 from app.terminal_ui import (
-    ConsensusCard, DropScreenCard, DropScreenRowOut, FinancialStatementsCard, FundamentalsRow, FundamentalsTableCard,
-    JevUISelector, Kpi, KpiStripCard, MacroContextCard, MacroItem, MentorCritiqueCard, NewsImpactCard,
-    NewsImpactItem, PriceChartCard, PriceSeries, RiskProfileCard, RiskRow, StatementLine, TerminalCard,
-    ThesisSynthesisCard, dump_card, validate_card,
+    AgentVisualCard, BreadthItem, ConsensusCard, DropScreenCard, DropScreenRowOut, FinancialStatementsCard, FundamentalsRow,
+    FundamentalsTableCard, JevUISelector, Kpi, KpiStripCard, MacroContextCard, MacroItem, MarketBreadthCard,
+    NewsImpactCard, NewsImpactItem, OpinionSection, PriceChartCard, PriceSeries, RiskProfileCard, RiskRow,
+    StatementLine, TechnicalRow, TechnicalSnapshotCard, TerminalCard, ThesisSynthesisCard, dump_card, validate_card,
 )
 
 log = logging.getLogger(__name__)
@@ -41,17 +46,26 @@ log = logging.getLogger(__name__)
 PRUNE_THRESHOLD = 0.45  # carte non épinglée retirée sous ce seuil
 AGENT_THRESHOLD = 0.55  # agent activé à partir de ce seuil
 FETCH_THRESHOLD = 0.5  # récupération à la demande déclenchée à partir de ce seuil
-MAX_SCREEN_CARD_ROWS = 12
-STOCK_INTENTS = {"stock_analysis", "comparison", "thesis_critique"}
+VISUAL_THRESHOLD = 0.5  # second visuel montré à partir de ce seuil ; le mieux classé l'est toujours (spec agent-visuals)
+NEW_VISUAL_THRESHOLD = 0.6  # création d'un modèle à la volée à partir de ce seuil
+MAX_VISUALS = 2  # visuels par spécialiste et par tour
+BASKET_HISTORY = "1y"  # historique récupéré pour le panier d'un screening
+PEERS_THRESHOLD = 0.5  # pairs ajoutés au tableau à partir de ce seuil
+MAX_PEERS = 3
+STOCK_INTENTS = {"stock_analysis", "comparison", "technical_analysis"}
+DCF_INTENTS = {"stock_analysis", "comparison"}
+MAX_DCF = 3  # valeurs au plus pour lesquelles un DCF est proposé (spec valuation-models)
 INTENTS = {
     "stock_analysis": "Analysis of one stock: valuation, fundamentals, consensus, outlook",
     "comparison": "Comparison of several stocks",
+    "technical_analysis": "Chart reading of one or more stocks: trend, levels, momentum, timing",
     "macro": "Macroeconomic context: rates, inflation, central banks, growth, FX, commodities",
     "news": "What is happening in markets: news flow and its impact",
-    "thesis_critique": "The user presents a trade idea, a position or a thesis to challenge",
     "general": "Any other question",
 }
-PERIOD_DAYS = {"6mo": 183, "2y": 731, "5y": 1827}
+# Spécialiste lancé quand le moteur n'en active aucun ; par défaut, le Financial Analyst.
+FALLBACK_AGENT = {"macro": "market_strategist", "news": "market_strategist", "technical_analysis": "technical_analyst"}
+PERIOD_DAYS = {"6mo": 183, "1y": 366, "2y": 731, "5y": 1827}
 READING_PROMPT = (
     "You read the user's latest request to a stock-analysis terminal, with the recent conversation and the cards "
     "shown on its canvas (CANVAS). Fill four fields.\n"
@@ -70,7 +84,8 @@ READING_PROMPT = (
     "minimum price fall in percent, as a positive number, if the user states one, otherwise 10. markets: only if "
     "the user restricts the geography, a subset of 'us' (United States), 'europe' (Europe, UK) and 'asia' "
     "(Japan); otherwise empty. sectors: only if the user restricts the sectors, names taken exactly from this "
-    "list: " + ", ".join(SECTORS) + "; otherwise empty."
+    "list: " + ", ".join(SECTORS) + "; otherwise empty. count: the number of stocks the user wants, from 1 to 10, "
+    "if stated ('5 valeurs', 'top 3'), otherwise 5."
 )
 
 Event = dict[str, Any]
@@ -108,11 +123,31 @@ def merge_provenance(items: list[Provenance], sources: list[str] | None = None) 
     return Provenance(sources=merged, as_of=min(dates, default=None), stale=any(p.stale for p in items))
 
 
+TILT_LABELS = {"overweight": "Surpondérer", "neutral": "Neutre", "underweight": "Sous-pondérer"}
+VERDICT_LABELS = {"discount": "Décote", "inline": "En ligne", "premium": "Prime"}
+
+
+def opinion_sections(out: BaseModel) -> list[tuple[str, list[str]]]:
+    """Rubriques propres à chaque spécialiste, rédigées depuis sa sortie structurée."""
+    if isinstance(out, StrategistOutput):
+        return [("Régime", [out.regime] if out.regime else []),
+                ("Inclinaisons", [f"{TILT_LABELS[t.position]} {t.target} : {t.reason}" for t in out.tilts])]
+    if isinstance(out, AnalystOutput):
+        return [("Valorisation", [f"{v.ticker} : {VERDICT_LABELS[v.verdict]}, {v.reason}" for v in out.valuations]),
+                ("Catalyseurs", out.catalysts)]
+    if isinstance(out, TechnicalOutput):
+        return [("Tendance", [f"{v.ticker} : {v.trend}" for v in out.views]),
+                ("Niveaux clés", [f"{v.ticker} : {', '.join(v.levels)}" for v in out.views if v.levels]),
+                ("Invalidation", [f"{v.ticker} : {v.invalidation}" for v in out.views if v.invalidation])]
+    return []
+
+
 class TerminalService:
     def __init__(self, tools: TerminalTools, jev: JevDecisionClient, llm: LLMProvider,
-                 clock: Callable[[], datetime] = utcnow):
+                 clock: Callable[[], datetime] = utcnow, library: VisualLibrary | None = None):
         self.tools, self.jev, self.llm, self.clock = tools, jev, llm, clock
         self.selector = JevUISelector(jev)
+        self.library = library or VisualLibrary(tools.cache, clock)
 
     async def run_turn(self, req: TerminalStreamRequest) -> AsyncIterator[Event]:
         try:
@@ -159,12 +194,18 @@ class TerminalService:
         screening = reading is not None and reading.wants_screen and not named
         if screening:
             intent = "drop_screen"
-            agents = agents if "analyst" in agents else ["analyst", *agents]
+            agents = agents if "financial_analyst" in agents else ["financial_analyst", *agents]
             tickers: list[str] = []
         else:
             tickers = await self._tickers(req, intent)
         needs_financials = answers.nouls.get("needs_financial_statements", 0.0) >= FETCH_THRESHOLD
         long_history = "2y" if answers.nouls.get("needs_long_history", 0.0) >= FETCH_THRESHOLD else None
+        if "technical_analyst" in agents:  # les indicateurs techniques portent sur 2 ans de clôtures
+            long_history = long_history or "2y"
+        wants_peers = answers.nouls.get("wants_peers", 0.0) >= PEERS_THRESHOLD
+        # DCF possible : le Financial Analyst reçoit les entrées, donc les états financiers sont récupérés.
+        dcf_scope = "financial_analyst" in agents and intent in DCF_INTENTS and 1 <= len(tickers) <= MAX_DCF
+        needs_financials = needs_financials or dcf_scope
         yield {"type": "routing", "stage": "decided", "intent": intent, "agents": agents, "tickers": tickers,
                "fetch": bool(tickers) and (needs_financials or long_history is not None)}
 
@@ -186,35 +227,83 @@ class TerminalService:
             yield {"type": "data_fetching", "key": "screen", "label": "Screening de l'univers", "status": "started"}
             screen = await asyncio.to_thread(self.tools.screen_drops, reading.params)
             yield {"type": "data_fetching", "key": "screen", "label": "Screening de l'univers", "status": "done"}
-        facts = await asyncio.to_thread(self._facts, tickers, agents, intent, screen)
+        facts = await asyncio.to_thread(self._facts, tickers, agents, intent, screen, wants_peers, dcf_scope)
 
-        # 3. Agents en parallèle
-        for name in agents:
-            yield {"type": "agent_started", "agent": name, "label": AGENTS[name].label}
-        tasks = [asyncio.create_task(run_agent(AGENTS[n], self.llm, req.prompt, history, facts["agents"]))
-                 for n in agents]
+        # 3. Agents : en parallèle ; en screening, le Financial Analyst d'abord, puis l'historique d'un an de son
+        # panier, et les autres commentent ce panier.
         results: list[AgentResult] = []
-        for done in asyncio.as_completed(tasks):
-            result = await done
-            results.append(result)
-            yield {"type": "agent_completed", "agent": result.name, "label": AGENTS[result.name].label,
-                   "ok": result.error is None, "error": result.error, "seconds": round(result.seconds, 2)}
+        waves = [["financial_analyst"], [n for n in agents if n != "financial_analyst"]] \
+            if screen is not None and "financial_analyst" in agents else [agents]
+        for i, wave in enumerate(waves):
+            if i == 1:
+                basket = self._basket(results, [r.ticker for r in screen.rows])[:screen.count] \
+                    or [r.ticker for r in screen.rows[:screen.count]]
+                facts["agents"]["basket"] = [row for row in (facts["agents"]["screen"] or {}).get("rows", [])
+                                             if row.get("ticker") in basket]
+                plan = await asyncio.to_thread(self.tools.fetch_plan, basket, False, BASKET_HISTORY)
+                for task in (t for t in plan if t.kind == "history_long"):
+                    yield {"type": "data_fetching", "key": task.key, "label": task.label, "status": "started"}
+                    ok = await asyncio.to_thread(self.tools.run_fetch, task)
+                    yield {"type": "data_fetching", "key": task.key, "label": task.label,
+                           "status": "done" if ok else "failed"}
+                await asyncio.to_thread(self._basket_history, facts, basket, agents)
+            if not wave:
+                continue
+            for name in wave:
+                yield {"type": "agent_started", "agent": name, "label": AGENTS[name].label}
+            tasks = [asyncio.create_task(run_agent(AGENTS[n], self.llm, req.prompt, history, facts["agents"], agents))
+                     for n in wave]
+            for done in asyncio.as_completed(tasks):
+                result = await done
+                results.append(result)
+                yield {"type": "agent_completed", "agent": result.name, "label": AGENTS[result.name].label,
+                       "ok": result.error is None, "error": result.error, "seconds": round(result.seconds, 2)}
 
-        # 4. Sélection GenUI par Jev
+        # DCF calculé en Python sur les hypothèses du Financial Analyst (spec valuation-models)
+        facts["dcf"], facts["dcf_refusals"] = self._dcf(facts["dcf_inputs"], results)
+
+        # 4. Sélection GenUI par Jev, et choix des visuels par chaque spécialiste (spec agent-visuals), en parallèle
         candidates = self._candidates(facts, results)
         yield {"type": "ui_selecting", "candidates": len(candidates)}
-        try:
-            cards = await self.selector.select(req.prompt, intent, candidates)
-        except Exception as exc:  # noqa: BLE001 — les faits sont prêts : on les montre dans l'ordre par défaut
-            log.warning("Sélection Jev indisponible, cartes par défaut : %r", exc)
-            cards = candidates
+        visual_facts = await asyncio.to_thread(self._visual_facts, facts, results)
+        done = [r for r in results if r.output is not None]
+        selection, *choices = await asyncio.gather(
+            self.selector.select(req.prompt, intent, candidates),
+            *(self._visual_choice(req.prompt, r, visual_facts) for r in done), return_exceptions=True)
+        if isinstance(selection, BaseException):  # les faits sont prêts : on les montre dans l'ordre par défaut
+            log.warning("Sélection Jev indisponible, cartes par défaut : %r", selection)
+            selection = candidates
+        cards = list(selection)
         # Le tableau du screening est la réponse : réduit, il perdrait la moitié de ses colonnes.
         cards = [c.model_copy(update={"density": "expanded"}) if isinstance(c, DropScreenCard) else c for c in cards]
+        subjects = tickers
+        if screen is not None and not tickers:  # screening : le panier retenu, ou les premières candidates
+            screened = [r.ticker for r in screen.rows]
+            subjects = (self._basket(results, screened) or screened)[:screen.count]
+        visuals, build = self._visual_cards(done, choices, visual_facts, subjects or ["macro"])
+        cards += visuals
+        build_id = slug("visual", build[0].name, "new") if build else None
+        if build:
+            yield {"type": "visual_building", "buildId": build_id, "agent": build[0].name,
+                   "label": AGENTS[build[0].name].label}
         # 5. Validation stricte (depuis le JSON : une copie modifiée n'échappe pas au schéma) et envoi
         for card in cards:
             yield {"type": "card_ready", "card": dump_card(validate_card(dump_card(card)))}
 
-        async for event in self._reply(req, intent, results, cards):
+        notes = list(facts["dcf_notes"]) + list(facts["dcf_refusals"])
+        if build:
+            built = await self._build_visual(req.prompt, build[0], build[1], visual_facts, build_id,
+                                             subjects or ["macro"])
+            if isinstance(built, AgentVisualCard):
+                cards.append(built)
+                yield {"type": "card_ready", "card": dump_card(validate_card(dump_card(built)))}
+            else:
+                notes.append(f"Le {AGENTS[build[0].name].label} n'a pas pu construire le visuel demandé : {built}")
+                yield {"type": "visual_failed", "buildId": build_id, "agent": build[0].name, "message": built}
+        if screen is not None and screen.match_count < screen.count:
+            notes.append(f"{screen.count} valeurs demandées, mais les critères n'en retiennent que "
+                         f"{screen.match_count} : il n'y en a pas davantage.")
+        async for event in self._reply(req, intent, results, cards, notes):
             yield event
         yield {"type": "done", "intent": intent, "agents": agents, "cardIds": [c.id for c in cards]}
 
@@ -237,9 +326,11 @@ class TerminalService:
                              "sheet, debt or cash flow over several years)?"),
             "needs_long_history": Noul(
                 instructions="Does the request need price history longer than six months (two years or more)?"),
+            "wants_peers": Noul(
+                instructions="Does the request explicitly ask to compare the stocks with their peers or their sector?"),
         }
         for name, spec in AGENTS.items():
-            questions[f"needs_{name}"] = Noul(instructions=spec.routing)
+            questions[f"needs_{name}"] = Noul(instructions=spec.profile)
         for card in req.cards:
             if not card.pinned:
                 questions[f"keep_card_{card.id}"] = Noul(
@@ -251,8 +342,7 @@ class TerminalService:
         active = [n for n in AGENTS if answers.nouls.get(f"needs_{n}", 0.0) >= AGENT_THRESHOLD]
         if active:
             return active
-        fallback = {"macro": "economist", "news": "economist", "thesis_critique": "trader_mentor"}
-        return [fallback.get(intent, "analyst")]
+        return [FALLBACK_AGENT.get(intent, "financial_analyst")]
 
     def _named_tickers(self, req: TerminalStreamRequest) -> list[str]:
         """Valeurs citées en toutes lettres dans la demande ou apportées par une passerelle."""
@@ -333,8 +423,8 @@ class TerminalService:
 
     # --- Faits ---------------------------------------------------------------------------
 
-    def _facts(self, tickers: list[str], agents: list[str], intent: str,
-               screen: DropScreen | None = None) -> dict[str, Any]:
+    def _facts(self, tickers: list[str], agents: list[str], intent: str, screen: DropScreen | None = None,
+               wants_peers: bool = False, dcf_scope: bool = False) -> dict[str, Any]:
         """Lit les outils (bloquant : appelé dans un thread). `agents` : version JSON transmise aux agents."""
         stocks = self.tools.compare_stocks(tickers)
         peers = None
@@ -344,16 +434,31 @@ class TerminalService:
         financials = [f for t in tickers if (f := self.tools.get_financials(t)) is not None]
         risk = [self.tools.compute_risk_metrics(t) for t in tickers]
         histories = {t: self.tools.price_history(t) for t in tickers}
-        want_macro = intent == "macro" or "economist" in agents or "trader_mentor" in agents
-        macro = self.tools.get_macro_snapshot() if want_macro else None
+        strategist = "market_strategist" in agents
+        macro = self.tools.get_macro_snapshot() if intent == "macro" or strategist else None
+        breadth = (self.tools.market_breadth(sorted({s.row.sector for s in stocks if s.row.sector}))
+                   if strategist else None)
+        technicals = [self.tools.technical_snapshot(t) for t in tickers] if "technical_analyst" in agents else []
         news = self.tools.get_relevant_news(tickers or [r.ticker for r in (screen.rows if screen else [])])
 
         def js(value: Any) -> Any:
             return value.model_dump(mode="json", by_alias=True, exclude_none=True) if isinstance(value, BaseModel) else value
 
+        # Entrées du DCF (spec valuation-models) : une par valeur éligible, ou le motif de l'exclusion.
+        inputs, excluded = {}, []
+        if dcf_scope:
+            by_ticker = {f.ticker: f for f in financials}
+            for s in stocks:
+                found = dcf_inputs(by_ticker.get(s.row.ticker), s.snapshot, s.row.sector, s.row.beta)
+                if isinstance(found, str):
+                    excluded.append(f"{s.row.ticker} : {found}")
+                else:
+                    inputs[s.row.ticker] = found
+
         return {
             "stocks": stocks, "peers": peers, "financials": financials, "risk": risk, "histories": histories,
-            "macro": macro, "news": news, "screen": screen,
+            "macro": macro, "news": news, "screen": screen, "breadth": breadth, "technicals": technicals,
+            "wants_peers": wants_peers, "dcf_inputs": inputs, "dcf_notes": excluded, "dcf": [], "dcf_refusals": [],
             "agents": {
                 "stocks": [js(s.model_copy(update={"history": []})) for s in stocks],
                 "peers": [js(p) for p in peers.stocks if p.ticker not in tickers] if peers else [],
@@ -362,9 +467,22 @@ class TerminalService:
                 "macro": js(macro),
                 "news": [js(i.model_copy(update={"tickers": []})) for i in news.items],
                 "screen": js(screen),
+                "breadth": js(breadth),
+                "technicals": [js(s) for s in technicals],
+                "dcfInputs": [js(i) for i in inputs.values()],
+                "dcfExcluded": excluded,
             },
             "screen_rows": self.tools.stock_rows([r.ticker for r in screen.rows]) if screen else {},
         }
+
+    def _basket_history(self, facts: dict[str, Any], basket: list[str], agents: list[str]) -> None:
+        """Screening : historiques du panier (graphique de cours, visuels) et, pour le Technical Analyst, ses
+        indicateurs (bloquant : appelé dans un thread)."""
+        facts["histories"] = {t: self.tools.price_history(t) for t in basket}
+        if "technical_analyst" in agents:
+            facts["technicals"] = [self.tools.technical_snapshot(t) for t in basket]
+            facts["agents"]["technicals"] = [s.model_dump(mode="json", by_alias=True, exclude_none=True)
+                                             for s in facts["technicals"]]
 
     # --- Cartes candidates ----------------------------------------------------------------
 
@@ -380,7 +498,8 @@ class TerminalService:
         if stocks:
             rows = list(stocks)
             peers = facts["peers"]
-            extra = [p for p in (peers.stocks if peers else []) if p.ticker not in tickers][:3]
+            extra = ([p for p in (peers.stocks if peers else []) if p.ticker not in tickers][:MAX_PEERS]
+                     if facts["wants_peers"] else [])
             cards.append(FundamentalsTableCard(
                 id=slug("fundamentals", *tickers), title="Fondamentaux" + (" et pairs" if extra else ""),
                 provenance=merge_provenance([s.provenance for s in rows] + ([peers.provenance] if extra else [])),
@@ -399,6 +518,20 @@ class TerminalService:
             card = self._macro_card(facts["macro"])
             if card is not None:
                 cards.append(card)
+        breadth = facts["breadth"]
+        if breadth is not None and breadth.markets:
+            cards.append(MarketBreadthCard(
+                id="market-breadth", title="Largeur de marché", subjects=["macro"], provenance=breadth.provenance,
+                markets=[BreadthItem(**m.model_dump()) for m in breadth.markets],
+                sectors=[BreadthItem(**s.model_dump()) for s in breadth.sectors]))
+        technicals = facts["technicals"]
+        if technicals:
+            cards.append(TechnicalSnapshotCard(
+                id=slug("technicals", *(s.ticker for s in technicals)), title="Indicateurs techniques",
+                subjects=[s.ticker for s in technicals],
+                period=min((s.period for s in technicals), key=PERIOD_DAYS.get),
+                provenance=merge_provenance([s.provenance for s in technicals]),
+                rows=[TechnicalRow(**s.model_dump(include=set(TechnicalRow.model_fields))) for s in technicals]))
         risk: list[RiskMetrics] = [r for r in facts["risk"] if r.sessions >= 2]
         if risk:
             cards.append(RiskProfileCard(
@@ -412,26 +545,180 @@ class TerminalService:
                 subjects=tickers or ["news"], provenance=news.provenance,
                 items=[NewsImpactItem(**i.model_dump(include=set(NewsImpactItem.model_fields))) for i in news.items[:8]]))
         screened = [r.ticker for r in screen.rows] if screen is not None else []
-        cards.extend(self._opinion_cards(results, tickers or self._basket(results, screened) or screened[:5]))
+        cards.extend(self._opinion_cards(results, tickers or self._basket(results, screened) or screened[:screen.count if screen else 0],
+                                         facts["dcf_refusals"]))
         return cards
+
+    # --- Visuels des spécialistes (spec agent-visuals) -----------------------------------
+
+    def _visual_facts(self, facts: dict[str, Any], results: list[AgentResult]) -> VisualFacts:
+        """Faits du tour aplatis pour la grammaire visuelle (bloquant : appelé dans un thread)."""
+        def rows(items) -> list[dict]:
+            return [i.model_dump(mode="json", by_alias=True) for i in items]
+
+        def merged(items: list[Provenance], extra: list[str] | None = None) -> Provenance | None:
+            return merge_provenance(items, extra) if items else None
+
+        screen: DropScreen | None = facts["screen"]
+        basket, basket_prov = [], []
+        if screen is not None:
+            screened = [r.ticker for r in screen.rows]
+            chosen = (self._basket(results, screened) or screened)[:screen.count]
+            basket = rows(facts["screen_rows"][t] for t in chosen if t in facts["screen_rows"])
+            basket_prov = [screen.provenance]
+        stocks = rows(s.row for s in facts["stocks"])
+        histories = {t: (period, points, prov) for t, (period, points, prov) in facts["histories"].items() if points}
+        breadth, breadth_prov = {}, None
+        if facts["breadth"] is not None:  # Market Strategist actif : tous les secteurs, pour la rotation
+            full = self.tools.market_breadth()
+            breadth = {"markets": rows(full.markets), "sectors": rows(full.sectors)}
+            breadth_prov = full.provenance
+        macro = facts["macro"]
+        financial_prov = [f.provenance for f in facts["financials"]]
+        stock_prov = merged([s.provenance for s in facts["stocks"]] or basket_prov)
+        provenance = {
+            "stocks": stock_prov, "basket": merged(basket_prov),
+            "peers": facts["peers"].provenance if facts["peers"] else None,
+            "history": merged([p for _, _, p in histories.values()]),
+            "rsi": merged([p for _, _, p in histories.values()]),
+            "technicals": merged([t.provenance for t in facts["technicals"]]),
+            "breadth": breadth_prov, "macro": macro.provenance if macro else None,
+            "financials": merged(financial_prov),
+            "dcf": merged(financial_prov, ["ia:financial_analyst"]),
+        }
+        return VisualFacts(
+            stocks=stocks or basket, basket=basket,
+            peers=rows(p for p in facts["peers"].stocks) if facts["peers"] else [],
+            history={t: [(p.date, p.close) for p in points] for t, (_, points, _) in histories.items()},
+            technicals=rows(facts["technicals"]), breadth=breadth,
+            macro=rows(macro.markets) if macro else [], financials=list(facts["financials"]), dcf=list(facts["dcf"]),
+            provenance={k: v for k, v in provenance.items() if v is not None},
+        )
+
+    async def _visual_choice(self, prompt: str, result: AgentResult,
+                             facts: VisualFacts) -> tuple[list[tuple[VisualTemplate, float]], float]:
+        """Décision System One du spécialiste : ses modèles classés (avec leur probabilité), et le besoin d'un
+        modèle nouveau."""
+        spec, out = AGENTS[result.name], result.output
+        available = available_datasets(facts)
+        if not available:
+            return [], 0.0
+        templates = [t for t in self.library.templates(result.name) if t.spec.dataset in available]
+        questions: dict = {
+            f"show_{t.id}": Noul(instructions=f"Should the {spec.label} show the visual '{t.title}' to support its "
+                                              f"answer to the request? The visual shows: {t.purpose}")
+            for t in templates
+        }
+        questions["new_visual"] = Noul(
+            instructions=f"Does the {spec.label} need a chart that none of its visuals "
+                         f"({'; '.join(t.title for t in templates) or 'none'}) provides, to answer the request? "
+                         f"Say yes only if a specific chart would clearly help the user.")
+        state = json.dumps({"request": prompt, "specialist": spec.label, "role": spec.role,
+                            "analysis": {"headline": out.headline, "stance": out.stance},
+                            "availableData": available}, ensure_ascii=False)
+        answers = await self.jev.decide(state, questions)
+        # Classement, sans filtre : probabilité décroissante, à égalité dans l'ordre de la bibliothèque.
+        scored = sorted((-answers.nouls.get(f"show_{t.id}", 0.0), i) for i, t in enumerate(templates))
+        return [(templates[i], -p) for p, i in scored], answers.nouls.get("new_visual", 0.0)
+
+    def _visual_card(self, agent: str, template: VisualTemplate, facts: VisualFacts, subjects: list[str],
+                     card_id: str | None = None) -> AgentVisualCard | None:
+        resolved = resolve(template.spec, facts)
+        if resolved is None:
+            return None
+        kind = epistemic_kind(template.spec)
+        provenance = facts.provenance.get(template.spec.dataset) or Provenance(sources=[], as_of=self.clock())
+        title = f"{template.title} · {facts.dcf[0].ticker}" if template.spec.dataset == "dcf" else template.title
+        return AgentVisualCard(
+            id=card_id or slug("visual", template.id, *subjects), title=title, agent=agent, epistemic_kind=kind,
+            template_id=template.id, template_status=template.status, visual=resolved, subjects=subjects,
+            provenance=provenance)
+
+    def _visual_cards(self, done: list[AgentResult], choices: list, facts: VisualFacts,
+                      subjects: list[str]) -> tuple[list[AgentVisualCard], tuple[AgentResult, str] | None]:
+        """Visuels retenus par chaque spécialiste, et la création à faire (au plus une : la plus probable)."""
+        cards: list[AgentVisualCard] = []
+        best: tuple[float, AgentResult] | None = None
+        for result, choice in zip(done, choices):
+            if isinstance(choice, BaseException):
+                log.warning("Choix des visuels de %s indisponible : %r", result.name, choice)
+                continue
+            ranked, new_visual = choice
+            # Le mieux classé qui a des données est toujours montré ; le suivant seulement à partir du seuil.
+            made: list[AgentVisualCard] = []
+            for template, p in ranked:
+                if len(made) == MAX_VISUALS or (made and p < VISUAL_THRESHOLD):
+                    break
+                if (card := self._visual_card(result.name, template, facts, subjects)) is not None:
+                    made.append(card)
+            cards += made
+            if (new_visual >= NEW_VISUAL_THRESHOLD and len(made) < MAX_VISUALS
+                    and (best is None or new_visual > best[0])):
+                best = (new_visual, result)
+        if best is None:
+            return cards, None
+        out = best[1].output
+        summary = "\n".join([out.headline, *out.points])
+        return cards, (best[1], summary)
+
+    async def _build_visual(self, prompt: str, result: AgentResult, summary: str, facts: VisualFacts,
+                            card_id: str, subjects: list[str]) -> AgentVisualCard | str:
+        """Création d'un modèle à la volée : deux essais au plus ; le modèle valide entre en `draft`."""
+        available = available_datasets(facts)
+        error = None
+        for _ in range(2):
+            try:
+                draft = await build_visual(AGENTS[result.name], self.llm, prompt, summary, available, error)
+            except Exception as exc:  # noqa: BLE001 — spécification refusée : motif renvoyé au second essai
+                error = describe_errors(exc)
+                continue
+            if draft.spec.dataset not in available:
+                error = f"jeu de données {draft.spec.dataset} indisponible dans ce tour"
+                continue
+            pending = VisualTemplate(id="pending", agent=result.name, status="draft", title=draft.spec.title,
+                                     purpose=draft.purpose, spec=draft.spec)
+            if self._visual_card(result.name, pending, facts, subjects, card_id) is None:
+                error = "aucune donnée pour ce visuel"
+                continue
+            template = self.library.add_draft(result.name, draft.spec.title, draft.purpose, draft.spec)
+            return self._visual_card(result.name, template, facts, subjects, card_id)
+        return f"spécification refusée deux fois ({error})"
+
+    @staticmethod
+    def _dcf(inputs: dict, results: list[AgentResult]) -> tuple[list[DcfResult], list[str]]:
+        """DCF de chaque valeur dont le Financial Analyst a donné les hypothèses ; motifs des refus."""
+        out = next((r.output for r in results if isinstance(r.output, AnalystOutput)), None)
+        done: list[DcfResult] = []
+        refused: list[str] = []
+        for a in out.dcf if out else []:
+            ticker = next((t for t in inputs if a.ticker in (t, t.split(".")[0])), None)
+            if ticker is None or any(d.ticker == ticker for d in done):
+                continue
+            result = dcf(inputs[ticker], a.model_copy(update={"ticker": ticker}))
+            if isinstance(result, list):
+                refused.append(f"Hypothèses hors bornes : {' ; '.join(result)} ({ticker})")
+            else:
+                done.append(result)
+        return done, refused
 
     @staticmethod
     def _basket(results: list[AgentResult], screened: list[str]) -> list[str]:
-        """Panier de l'Analyst, réduit aux valeurs réellement issues du screening."""
-        basket = next((r.output.basket for r in results if r.name == "analyst" and isinstance(r.output, ThesisOutput)), [])
+        """Panier du Financial Analyst, réduit aux valeurs réellement issues du screening."""
+        basket = next((r.output.basket for r in results if isinstance(r.output, AnalystOutput)), [])
         return [t for t in dict.fromkeys(basket) if t in screened]
 
     def _screen_card(self, screen: DropScreen, results: list[AgentResult],
                      metrics: dict[str, ScreenerStock]) -> DropScreenCard:
-        """Résultats du screening, panier de l'Analyst en tête."""
-        basket = self._basket(results, [r.ticker for r in screen.rows])
-        rows = sorted(screen.rows, key=lambda r: basket.index(r.ticker) if r.ticker in basket else len(basket))
-        rows = rows[:MAX_SCREEN_CARD_ROWS]
+        """Les valeurs retenues seulement : le panier du Financial Analyst, ramené au nombre demandé ; sans panier
+        (agent en échec ou réponse vide), les premières candidates du screening, sans pastille « Panier IA »."""
+        basket = self._basket(results, [r.ticker for r in screen.rows])[:screen.count]
+        by_ticker = {r.ticker: r for r in screen.rows}
+        rows = [by_ticker[t] for t in basket] if basket else screen.rows[:screen.count]
         fields = set(DropScreenRowOut.model_fields) - {"in_basket"}
         return DropScreenCard(
             id="screen-drops", title="Baisses à fondamentaux intacts", subjects=[r.ticker for r in rows],
             provenance=screen.provenance, period=screen.period, criteria=screen.criteria,
-            scope_count=screen.scope_count, match_count=screen.match_count,
+            scope_count=screen.scope_count, match_count=screen.match_count, selected_count=len(rows),
             rows=[DropScreenRowOut(**((metrics[r.ticker].model_dump(include=fields) if r.ticker in metrics else {})
                                       | r.model_dump(include=fields)),
                                    in_basket=r.ticker in basket) for r in rows])
@@ -490,7 +777,8 @@ class TerminalService:
         return FinancialStatementsCard(
             id=slug("statements", f.ticker), title=f"États financiers {f.ticker}", ticker=f.ticker,
             subjects=[f.ticker], provenance=f.provenance, currency=f.currency, periods=f.periods,
-            lines=[StatementLine(**line.model_dump()) for line in f.lines])
+            # Le nombre d'actions (lu pour le DCF) n'est pas un montant : il n'apparaît pas dans les états.
+            lines=[StatementLine(**line.model_dump()) for line in f.lines if line.line != "Ordinary Shares Number"])
 
     @staticmethod
     def _macro_card(macro) -> MacroContextCard | None:
@@ -503,40 +791,42 @@ class TerminalService:
         return MacroContextCard(id="macro-context", title="Contexte macro", subjects=["macro"],
                                 provenance=macro.provenance, items=items)
 
-    def _opinion_cards(self, results: list[AgentResult], tickers: list[str]) -> list[TerminalCard]:
+    def _opinion_cards(self, results: list[AgentResult], tickers: list[str],
+                       dcf_refusals: list[str] = ()) -> list[TerminalCard]:
+        """Une `ThesisSynthesisCard` par spécialiste, avec ses rubriques ; rubriques vides omises. Un DCF refusé est
+        nommé dans une rubrique « DCF » du Financial Analyst."""
         now = self.clock()
         cards: list[TerminalCard] = []
         for r in results:
-            if r.output is None:
+            out = r.output
+            if not isinstance(out, (StrategistOutput, AnalystOutput, TechnicalOutput)):
                 continue
-            prov = Provenance(sources=[f"ia:{r.name}"], as_of=now)
             subject = tickers or ["macro"]
-            if isinstance(r.output, ThesisOutput):
-                cards.append(ThesisSynthesisCard(
-                    id=slug(r.name, *subject), title=f"Synthèse {AGENTS[r.name].label}", agent=r.name,
-                    subjects=subject, provenance=prov, headline=r.output.headline, stance=r.output.stance,
-                    points=r.output.points[:6] or [r.output.headline], risks=r.output.risks[:5]))
-            elif isinstance(r.output, MentorOutput):
-                cards.append(MentorCritiqueCard(
-                    id=slug("mentor", *subject), title="Critique du Trader Mentor", subjects=subject, provenance=prov,
-                    headline=r.output.headline, strengths=r.output.strengths[:5], biases=r.output.biases[:5],
-                    invalidation_criteria=r.output.invalidation_criteria[:5] or ["Non précisé par l'agent"],
-                    risk_reward=r.output.risk_reward))
+            sections = [OpinionSection(label=label, items=items[:8]) for label, items in opinion_sections(out) if items]
+            if isinstance(out, AnalystOutput) and dcf_refusals:
+                sections.append(OpinionSection(label="DCF", items=list(dcf_refusals)[:8]))
+            cards.append(ThesisSynthesisCard(
+                id=slug(r.name, *subject), title=f"Synthèse {AGENTS[r.name].label}", agent=r.name,
+                subjects=subject, provenance=Provenance(sources=[f"ia:{r.name}"], as_of=now),
+                headline=out.headline, stance=out.stance, sections=sections[:4],
+                points=out.points[:6] or [out.headline], risks=out.risks[:5]))
         return cards
 
     # --- Réponse --------------------------------------------------------------------------
 
     async def _reply(self, req: TerminalStreamRequest, intent: str, results: list[AgentResult],
-                     cards: list[TerminalCard]) -> AsyncIterator[Event]:
+                     cards: list[TerminalCard], notes: list[str] | None = None) -> AsyncIterator[Event]:
         """Réponse courte de l'Orchestrator (modèle léger, en flux) qui renvoie aux cartes affichées."""
         summary = {
             "intent": intent,
             "cards": [c.title for c in cards],
             "agents": {r.name: r.output.model_dump() if r.output else {"error": r.error} for r in results},
+            **({"notes": notes} if notes else {}),
         }
         system = ("Tu es l'Orchestrator d'un terminal d'analyse. En 2 à 4 phrases, en français et sans markdown, "
                   "réponds à la demande en t'appuyant sur les synthèses des agents et renvoie aux cartes affichées. "
-                  "Ne cite aucun chiffre : les chiffres vérifiés sont dans les cartes.")
+                  "Ne cite aucun chiffre : les chiffres vérifiés sont dans les cartes, sauf ceux des notes. "
+                  "Si TRAVAIL contient des notes, mentionne-les.")
         try:
             async for text in self.llm.stream_text("fast", system, f"DEMANDE :\n{req.prompt}\n\nTRAVAIL :\n"
                                                    f"{json.dumps(summary, ensure_ascii=False, default=str)}"):

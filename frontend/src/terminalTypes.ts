@@ -8,7 +8,11 @@ import type { Breakdown, MetricId, NewsSentiment, PricePoint, RecommendationLabe
 export type Density = 'compact' | 'standard' | 'expanded'
 export type EpistemicKind = 'facts' | 'opinion' | 'hybrid'
 export type Stance = 'bullish' | 'neutral' | 'bearish'
-export type AgentName = 'analyst' | 'economist' | 'trader_mentor'
+/** Spécialistes du Terminal (spec terminal-specialists). */
+export type SpecialistName = 'market_strategist' | 'financial_analyst' | 'technical_analyst'
+/** Anciens agents : leurs cartes restent lisibles dans les vues sauvegardées. */
+export type LegacyAgentName = 'analyst' | 'economist' | 'trader_mentor'
+export type AgentName = SpecialistName | LegacyAgentName
 
 export interface Provenance {
   sources: string[]
@@ -75,7 +79,7 @@ export interface PriceSeries {
 export interface PriceChartCard extends CardBase {
   type: 'PriceChartCard'
   epistemicKind: 'facts'
-  period: '6mo' | '2y' | '5y'
+  period: '6mo' | '1y' | '2y' | '5y'
   series: PriceSeries[]
 }
 
@@ -129,7 +133,7 @@ export interface MacroContextCard extends CardBase {
 
 export interface RiskRow {
   ticker: string
-  period: '6mo' | '2y' | '5y'
+  period: '6mo' | '1y' | '2y' | '5y'
   sessions: number
   vol30: number | null
   annualVol: number | null
@@ -144,6 +148,66 @@ export interface RiskProfileCard extends CardBase {
   type: 'RiskProfileCard'
   epistemicKind: 'facts'
   rows: RiskRow[]
+}
+
+export interface BreadthItem {
+  group: 'market' | 'sector'
+  key: string
+  label: string
+  count: number
+  /** Médianes, en %. */
+  perf1m: number | null
+  perf3m: number | null
+  /** Part des valeurs au-dessus de leur moyenne 200 jours, en %. */
+  aboveMa200: number | null
+  forwardPe: number | null
+  vol30: number | null
+}
+
+export interface MarketBreadthCard extends CardBase {
+  type: 'MarketBreadthCard'
+  epistemicKind: 'facts'
+  markets: BreadthItem[]
+  sectors: BreadthItem[]
+}
+
+export type Trend = 'up' | 'down' | 'neutral'
+
+export interface TechnicalRow {
+  ticker: string
+  currency: string | null
+  sessions: number
+  lastClose: number | null
+  sma20: number | null
+  sma50: number | null
+  sma200: number | null
+  /** Écart du cours à chaque moyenne, en %. */
+  vsSma20: number | null
+  vsSma50: number | null
+  vsSma200: number | null
+  cross50200: 'golden' | 'death' | null
+  cross50200Date: string | null
+  rsi14: number | null
+  macd: number | null
+  macdSignal: number | null
+  macdHist: number | null
+  macdCross: 'bullish' | 'bearish' | null
+  macdCrossDate: string | null
+  trend: Trend
+  supports: number[]
+  resistances: number[]
+  /** 0 au plus bas des 52 semaines, 100 au plus haut. */
+  range52w: number | null
+  windowHigh: number | null
+  windowHighDate: string | null
+  fromWindowHigh: number | null
+}
+
+export interface TechnicalSnapshotCard extends CardBase {
+  type: 'TechnicalSnapshotCard'
+  epistemicKind: 'facts'
+  period: '6mo' | '1y' | '2y' | '5y'
+  rows: TechnicalRow[]
 }
 
 export interface NewsImpactItem {
@@ -172,7 +236,7 @@ export interface DropScreenRow extends StockMetrics {
   /** Médiane du même secteur sur le même marché, même période. */
   sectorMedian: number | null
   recommendationLabel: RecommendationLabel | null
-  /** Retenue par l'Analyst dans son panier. */
+  /** Retenue par le Financial Analyst dans son panier. */
   inBasket: boolean
 }
 
@@ -183,22 +247,34 @@ export interface DropScreenCard extends CardBase {
   criteria: string[]
   scopeCount: number
   matchCount: number
+  /** Valeurs retenues, le nombre demandé ; absent des vues plus anciennes. */
+  selectedCount?: number | null
   columns: TableColumn[]
   rows: DropScreenRow[]
 }
 
 // --- Cartes d'opinion ------------------------------------------------------------------
 
+/** Rubrique propre à un spécialiste : « Régime », « Valorisation », « Niveaux clés »… */
+export interface OpinionSection {
+  label: string
+  items: string[]
+}
+
 export interface ThesisSynthesisCard extends CardBase {
   type: 'ThesisSynthesisCard'
   epistemicKind: 'opinion'
-  agent: 'analyst' | 'economist'
+  /** Les spécialistes ; `analyst` et `economist` viennent des vues sauvegardées. */
+  agent: SpecialistName | 'analyst' | 'economist'
   headline: string
   stance: Stance
+  /** Absent des vues sauvegardées avant les spécialistes. */
+  sections?: OpinionSection[]
   points: string[]
   risks: string[]
 }
 
+/** Carte de l'ancien Trader Mentor : plus produite, rendue pour les vues sauvegardées. */
 export interface MentorCritiqueCard extends CardBase {
   type: 'MentorCritiqueCard'
   epistemicKind: 'opinion'
@@ -210,15 +286,104 @@ export interface MentorCritiqueCard extends CardBase {
   riskReward: string
 }
 
+// --- Visuels des spécialistes (spec agent-visuals) ------------------------------------------
+
+export type VisualKind = 'line' | 'bar' | 'scatter' | 'waterfall' | 'heatmap' | 'table'
+export type VisualDataset =
+  | 'stocks' | 'peers' | 'basket' | 'history' | 'rsi' | 'technicals' | 'breadth' | 'macro' | 'financials' | 'dcf'
+export type TemplateStatus = 'builtin' | 'kept' | 'draft'
+
+export interface VisualEncoding {
+  field: string
+  label: string | null
+}
+
+/** Modèle de visuel : une spécification déclarative, sans aucune donnée (`backend/app/visual_grammar.py`). */
+export interface VisualSpec {
+  kind: VisualKind
+  title: string
+  dataset: VisualDataset
+  view: string | null
+  x: VisualEncoding | null
+  y: VisualEncoding | null
+  series: VisualEncoding[]
+  sense: 'higher_is_better' | 'lower_is_better' | null
+  references: { axis: 'x' | 'y'; value: number | null; to: number | null; level: 'supports' | 'resistances' | null; label: string }[]
+  /** Libellés : haut-gauche, haut-droite, bas-gauche, bas-droite. */
+  quadrants: { x: 'median' | number; y: 'median' | number; labels: string[] } | null
+}
+
+export interface ResolvedReference {
+  axis: 'x' | 'y'
+  value: number
+  /** Fin d'une zone ; `null` pour une ligne. */
+  to: number | null
+  label: string
+}
+
+/** Visuel résolu par le backend : chaque nombre vient d'un outil Python. */
+export interface ResolvedVisual {
+  spec: VisualSpec
+  /** Libellés des séries, des colonnes ou des axes (x puis y pour un nuage). */
+  columns: string[]
+  points: { label: string; x: number; y: number }[]
+  rows: { label: string; values: (number | string | null)[] }[]
+  /** Séries d'une ligne : (date, valeur). */
+  series: { label: string; points: [string, number | null][] }[]
+  steps: { label: string; value: number; total: boolean }[]
+  matrix: {
+    rowLabel: string
+    columnLabel: string
+    rows: number[]
+    columns: number[]
+    values: (number | null)[][]
+    /** Valeur de comparaison (dernière clôture), pour la connotation. */
+    reference: number | null
+  } | null
+  references: ResolvedReference[]
+  quadrantX: number | null
+  quadrantY: number | null
+  kpis: { label: string; value: number | null; unit: string | null }[]
+  notes: string[]
+  currency: string | null
+  /** Valeurs omises faute de donnée, nommées (« NVDA : P/E prévisionnel inconnu »). */
+  omitted: string[]
+  /** Nombre d'éléments avant troncature, s'il y en a eu une. */
+  total: number | null
+}
+
+export interface AgentVisualCard extends CardBase {
+  type: 'AgentVisualCard'
+  /** Opinion si le visuel lit des hypothèses de l'IA (DCF), faits sinon. */
+  epistemicKind: 'facts' | 'opinion'
+  agent: SpecialistName
+  templateId: string
+  templateStatus: TemplateStatus
+  visual: ResolvedVisual
+}
+
+export interface VisualTemplate {
+  id: string
+  agent: SpecialistName
+  status: TemplateStatus
+  title: string
+  /** Phrase d'usage, lue par System One pour choisir le modèle. */
+  purpose: string
+  spec: VisualSpec
+  createdAt: string | null
+}
+
 export type TerminalCard =
   | KpiStripCard | FundamentalsTableCard | PriceChartCard | ConsensusCard | FinancialStatementsCard
-  | MacroContextCard | RiskProfileCard | NewsImpactCard | DropScreenCard | ThesisSynthesisCard | MentorCritiqueCard
+  | MacroContextCard | MarketBreadthCard | RiskProfileCard | TechnicalSnapshotCard | NewsImpactCard | DropScreenCard
+  | ThesisSynthesisCard | MentorCritiqueCard | AgentVisualCard
 
 export type CardType = TerminalCard['type']
 
 export const CARD_TYPES: readonly CardType[] = [
   'KpiStripCard', 'FundamentalsTableCard', 'PriceChartCard', 'ConsensusCard', 'FinancialStatementsCard',
-  'MacroContextCard', 'RiskProfileCard', 'NewsImpactCard', 'DropScreenCard', 'ThesisSynthesisCard', 'MentorCritiqueCard',
+  'MacroContextCard', 'MarketBreadthCard', 'RiskProfileCard', 'TechnicalSnapshotCard', 'NewsImpactCard',
+  'DropScreenCard', 'ThesisSynthesisCard', 'MentorCritiqueCard', 'AgentVisualCard',
 ]
 
 export function isKnownCard(card: { type: string }): card is TerminalCard {
@@ -228,19 +393,22 @@ export function isKnownCard(card: { type: string }): card is TerminalCard {
 // --- Flux SSE -----------------------------------------------------------------------------
 
 export type Intent =
-  | 'stock_analysis' | 'comparison' | 'macro' | 'news' | 'thesis_critique' | 'drop_screen' | 'canvas_edit' | 'general'
+  | 'stock_analysis' | 'comparison' | 'technical_analysis' | 'macro' | 'news' | 'drop_screen' | 'canvas_edit' | 'general'
 
 export type TerminalEvent =
   | { type: 'routing'; stage: 'started' }
-  | { type: 'routing'; stage: 'decided'; intent: Intent; agents: AgentName[]; tickers: string[]; fetch: boolean }
+  | { type: 'routing'; stage: 'decided'; intent: Intent; agents: SpecialistName[]; tickers: string[]; fetch: boolean }
   | { type: 'card_pruned'; cardId: string }
   | { type: 'data_fetching'; key: string; label: string; status: 'started' | 'done' | 'failed' }
-  | { type: 'agent_started'; agent: AgentName; label: string }
-  | { type: 'agent_completed'; agent: AgentName; label: string; ok: boolean; error: string | null; seconds: number }
+  | { type: 'agent_started'; agent: SpecialistName; label: string }
+  | { type: 'agent_completed'; agent: SpecialistName; label: string; ok: boolean; error: string | null; seconds: number }
   | { type: 'ui_selecting'; candidates: number }
   | { type: 'card_ready'; card: TerminalCard }
+  /** Un spécialiste construit un visuel absent de sa bibliothèque ; il arrivera en `card_ready` d'`id` = `buildId`. */
+  | { type: 'visual_building'; buildId: string; agent: SpecialistName; label: string }
+  | { type: 'visual_failed'; buildId: string; agent: SpecialistName; message: string }
   | { type: 'message_delta'; text: string }
-  | { type: 'done'; intent: Intent; agents: AgentName[]; cardIds: string[] }
+  | { type: 'done'; intent: Intent; agents: SpecialistName[]; cardIds: string[] }
   | { type: 'error'; message: string; variable?: string }
 
 export type TerminalEventType = TerminalEvent['type']

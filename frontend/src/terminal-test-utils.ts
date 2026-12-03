@@ -1,7 +1,7 @@
 /** Outils de test du Terminal : flux SSE rejoué et cartes du catalogue GenUI. */
 import type {
-  DropScreenCard, FundamentalsTableCard, KpiStripCard, MacroContextCard, MentorCritiqueCard, TerminalEvent, TerminalStatus,
-  ThesisSynthesisCard,
+  AgentVisualCard, DropScreenCard, FundamentalsTableCard, KpiStripCard, MacroContextCard, MentorCritiqueCard, ResolvedVisual,
+  TerminalEvent, TerminalStatus, ThesisSynthesisCard, VisualSpec,
 } from './terminalTypes'
 
 /** Événements encodés comme le backend : `event:` puis `data:` JSON, blocs séparés par une ligne vide. */
@@ -81,15 +81,32 @@ export function macroCard(overrides: Partial<MacroContextCard> = {}): MacroConte
 
 export function thesisCard(overrides: Partial<ThesisSynthesisCard> = {}): ThesisSynthesisCard {
   return {
-    type: 'ThesisSynthesisCard', id: 'analyst-asml', title: 'Synthèse Analyst', priority: 0.9, density: 'standard',
+    type: 'ThesisSynthesisCard', id: 'analyst-asml', title: 'Synthèse Financial Analyst', priority: 0.9, density: 'standard',
     pinned: false, epistemicKind: 'opinion', subjects: ['ASML'],
-    provenance: { sources: ['ia:analyst'], asOf: '2026-12-02T09:31:00Z', stale: false },
-    agent: 'analyst', headline: 'Croissance solide, valorisation exigeante', stance: 'bullish',
+    provenance: { sources: ['ia:financial_analyst'], asOf: '2026-12-02T09:31:00Z', stale: false },
+    agent: 'financial_analyst', headline: 'Croissance solide, valorisation exigeante', stance: 'bullish',
     points: ['Carnet de commandes record'], risks: ['Restrictions export Chine'],
     ...overrides,
   }
 }
 
+/** Carte d'opinion du Technical Analyst, avec ses rubriques. */
+export function technicalOpinionCard(overrides: Partial<ThesisSynthesisCard> = {}): ThesisSynthesisCard {
+  return thesisCard({
+    id: 'technical-analyst-nvda', title: 'Synthèse Technical Analyst', subjects: ['NVDA'], agent: 'technical_analyst',
+    provenance: { sources: ['ia:technical_analyst'], asOf: '2026-12-02T09:31:00Z', stale: false },
+    headline: 'Tendance haussière intacte', stance: 'bullish', points: ['Cours au-dessus des moyennes 50 et 200'],
+    risks: ['RSI proche de 70'],
+    sections: [
+      { label: 'Tendance', items: ['NVDA : haussière'] },
+      { label: 'Niveaux clés', items: ['NVDA : support 120,50 USD, résistance 140,00 USD'] },
+      { label: 'Invalidation', items: ['NVDA : clôture sous 112,00 USD'] },
+    ],
+    ...overrides,
+  })
+}
+
+/** Carte de l'ancien Trader Mentor, telle qu'une vue sauvegardée la contient encore. */
 export function mentorCard(overrides: Partial<MentorCritiqueCard> = {}): MentorCritiqueCard {
   return {
     type: 'MentorCritiqueCard', id: 'mentor-nvda', title: 'Critique du Trader Mentor', priority: 0.8, density: 'standard',
@@ -117,6 +134,42 @@ export function dropScreenCard(overrides: Partial<DropScreenCard> = {}): DropScr
       { ...row, ticker: 'AMD', name: 'Advanced Micro Devices', perf: -31.4, inBasket: true },
       { ...row, ticker: 'NVDA', name: 'NVIDIA Corporation', perf: -24.0, inBasket: false },
     ],
+    ...overrides,
+  }
+}
+
+/** Spécification de visuel complète, champs absents à `null` comme le JSON du backend. */
+export function visualSpec(overrides: Partial<VisualSpec> = {}): VisualSpec {
+  return {
+    kind: 'scatter', title: 'Croissance et valorisation', dataset: 'stocks', view: null,
+    x: { field: 'revenueGrowth', label: null }, y: { field: 'forwardPe', label: null }, series: [], sense: null,
+    references: [],
+    quadrants: { x: 'median', y: 'median', labels: ['Cher et lent', 'Cher et rapide', 'Bon marché et lent', 'Bon marché et rapide'] },
+    ...overrides,
+  }
+}
+
+/** Visuel résolu : un quadrant de 5 valeurs par défaut. */
+export function resolvedVisual(overrides: Partial<ResolvedVisual> = {}): ResolvedVisual {
+  return {
+    spec: visualSpec(), columns: ['Croissance CA', 'P/E prévisionnel'],
+    points: [
+      { label: 'AAPL', x: 6.1, y: 29.4 }, { label: 'MSFT', x: 14.2, y: 31.0 }, { label: 'NVDA', x: 62.0, y: 34.5 },
+      { label: 'AMD', x: 18.0, y: 27.2 }, { label: 'ASML', x: 9.5, y: 30.1 },
+    ],
+    rows: [], series: [], steps: [], matrix: null, references: [], quadrantX: 14.2, quadrantY: 30.1, kpis: [], notes: [],
+    currency: null, omitted: [], total: null,
+    ...overrides,
+  }
+}
+
+/** Visuel du Market Strategist (faits) ; `visual` remplace le quadrant par défaut. */
+export function visualCard(overrides: Partial<AgentVisualCard> = {}): AgentVisualCard {
+  return {
+    type: 'AgentVisualCard', id: 'visual-ms-growth-value-aapl', title: 'Croissance et valorisation', priority: 0.5,
+    density: 'standard', pinned: false, epistemicKind: 'facts', subjects: ['AAPL', 'MSFT', 'NVDA', 'AMD', 'ASML'],
+    provenance: { sources: ['yahoo:fiche'], asOf: '2026-12-02T09:31:00Z', stale: false },
+    agent: 'market_strategist', templateId: 'ms-growth-value', templateStatus: 'builtin', visual: resolvedVisual(),
     ...overrides,
   }
 }

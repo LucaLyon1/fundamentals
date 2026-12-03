@@ -1,52 +1,100 @@
-"""Agents spécialisés du Terminal (spec ai-terminal)."""
+"""Spécialistes du Terminal (spec terminal-specialists)."""
 import asyncio
 import json
 
 from app.ai_clients import LLMRefusalError, ReplayLLMClient
-from app.terminal_agents import AGENTS, MentorOutput, ThesisOutput, agent_prompt, run_agent
+from app.terminal_agents import (
+    AGENTS, AnalystOutput, StrategistOutput, TechnicalOutput, agent_prompt, run_agent,
+)
 
 FACTS = {
     "stocks": [{"row": {"ticker": "NVDA", "pe": 52.1}, "provenance": {"stale": False}}],
     "macro": {"markets": [{"id": "us10y", "last": 4.2}]},
-    "risk": [],
+    "breadth": {"markets": [{"key": "us", "perf1m": 1.2}]},
+    "technicals": [{"ticker": "NVDA", "trend": "up", "supports": [120.5]}],
+    "risk": [{"ticker": "NVDA"}],
     "financials": None,
     "news": [],
 }
-THESIS = {"headline": "Croissance forte", "stance": "bullish", "points": ["Marges élevées"], "risks": ["Valorisation"]}
+ANALYST = {"headline": "Croissance forte", "stance": "bullish", "valuations": [], "catalysts": [],
+           "points": ["Marges élevées"], "risks": ["Valorisation"]}
 
 
-def test_registry_covers_the_three_agents():
-    assert set(AGENTS) == {"analyst", "economist", "trader_mentor"}
-    assert AGENTS["trader_mentor"].output is MentorOutput
-    assert all("FAITS" in spec.system for spec in AGENTS.values())
+def test_registry_covers_the_three_specialists():
+    assert set(AGENTS) == {"market_strategist", "financial_analyst", "technical_analyst"}
+    assert AGENTS["market_strategist"].output is StrategistOutput
+    assert AGENTS["financial_analyst"].output is AnalystOutput
+    assert AGENTS["technical_analyst"].output is TechnicalOutput
+    assert all("FAITS" in spec.system and spec.profile.endswith("?") for spec in AGENTS.values())
 
 
-def test_agent_receives_only_its_declared_facts():
-    prompt = agent_prompt(AGENTS["economist"], "Taux US ?", [{"role": "user", "content": "Bonjour"}], FACTS)
-    facts = json.loads(prompt.split("FAITS :\n", 1)[1])
-    # Faits vides ou absents omis ; les états financiers ne sont pas transmis à l'Economist.
-    assert set(facts) == {"macro", "stocks"}
-    assert facts["stocks"][0]["row"]["pe"] == 52.1
+def test_system_prompt_states_identity_then_numbered_routine():
+    for spec in AGENTS.values():
+        system = spec.system
+        assert system.startswith(spec.identity)
+        positions = [system.index(f"{i}. {step}") for i, step in enumerate(spec.routine, 1)]
+        assert positions == sorted(positions)
+        assert system.index("Routine") < system.index("Sortie :") < system.index("Règles impératives")
+
+
+def test_screen_rules_ask_for_the_requested_count():
+    assert "exactement\n`screen.count` valeurs" in AGENTS["financial_analyst"].system
+
+
+def test_each_specialist_receives_only_its_declared_facts():
+    def facts_of(name):
+        prompt = agent_prompt(AGENTS[name], "?", [{"role": "user", "content": "Bonjour"}], FACTS)
+        return set(json.loads(prompt.split("FAITS :\n", 1)[1]))
+
+    # Faits vides ou absents omis ; le profil de risque n'est transmis à aucun spécialiste.
+    assert facts_of("market_strategist") == {"macro", "breadth", "stocks"}
+    assert facts_of("financial_analyst") == {"stocks"}
+    assert facts_of("technical_analyst") == {"technicals", "stocks"}
+
+
+def test_team_block_names_the_other_specialists():
+    # Scénario « Équipe transmise ».
+    team = ["market_strategist", "technical_analyst"]
+    prompt = agent_prompt(AGENTS["market_strategist"], "?", [], FACTS, team)
+    assert "ÉQUIPE :\nAutres spécialistes de ce tour :\n- Technical Analyst : lecture du graphique" in prompt
+    assert "- Market Strategist" not in prompt
+    alone = agent_prompt(AGENTS["technical_analyst"], "?", [], FACTS, ["technical_analyst"])
+    assert "Tu es le seul spécialiste de ce tour." in alone
+    assert all("ne dis jamais que tu ne peux pas le faire" in spec.system for spec in AGENTS.values())
+
+
+def test_basket_reaches_the_other_specialists():
+    facts = {**FACTS, "basket": [{"ticker": "NVDA", "perf": -24.0}]}
+
+    def keys(name):
+        return set(json.loads(agent_prompt(AGENTS[name], "?", [], facts).split("FAITS :\n", 1)[1]))
+
+    assert "basket" in keys("market_strategist") and "basket" in keys("technical_analyst")
+    assert "basket" not in keys("financial_analyst")  # il le compose lui-même
+
+
+def test_history_is_included():
+    prompt = agent_prompt(AGENTS["market_strategist"], "Taux US ?", [{"role": "user", "content": "Bonjour"}], FACTS)
     assert "user: Bonjour" in prompt
 
 
 def test_facts_are_rounded_before_reaching_the_agent():
     facts = {"stocks": [{"row": {"ticker": "NVDA", "pe": 107.69999999999999, "upside": 12.3456,
                                  "yield": 0.0045678, "volume": 1200, "flag": True}}]}
-    prompt = agent_prompt(AGENTS["analyst"], "NVDA ?", [], facts)
+    prompt = agent_prompt(AGENTS["financial_analyst"], "NVDA ?", [], facts)
     assert "107.69999999999999" not in prompt
     row = json.loads(prompt.split("FAITS :\n", 1)[1])["stocks"][0]["row"]
     assert row == {"ticker": "NVDA", "pe": 107.7, "upside": 12.35, "yield": 0.00457, "volume": 1200, "flag": True}
 
 
 def test_run_agent_returns_structured_output_on_reasoning_tier():
-    llm = ReplayLLMClient({"ThesisOutput": THESIS})
-    result = asyncio.run(run_agent(AGENTS["analyst"], llm, "NVDA ?", [], FACTS))
-    assert result.error is None and result.output == ThesisOutput(**THESIS)
-    assert llm.calls[0][:2] == ("reasoning", "ThesisOutput")
+    llm = ReplayLLMClient({"AnalystOutput": ANALYST})
+    result = asyncio.run(run_agent(AGENTS["financial_analyst"], llm, "NVDA ?", [], FACTS))
+    assert result.error is None and result.output == AnalystOutput(**ANALYST)
+    assert llm.calls[0][:2] == ("reasoning", "AnalystOutput")
 
 
 def test_failure_is_reported_not_raised():
-    llm = ReplayLLMClient({"MentorOutput": LLMRefusalError("Le modèle a décliné cette demande.")})
-    result = asyncio.run(run_agent(AGENTS["trader_mentor"], llm, "?", [], FACTS))
+    llm = ReplayLLMClient({"TechnicalOutput": LLMRefusalError("Le modèle a décliné cette demande.")})
+    result = asyncio.run(run_agent(AGENTS["technical_analyst"], llm, "?", [], FACTS))
     assert result.output is None and result.error == "Le modèle a décliné cette demande."

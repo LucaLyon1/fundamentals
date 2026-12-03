@@ -1,40 +1,77 @@
-"""Agents spécialisés du Terminal (spec ai-terminal) : Analyst, Economist, Trader Mentor.
+"""Spécialistes du Terminal (spec terminal-specialists) : Market Strategist, Financial Analyst, Technical Analyst.
 
-Chaque agent reçoit exclusivement les résultats des outils déterministes qu'il déclare (`facts`) et rend une
-sortie structurée de texte : opinion et synthèse, jamais de nouvelle métrique. Le registre est ouvert : un
-change ultérieur (`add-product-structurer`) y ajoute son agent sans toucher à l'orchestrateur.
+Chaque spécialiste est décrit en un seul endroit : son identité, le profil que lit le moteur System One pour décider
+de l'appeler, sa routine (étapes suivies dans l'ordre), les faits qu'il reçoit et sa sortie structurée. Il ne reçoit
+que les résultats des outils déterministes qu'il déclare (`facts`) et rend du texte : opinion et synthèse, jamais de
+nouvelle métrique. Le registre est ouvert : un change ultérieur y ajoute son agent sans toucher à l'orchestrateur.
 """
 import json
 import math
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
 from app.ai_clients import LLMProvider, describe_error
+from app.valuation import DcfAssumptions
+from app.visual_grammar import VisualSpec, grammar_guide
 
-AgentName = Literal["analyst", "economist", "trader_mentor"]
+AgentName = Literal["market_strategist", "financial_analyst", "technical_analyst"]
 Stance = Literal["bullish", "neutral", "bearish"]
 
 
-class ThesisOutput(BaseModel):
-    """Synthèse de l'Analyst ou de l'Economist."""
+class Tilt(BaseModel):
+    target: str  # marché, région ou secteur
+    position: Literal["overweight", "neutral", "underweight"]
+    reason: str
+
+
+class StrategistOutput(BaseModel):
+    """Vue descendante du Market Strategist."""
+    headline: str
+    stance: Stance  # effet du contexte pour les actifs risqués
+    regime: str
+    tilts: list[Tilt]
+    points: list[str]
+    risks: list[str]
+
+
+class Valuation(BaseModel):
+    ticker: str
+    verdict: Literal["discount", "inline", "premium"]  # face à la médiane des pairs
+    reason: str
+
+
+class AnalystOutput(BaseModel):
+    """Lecture financière du Financial Analyst."""
     headline: str
     stance: Stance
+    valuations: list[Valuation]
+    catalysts: list[str]
     points: list[str]
     risks: list[str]
     # Screening seulement : tickers du panier retenu, pris dans FAITS.screen.rows. Vide sinon.
     basket: list[str] = []
+    # Hypothèses de DCF, une par valeur de FAITS.dcfInputs ; l'outil Python fait les calculs (spec valuation-models).
+    dcf: list[DcfAssumptions] = []
 
 
-class MentorOutput(BaseModel):
-    """Critique du Trader Mentor."""
+class TechnicalView(BaseModel):
+    ticker: str
+    trend: str
+    levels: list[str]  # supports et résistances, pris dans les faits
+    invalidation: str
+
+
+class TechnicalOutput(BaseModel):
+    """Lecture du graphique par le Technical Analyst."""
     headline: str
-    strengths: list[str]
-    biases: list[str]
-    invalidation_criteria: list[str]
-    risk_reward: str
+    stance: Stance
+    views: list[TechnicalView]
+    points: list[str]
+    risks: list[str]
 
 
 COMMON_RULES = """Règles impératives :
@@ -45,67 +82,122 @@ COMMON_RULES = """Règles impératives :
 - Si `provenance.stale` vaut true, signale que la donnée peut être périmée.
 - Tu donnes une analyse, jamais un ordre d'achat ou de vente ni une recommandation personnalisée.
 - Réponds en français, avec des puces courtes (25 mots au plus chacune), sans markdown.
-- Termes financiers d'usage conservés : P/E, EPS, PEG, upside, drawdown."""
+- Termes financiers d'usage conservés : P/E, EPS, PEG, upside, drawdown.
+- Tu fais partie d'une équipe (bloc ÉQUIPE) : ne traite que ta part de la demande. Ce qui relève d'un autre
+  spécialiste du tour est traité par lui : ne dis jamais que tu ne peux pas le faire, et ne le contredis pas sur
+  son terrain. Seul au tour, traite toute la demande dans les limites de ton rôle.
+- Si FAITS contient `basket`, ce sont les valeurs retenues par le Financial Analyst : commente-les de ton point de
+  vue, sans proposer un autre panier."""
 
 
 SCREEN_RULES = """Si FAITS contient `screen` : ce sont des valeurs en baisse que des critères déterministes
-(`screen.criteria`) gardent parce que leurs fondamentaux visibles restent solides. Compose un panier de 4 à 6 valeurs
-dont la baisse paraît la moins justifiée économiquement, en variant les secteurs si possible, et donne leurs tickers
-dans `basket`. Un point par valeur retenue : « TICKER : baisse, ce qui reste solide, pourquoi la baisse ne semble pas
-justifiée ». Pour juger, compare `perf` à `sectorMedian` et `marketMedian` (une baisse alignée sur son secteur ou son
-marché a sans doute une cause sectorielle ou macro), lis `news`, et compare `forwardPe` à `pe` (un P/E prévisionnel
-plus élevé signale des bénéfices attendus en baisse). Un upside supérieur à 100 % suggère des objectifs de cours
-non mis à jour. Cite dans `risks` les valeurs écartées pour une cause visible, et rappelle que l'absence
-d'actualité dans FAITS ne prouve pas l'absence de cause. Si `screen.rows` est vide, dis-le et propose
-d'assouplir un critère. `stance` résume la lecture du panier."""
+(`screen.criteria`) gardent parce que leurs fondamentaux visibles restent solides. Compose un panier d'exactement
+`screen.count` valeurs (toutes les candidates s'il y en a moins) dont la baisse paraît la moins justifiée
+économiquement, en variant les secteurs si possible, et donne leurs tickers dans `basket`. Un point par valeur
+retenue : « TICKER : baisse, ce qui reste solide, pourquoi la baisse ne semble pas justifiée ». Pour juger, compare
+`perf` à `sectorMedian` et `marketMedian` (une baisse alignée sur son secteur ou son marché a sans doute une cause
+sectorielle ou macro), lis `news`, et compare `forwardPe` à `pe` (un P/E prévisionnel plus élevé signale des
+bénéfices attendus en baisse). Un upside supérieur à 100 % suggère des objectifs de cours non mis à jour. Cite dans
+`risks` les valeurs écartées pour une cause visible, et rappelle que l'absence d'actualité dans FAITS ne prouve pas
+l'absence de cause. Si `screen.rows` est vide, dis-le et propose d'assouplir un critère."""
+
+DCF_RULES = """Si FAITS contient `dcfInputs` : pour chaque valeur, donne dans `dcf` tes hypothèses de DCF à 5 ans, en % :
+`revenue_growth` (5 taux annuels de croissance du chiffre d'affaires), `fcf_margin` (marge de free cash flow), `wacc`
+et `terminal_growth`, chacune avec sa justification tirée de FAITS (croissance et marges passées, bêta, consensus,
+taux). Bornes : croissance de −30 à +50, marge de −20 à +60, WACC de 5 à 15, croissance terminale de −1 à 4, et un
+WACC supérieur d'au moins 2 points à la croissance terminale. Ne calcule aucun résultat (ni valeur d'entreprise ni
+valeur par action) : un outil s'en charge. Sans `dcfInputs`, laisse `dcf` vide."""
 
 
 @dataclass(frozen=True)
 class AgentSpec:
     name: AgentName
     label: str
-    routing: str  # question posée à Jev pour décider d'activer l'agent
-    system: str
+    role: str  # rôle en une ligne, présenté aux autres spécialistes du tour
+    identity: str  # qui est l'agent
+    profile: str  # question posée au moteur System One pour décider de l'appeler
+    routine: tuple[str, ...]  # étapes, dans l'ordre
+    output_rules: str
     output: type[BaseModel]
     facts: tuple[str, ...]  # clés du lot de faits transmises à l'agent
 
+    @property
+    def system(self) -> str:
+        steps = "\n".join(f"{i}. {s}" for i, s in enumerate(self.routine, 1))
+        return (f"{self.identity}\n\nRoutine : suis ces étapes dans l'ordre.\n{steps}\n\n"
+                f"Sortie : {self.output_rules}\n\n{COMMON_RULES}")
+
 
 AGENTS: dict[str, AgentSpec] = {
-    "analyst": AgentSpec(
-        name="analyst",
-        label="Analyst",
-        routing="Does answering this request require fundamental analysis of one or more companies "
-                "(valuation, growth, margins, balance sheet, peers, financial statements, analyst consensus)?",
-        system="Tu es l'Analyst d'un terminal d'analyse fondamentale. Tu évalues valorisation, croissance, marges, "
-               "bilan, consensus et positionnement face aux pairs des valeurs présentes dans FAITS. `stance` "
-               "résume ta lecture fondamentale (bullish, neutral, bearish). 3 à 6 points, 1 à 4 risques.\n\n"
-               + SCREEN_RULES + "\n\n" + COMMON_RULES,
-        output=ThesisOutput,
-        facts=("stocks", "peers", "financials", "news", "screen"),
+    "market_strategist": AgentSpec(
+        name="market_strategist",
+        label="Market Strategist",
+        role="vision descendante : régime macro, appétit pour le risque, rotation des marchés et des secteurs",
+        identity="Tu es le Market Strategist d'un terminal d'analyse actions : un stratégiste à vision descendante. "
+                 "Tu pars du régime macroéconomique et de l'appétit pour le risque pour arriver aux régions, aux "
+                 "secteurs, puis aux valeurs.",
+        profile="Does the request need a top-down market view: macro regime, rates, central banks, inflation, risk "
+                "appetite, regional or sector rotation, allocation, or how the market backdrop affects the stocks or "
+                "basket discussed?",
+        routine=(
+            "Régime : croissance, inflation, taux directeurs, pente 10 ans − 2 ans (FAITS.macro). Nomme le régime.",
+            "Appétit pour le risque : VIX, spreads high yield, indices sur 1 mois (FAITS.macro).",
+            "Rotation : compare marchés et secteurs dans FAITS.breadth (performances 1 et 3 mois, part au-dessus de "
+            "la moyenne 200 jours, P/E prévisionnel et volatilité médians).",
+            "Effet sur les valeurs étudiées (FAITS.stocks) et sur les actualités (FAITS.news), s'il y en a.",
+        ),
+        output_rules="`regime` nomme le régime en quelques mots. `stance` résume l'effet du contexte pour les "
+                     "actifs risqués. 1 à 4 `tilts` : une cible (marché, région ou secteur), une position "
+                     "(overweight, neutral, underweight) et une raison tirée de FAITS. 3 à 6 points, 1 à 4 risques.",
+        output=StrategistOutput,
+        facts=("macro", "breadth", "stocks", "news", "basket"),
     ),
-    "economist": AgentSpec(
-        name="economist",
-        label="Economist",
-        routing="Does answering this request require reading the macroeconomic context (interest rates, yield "
-                "curve, inflation, central banks, growth, FX, commodities)?",
-        system="Tu es l'Economist d'un terminal d'analyse. Tu lis le régime macroéconomique dans FAITS : taux, pente "
-               "de la courbe, inflation, banques centrales, emploi, devises, matières premières, et son effet sur "
-               "les valeurs éventuellement présentes. `stance` résume l'effet du contexte pour les actifs risqués. "
-               "3 à 6 points, 1 à 4 risques.\n\n" + COMMON_RULES,
-        output=ThesisOutput,
-        facts=("macro", "stocks", "news"),
+    "financial_analyst": AgentSpec(
+        name="financial_analyst",
+        label="Financial Analyst",
+        role="comptes, valorisation face aux pairs, consensus ; choisit les valeurs d'un screening",
+        identity="Tu es le Financial Analyst d'un terminal d'analyse actions : un analyste financier qui juge une "
+                 "société sur ses comptes, sa valorisation face à ses pairs et le consensus.",
+        profile="Does the request need a company-level financial view: valuation versus peers, growth, margins, "
+                "balance sheet, free cash flow, analyst consensus, financial statements, comparing companies or "
+                "selecting stocks on fundamentals?",
+        routine=(
+            "Valorisation face à la médiane des pairs (FAITS.peers) : P/E, P/E prévisionnel, PEG, cours / valeur "
+            "comptable.",
+            "Croissance et marges : chiffre d'affaires, bénéfices, marges brute, opérationnelle et nette, ROE.",
+            "Bilan et free cash flow : dette / fonds propres, trésorerie, FAITS.financials s'ils sont présents.",
+            "Consensus et upside : score, nombre d'analystes, objectif de cours.",
+            "Catalyseurs dans les actualités (FAITS.news).",
+        ),
+        output_rules="Un élément de `valuations` par valeur étudiée : verdict discount, inline ou premium face aux "
+                     "pairs, avec la raison chiffrée tirée de FAITS. 0 à 4 `catalysts`. `stance` résume ta lecture "
+                     "financière. 3 à 6 points, 1 à 4 risques.\n\n" + SCREEN_RULES + "\n\n" + DCF_RULES,
+        output=AnalystOutput,
+        facts=("stocks", "peers", "financials", "news", "screen", "dcfInputs", "dcfExcluded"),
     ),
-    "trader_mentor": AgentSpec(
-        name="trader_mentor",
-        label="Trader Mentor",
-        routing="Does the user present a trading idea, a position or a thesis to challenge, or ask about risk, "
-                "timing, volatility or what would prove them wrong?",
-        system="Tu es le Trader Mentor d'un terminal d'analyse. Tu critiques l'idée ou la thèse de l'utilisateur : "
-               "forces, biais comportementaux probables (confirmation, ancrage, FOMO…), critères d'invalidation "
-               "concrets et observables, et rapport risque/rendement à partir de la volatilité et du drawdown "
-               "présents dans FAITS. Sois exigeant et factuel.\n\n" + COMMON_RULES,
-        output=MentorOutput,
-        facts=("stocks", "risk", "macro", "screen"),
+    "technical_analyst": AgentSpec(
+        name="technical_analyst",
+        label="Technical Analyst",
+        role="lecture du graphique : tendance, moyennes mobiles, momentum, supports et résistances",
+        identity="Tu es le Technical Analyst d'un terminal d'analyse actions, à titre expérimental : un analyste "
+                 "technique qui lit uniquement les clôtures quotidiennes (pas de volume, pas de plus haut ni de plus "
+                 "bas intraday).",
+        profile="Does the request need a chart reading: trend, moving averages, momentum, overbought or oversold, "
+                "supports and resistances, entry or invalidation levels, or timing?",
+        routine=(
+            "Tendance : FAITS.technicals[].trend (up, down, neutral).",
+            "Moyennes mobiles : écart du cours aux moyennes 20, 50 et 200, dernier croisement 50/200 et sa date.",
+            "Momentum : RSI 14 (au-dessus de 70 suracheté, sous 30 survendu), MACD, signal, histogramme et dernier "
+            "croisement.",
+            "Niveaux : supports et résistances de FAITS.technicals.",
+            "Extension : position dans le range 52 semaines et écart au plus haut de la fenêtre.",
+        ),
+        output_rules="Un élément de `views` par valeur : `trend` en clair, `levels` (supports et résistances cités "
+                     "avec leur cours, pris dans FAITS), `invalidation` (un niveau de FAITS dont le franchissement "
+                     "contredirait la lecture). Aucun niveau absent de FAITS. `stance` résume la lecture technique. "
+                     "2 à 5 points, 1 à 3 risques.",
+        output=TechnicalOutput,
+        facts=("technicals", "stocks", "basket"),
     ),
 }
 
@@ -118,12 +210,22 @@ class AgentResult:
     seconds: float
 
 
-def agent_prompt(spec: AgentSpec, request: str, history: list[dict[str, str]], facts: dict[str, Any]) -> str:
-    """Message utilisateur de l'agent : demande, fil récent et faits qu'il déclare (JSON)."""
+def team_block(spec: AgentSpec, team: Sequence[str]) -> str:
+    """Les autres spécialistes du tour et leur rôle (spec ai-terminal, « Coordination des spécialistes »)."""
+    others = [AGENTS[n] for n in team if n != spec.name]
+    if not others:
+        return "Tu es le seul spécialiste de ce tour."
+    return "Autres spécialistes de ce tour :\n" + "\n".join(f"- {a.label} : {a.role}" for a in others)
+
+
+def agent_prompt(spec: AgentSpec, request: str, history: list[dict[str, str]], facts: dict[str, Any],
+                 team: Sequence[str] = ()) -> str:
+    """Message utilisateur de l'agent : demande, équipe du tour, fil récent et faits qu'il déclare (JSON)."""
     selected = {k: facts[k] for k in spec.facts if facts.get(k) not in (None, [], {})}
     recent = "\n".join(f"{m['role']}: {m['content']}" for m in history[-6:])
     return (
         f"DEMANDE :\n{request}\n\n"
+        f"ÉQUIPE :\n{team_block(spec, team)}\n\n"
         + (f"FIL DE CONVERSATION RÉCENT :\n{recent}\n\n" if recent else "")
         + f"FAITS :\n{json.dumps(round_floats(selected), ensure_ascii=False, default=str)}"
     )
@@ -147,13 +249,37 @@ def round_floats(value: Any) -> Any:
 
 
 async def run_agent(spec: AgentSpec, llm: LLMProvider, request: str, history: list[dict[str, str]],
-                    facts: dict[str, Any]) -> AgentResult:
+                    facts: dict[str, Any], team: Sequence[str] = ()) -> AgentResult:
     """Exécute un agent sur le modèle de raisonnement. Un échec est rendu dans le résultat, jamais levé :
     les autres agents du tour continuent."""
     start = time.monotonic()
     try:
-        output = await llm.structured("reasoning", spec.system, agent_prompt(spec, request, history, facts),
-                                      spec.output)
+        output = await llm.structured("reasoning", spec.system,
+                                      agent_prompt(spec, request, history, facts, team), spec.output)
         return AgentResult(spec.name, output, None, time.monotonic() - start)
     except Exception as exc:  # noqa: BLE001 — message lisible transmis au flux
         return AgentResult(spec.name, None, describe_error(exc), time.monotonic() - start)
+
+
+# --- Création d'un modèle de visuel à la volée (spec agent-visuals) ---------------------------
+
+class VisualTemplateDraft(BaseModel):
+    """Modèle de visuel écrit par un spécialiste : une spécification dans la grammaire, sans aucune donnée."""
+    purpose: str  # une phrase en anglais : ce que montre le visuel et pour quelles demandes (lue par System One)
+    spec: VisualSpec
+
+
+VISUAL_BUILD_RULES = """Aucun modèle de ta bibliothèque ne convient à cette demande : construis-en un, qui illustre ton
+analyse. Tu écris une spécification dans la grammaire ci-dessous, jamais de données : le système la lie aux faits
+calculés en Python. Choisis un seul jeu de données parmi JEUX DISPONIBLES, le type de visuel le plus simple qui
+montre ton propos, et un titre court en français. `purpose` : une phrase en anglais qui dit ce que montre le visuel
+et pour quelles demandes il sert, pour qu'il soit réutilisé à bon escient."""
+
+
+async def build_visual(spec: AgentSpec, llm: LLMProvider, request: str, summary: str, available: list[str],
+                       error: str | None = None) -> VisualTemplateDraft:
+    """Demande un modèle au spécialiste (modèle de raisonnement) ; `error` : motif du refus du premier essai."""
+    system = f"{spec.identity}\n\n{VISUAL_BUILD_RULES}\n\n{grammar_guide(available)}"
+    prompt = (f"DEMANDE :\n{request}\n\nTA LECTURE :\n{summary}\n\nJEUX DISPONIBLES : {', '.join(available)}"
+              + (f"\n\nPREMIER ESSAI REFUSÉ : {error}\nCorrige la spécification." if error else ""))
+    return await llm.structured("reasoning", system, prompt, VisualTemplateDraft)

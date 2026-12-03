@@ -9,7 +9,7 @@ import {
   MARKETS, mockApi, screenerStock, sectorStats, serveIndex, serveScreener, stock, stockPage,
 } from '../../test-utils'
 import {
-  controlledStream, fundamentalsCard, kpiCard, macroCard, mentorCard, LAYA_DOWN, MISSING_ANTHROPIC, READY, sseResponse,
+  controlledStream, fundamentalsCard, kpiCard, macroCard, technicalOpinionCard, LAYA_DOWN, MISSING_ANTHROPIC, READY, sseResponse,
 } from '../../terminal-test-utils'
 import type { TerminalEvent, TerminalStatus, TerminalStreamRequest, TerminalView } from '../../terminalTypes'
 
@@ -54,22 +54,22 @@ async function ask(text: string) {
 
 const MULTI_AGENT_TURN: TerminalEvent[] = [
   { type: 'routing', stage: 'started' },
-  { type: 'routing', stage: 'decided', intent: 'comparison', agents: ['analyst', 'economist', 'trader_mentor'], tickers: ['NVDA', 'AMD'], fetch: false },
-  { type: 'agent_started', agent: 'analyst', label: 'Analyst' },
-  { type: 'agent_started', agent: 'economist', label: 'Economist' },
-  { type: 'agent_started', agent: 'trader_mentor', label: 'Trader Mentor' },
+  { type: 'routing', stage: 'decided', intent: 'comparison', agents: ['financial_analyst', 'market_strategist', 'technical_analyst'], tickers: ['NVDA', 'AMD'], fetch: false },
+  { type: 'agent_started', agent: 'financial_analyst', label: 'Financial Analyst' },
+  { type: 'agent_started', agent: 'market_strategist', label: 'Market Strategist' },
+  { type: 'agent_started', agent: 'technical_analyst', label: 'Technical Analyst' },
 ]
 const MULTI_AGENT_END: TerminalEvent[] = [
-  { type: 'agent_completed', agent: 'analyst', label: 'Analyst', ok: true, error: null, seconds: 4.2 },
-  { type: 'agent_completed', agent: 'economist', label: 'Economist', ok: true, error: null, seconds: 3.1 },
-  { type: 'agent_completed', agent: 'trader_mentor', label: 'Trader Mentor', ok: true, error: null, seconds: 5 },
+  { type: 'agent_completed', agent: 'financial_analyst', label: 'Financial Analyst', ok: true, error: null, seconds: 4.2 },
+  { type: 'agent_completed', agent: 'market_strategist', label: 'Market Strategist', ok: true, error: null, seconds: 3.1 },
+  { type: 'agent_completed', agent: 'technical_analyst', label: 'Technical Analyst', ok: true, error: null, seconds: 5 },
   { type: 'ui_selecting', candidates: 7 },
   { type: 'card_ready', card: kpiCard() },
   { type: 'card_ready', card: macroCard() },
-  { type: 'card_ready', card: mentorCard() },
+  { type: 'card_ready', card: technicalOpinionCard() },
   { type: 'message_delta', text: 'NVDA reste plus cher ' },
   { type: 'message_delta', text: 'que AMD.' },
-  { type: 'done', intent: 'comparison', agents: ['analyst', 'economist', 'trader_mentor'], cardIds: ['kpi-msft', 'macro-context', 'mentor-nvda'] },
+  { type: 'done', intent: 'comparison', agents: ['financial_analyst', 'market_strategist', 'technical_analyst'], cardIds: ['kpi-msft', 'macro-context', 'technical-analyst-nvda'] },
 ]
 
 describe('onglet Terminal', () => {
@@ -119,7 +119,7 @@ describe('onglet Terminal', () => {
     await waitFor(() => expect(step('Agents')).toHaveClass('active'))
     expect(step('Routage Laya')).toHaveClass('done')
     expect(step('Routage Laya')).toHaveTextContent('Comparaison · NVDA · AMD')
-    expect(step('Agents')).toHaveTextContent('Analyst… · Economist… · Trader Mentor…')
+    expect(step('Agents')).toHaveTextContent('Financial Analyst… · Market Strategist… · Technical Analyst…')
     expect(canvas()).toHaveAttribute('aria-busy', 'true')
     expect(canvas().querySelectorAll('.term-card-skeleton')).toHaveLength(3)
     expect(screen.getByRole('button', { name: 'Arrêter' })).toBeInTheDocument()
@@ -134,18 +134,18 @@ describe('onglet Terminal', () => {
     expect(screen.queryByRole('list', { name: 'Avancement du tour' })).not.toBeInTheDocument()
     const answer = screen.getByRole('region', { name: 'Réponse' })
     expect(within(answer).getByText('NVDA reste plus cher que AMD.')).toBeInTheDocument()
-    expect(within(answer).getByText('Laya : Comparaison (NVDA, AMD) · Cache local · Analyst 4,2 s · Economist 3,1 s'
-      + ' · Trader Mentor 5,0 s · 3 cartes retenues sur 7')).toBeInTheDocument()
+    expect(within(answer).getByText('Laya : Comparaison (NVDA, AMD) · Cache local · Financial Analyst 4,2 s'
+      + ' · Market Strategist 3,1 s · Technical Analyst 5,0 s · 3 cartes retenues sur 7')).toBeInTheDocument()
     // Canvas groupé : l'opinion IA d'abord, puis les faits vérifiés.
     expect(within(canvas()).getAllByRole('heading', { level: 2 }).map((h) => h.textContent))
       .toEqual(['Synthèse IA 1', 'Données vérifiées 2'])
     // Placement : l'opinion seule dans son groupe prend toute la largeur ; les deux faits se partagent la ligne.
     const span = (title: string) => within(canvas()).getByRole('heading', { name: title }).closest('article')!
       .style.getPropertyValue('--span-wide')
-    expect(span('Critique du Trader Mentor')).toBe('12')
+    expect(span('Synthèse Technical Analyst')).toBe('12')
     expect(Number(span('Microsoft Corporation (MSFT)')) + Number(span('Contexte macro'))).toBe(12)
     expect(within(canvas()).getAllByText('Faits vérifiés')).toHaveLength(2)
-    expect(within(canvas()).getByText('Opinion IA · Trader Mentor')).toBeInTheDocument()
+    expect(within(canvas()).getByText('Opinion IA · Technical Analyst · Expérimental')).toBeInTheDocument()
     // Le dernier échange n'est pas répété dans le fil de gauche.
     expect(within(screen.getByRole('complementary', { name: 'Conversation' })).queryByText('NVDA reste plus cher que AMD.'))
       .not.toBeInTheDocument()
