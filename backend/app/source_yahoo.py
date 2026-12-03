@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import yfinance as yf
 from yfinance.data import YfData
 from curl_cffi.requests.exceptions import RequestException
-from yfinance.exceptions import YFRateLimitError
+from yfinance.exceptions import YFDataException, YFRateLimitError
 
 # Erreurs transitoires (rate-limit, réseau) qui justifient une nouvelle tentative.
 RETRYABLE_ERRORS = (YFRateLimitError, RequestException, ConnectionError, TimeoutError)
@@ -399,3 +399,84 @@ def normalize_financials(payload: dict) -> dict:
             if any(v is not None for v in values):
                 lines.append({"statement": statement, "line": key, "label": label, "values": values})
     return {"periods": periods, "lines": lines}
+
+
+# --- Révisions des analystes (spec analyst-revisions) ----------------------------
+
+REVISION_DAYS = 90  # actions des courtiers gardées
+ACTION_CODES = ("up", "down", "init", "main", "reit")
+EPS_PERIODS = ("0q", "+1q", "0y", "+1y")
+
+
+def _rows_by_period(df: Any) -> dict[str, dict]:
+    return {} if df is None or df.empty else {str(p): row for p, row in df.to_dict("index").items()}
+
+
+def download_revisions(ticker: str) -> dict:
+    """Actions des courtiers et tendance des estimations de BPA : deux appels Yahoo (les deux lectures
+    de BPA partagent le module `earningsTrend`, mis en cache dans le `Ticker`)."""
+    tk = yf.Ticker(ticker)
+    try:
+        df = tk.upgrades_downgrades
+    except YFDataException:  # historique vide
+        df = None
+    actions = [] if df is None or df.empty else [
+        {"date": ts.date().isoformat(), **row}
+        for ts, row in zip(df.index, df.to_dict("records"))
+    ]
+    return {
+        "ticker": ticker,
+        "actions": actions,
+        "eps_trend": _rows_by_period(tk.get_eps_trend()),
+        "eps_revisions": _rows_by_period(tk.get_eps_revisions()),
+    }
+
+
+def _target(value: Any) -> float | None:
+    v = _num(value)
+    return v if v else None  # Yahoo met 0 quand il n'a pas l'objectif
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def normalize_revisions(payload: dict, today: date) -> dict:
+    """`{actions, eps}` au format de `RevisionsRecord` : actions des 90 derniers jours aux codes connus,
+    de la plus récente à la plus ancienne ; périodes BPA dans l'ordre 0q, +1q, 0y, +1y, sans celles
+    qui n'ont pas de BPA attendu."""
+    oldest = today - timedelta(days=REVISION_DAYS)
+    actions = []
+    for raw in payload.get("actions") or []:
+        day = date.fromisoformat(str(raw.get("date"))[:10])
+        if raw.get("Action") not in ACTION_CODES or not oldest <= day <= today:
+            continue
+        actions.append({
+            "date": day,
+            "firm": _text(raw.get("Firm")),
+            "action": raw["Action"],
+            "from_grade": _text(raw.get("FromGrade")),
+            "to_grade": _text(raw.get("ToGrade")),
+            "prior_target": _target(raw.get("priorPriceTarget")),
+            "target": _target(raw.get("currentPriceTarget")),
+        })
+    actions.sort(key=lambda a: a["date"], reverse=True)
+
+    trend, revisions = payload.get("eps_trend") or {}, payload.get("eps_revisions") or {}
+    eps = []
+    for period in EPS_PERIODS:
+        row, rev = trend.get(period) or {}, revisions.get(period) or {}
+        if _num(row.get("current")) is None:
+            continue
+        up, down = _num(rev.get("upLast30days")), _num(rev.get("downLast30days"))
+        eps.append({
+            "period": period,
+            "current": _num(row.get("current")),
+            "ago7d": _num(row.get("7daysAgo")),
+            "ago30d": _num(row.get("30daysAgo")),
+            "ago90d": _num(row.get("90daysAgo")),
+            "up_last30d": int(up) if up is not None else None,
+            "down_last30d": int(down) if down is not None else None,
+            "currency": _text(row.get("currency")) or _text(rev.get("currency")),
+        })
+    return {"actions": actions, "eps": eps}

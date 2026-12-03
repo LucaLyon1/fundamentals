@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  betaTone, debtToEquityTone, epsTone, fcfTone, growthTone, operatingMarginTone, peTone, pegTone, profitMarginTone,
+  betaTone, debtToEquityTone, epsRevisionTone, epsTone, fcfTone, growthTone, operatingMarginTone, peTone, pegTone, profitMarginTone,
   roeTone, upsideTone,
 } from './colorScale'
 
@@ -22,6 +22,11 @@ describe('échelle de couleur', () => {
     [24, 'very-good'], [20, 'very-good'], [5, 'good'], [19.9, 'good'], [4.9, 'neutral'], [-2.8, 'neutral'],
     [-4.9, 'neutral'], [-5, 'bad'], [-8, 'bad'], [-19.9, 'bad'], [-20, 'very-bad'], [null, null],
   ])('Potentiel %s → %s', (v, tone) => expect(upsideTone(v)).toBe(tone))
+
+  it.each([
+    [5, 'very-good'], [7.4, 'very-good'], [4.9, 'good'], [1, 'good'], [0.4, 'neutral'], [-0.9, 'neutral'],
+    [-1, 'bad'], [-4.9, 'bad'], [-5, 'very-bad'], [-7.2, 'very-bad'], [null, null],
+  ])('Révision du BPA %s → %s', (v, tone) => expect(epsRevisionTone(v)).toBe(tone))
 })
 
 describe('échelle des données approfondies', () => {

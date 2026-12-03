@@ -137,6 +137,7 @@ export function stockPage(overrides: Partial<StockPageData> = {}): StockPageData
     })),
     targetRange: { low: 250, mean: 345.63, median: 355, high: 425 },
     news: { items: [], fetchedAt: null, refreshing: false },
+    revisions: { votes: [], actions: { windows: [], recent: [] }, eps: [], fetchedAt: '2026-11-27T11:00:00Z', refreshing: false },
     ...overrides,
   }
 }

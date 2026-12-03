@@ -1067,6 +1067,54 @@ th.sorted .sort-button {
 .target-list dt { color: var(--text-2); }
 .target-list dd { margin: 0; }
 
+/* Révisions des analystes : trois groupes empilés de petits tableaux chiffrés */
+.revisions .section-title {
+  margin-bottom: 4px;
+}
+
+.revisions-lede {
+  margin: 0;
+}
+
+.revisions-table {
+  border-collapse: collapse;
+  font-size: var(--fs-table);
+}
+
+.revisions-table th,
+.revisions-table td {
+  height: var(--row-h);
+  padding: 0 var(--cell-pad);
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.revisions-table th:first-child,
+.revisions-table td:first-child {
+  padding-left: 0;
+}
+
+.revisions-table thead th {
+  font-size: var(--fs-table-header);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.revisions-table tbody th {
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.revisions-table .num {
+  text-align: right;
+}
+
+.revisions-recent {
+  margin-top: var(--gutter);
+}
+
 /* Actualités */
 .news-list {
   display: grid;

@@ -5,6 +5,7 @@ import { APP_NAME } from '../config'
 import { ABSENT, accountsCurrency, formatBillions, formatDate, formatNumber } from '../format'
 import { Link } from './Link'
 import { useStock } from '../useStock'
+import { AnalystRevisions } from './AnalystRevisions'
 import { ConsensusDetail } from './ConsensusDetail'
 import { DayChange } from './DayChange'
 import { Fundamentals } from './Fundamentals'
@@ -75,6 +76,7 @@ export function StockPage({ ticker, backTo, backLabel, onLoaded, onAnalyzeInTerm
         <PriceChart history={data.history} currency={s.currency} />
         <ConsensusDetail trend={data.consensusTrend} range={data.targetRange} close={s.lastClose} currency={s.currency} />
       </div>
+      <AnalystRevisions revisions={data.revisions} currency={s.currency} />
       <Fundamentals
         details={data.details}
         accountsCurrency={s.financialCurrency ?? (s.currency && accountsCurrency(s.currency))}

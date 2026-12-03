@@ -9,8 +9,8 @@ interface State {
 }
 
 /**
- * Charge la page d'une valeur, puis la redemande toutes les POLL_INTERVAL_MS tant que son marché ou ses
- * actualités sont en cours de récupération. Au changement de valeur ou au départ de la page, la requête en
+ * Charge la page d'une valeur, puis la redemande toutes les POLL_INTERVAL_MS tant que son marché, ses
+ * actualités ou ses révisions sont en cours de récupération. Au changement de valeur ou au départ de la page, la requête en
  * cours est annulée et l'interrogation s'arrête. Un 404 signale une valeur introuvable.
  */
 export function useStock(ticker: string) {
@@ -33,7 +33,7 @@ export function useStock(ticker: string) {
         const data = await fetchStock(ticker, controller.signal)
         if (!active) return
         setState({ data, error: null, notFound: false })
-        if (data.refreshing || data.news.refreshing) timer = setTimeout(load, POLL_INTERVAL_MS)
+        if (data.refreshing || data.news.refreshing || data.revisions.refreshing) timer = setTimeout(load, POLL_INTERVAL_MS)
       } catch (e) {
         if (!active || (e as Error).name === 'AbortError') return
         if (e instanceof ApiError && e.status === 404) setState({ data: null, error: null, notFound: true })

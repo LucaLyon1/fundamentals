@@ -239,7 +239,7 @@ export function fetchIndexCalendar(
   return getJson<IndexCalendar>(`/api/markets/${market}/indices/${index}/calendar?${params}`, signal)
 }
 
-// --- Page d'une valeur (specs stock-details, stock-news) ------------------------
+// --- Page d'une valeur (specs stock-details, stock-news, analyst-revisions) ------------------------
 
 export interface PricePoint {
   date: string
@@ -288,6 +288,57 @@ export interface StockNews {
   refreshing: boolean
 }
 
+/** Variation des votes depuis -1m ou -3m ; le score va de 1 (strong buy) à 5 (strong sell). */
+export interface VoteChange {
+  since: '-1m' | '-3m'
+  buy: number
+  hold: number
+  sell: number
+  scoreFrom: number | null
+  scoreTo: number | null
+  scoreChange: number | null
+}
+
+export interface ActionWindow {
+  days: number
+  upgrades: number
+  downgrades: number
+  initiations: number
+  maintained: number
+  targetRaised: number
+  targetLowered: number
+}
+
+export interface BrokerAction {
+  date: string
+  firm: string | null
+  action: 'upgrade' | 'downgrade' | 'init' | 'maintain' | 'reiterate'
+  fromGrade: string | null
+  toGrade: string | null
+  priorTarget: number | null
+  target: number | null
+}
+
+export interface EpsRevision {
+  period: '0q' | '+1q' | '0y' | '+1y'
+  current: number
+  change7d: number | null
+  change30d: number | null
+  change90d: number | null
+  upLast30d: number | null
+  downLast30d: number | null
+  currency: string | null
+}
+
+export interface StockRevisions {
+  votes: VoteChange[]
+  /** `null` tant que les révisions n'ont jamais été récupérées. */
+  actions: { windows: ActionWindow[]; recent: BrokerAction[] } | null
+  eps: EpsRevision[] | null
+  fetchedAt: string | null
+  refreshing: boolean
+}
+
 export interface StockPageData {
   market: string
   indices: string[]
@@ -299,6 +350,7 @@ export interface StockPageData {
   consensusTrend: ConsensusMonth[] | null
   targetRange: TargetRange | null
   news: StockNews
+  revisions: StockRevisions
 }
 
 export function fetchStock(ticker: string, signal?: AbortSignal): Promise<StockPageData> {

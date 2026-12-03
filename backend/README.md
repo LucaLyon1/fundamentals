@@ -133,10 +133,19 @@ Chaque fiche contient aussi la variation du jour : `dayChange` et `dayChangePct`
 | `consensusTrend` | Votes des analystes de `-3m` à `0m`. |
 | `targetRange` | Objectifs de cours bas, moyen, médian et haut. |
 | `news` | `{ items, fetchedAt, refreshing }` : au plus 10 articles `{ title, publisher, publishedAt, url, summary }`. |
+| `revisions` | `{ votes, actions, eps, fetchedAt, refreshing }` : révisions des analystes (spec `analyst-revisions`), détaillées ci-dessous. |
 
 Les champs `history`, `details`, `consensusTrend` et `targetRange` sont enregistrés au rafraîchissement du marché, sans appel Yahoo de plus. Ils sont vides ou `null` pour une valeur dont le marché n'a pas été rafraîchi depuis leur ajout.
 
-Les actualités sont le seul appel supplémentaire. Elles sont récupérées en arrière-plan à l'ouverture de la page, si elles manquent ou ont plus de 6 h. Après un échec, on attend 15 min avant de réessayer.
+Les actualités et les révisions sont les seuls appels supplémentaires. Les actualités sont récupérées en arrière-plan à l'ouverture de la page, si elles manquent ou ont plus de 6 h. Après un échec, on attend 15 min avant de réessayer.
+
+Le bloc `revisions` mesure comment le jugement des analystes évolue :
+
+- `votes` : votes de `0m` comparés à `-1m`, puis à `-3m`, `[{ since, buy, hold, sell, scoreFrom, scoreTo, scoreChange }]`. Buy regroupe strong buy et buy, Sell regroupe sell et strong sell ; le score va de 1 (strong buy) à 5 (strong sell). Calculé sur `consensusTrend` en cache, sans appel Yahoo.
+- `actions` : `{ windows, recent }`. `windows` décompte sur 30 puis 90 jours `{ days, upgrades, downgrades, initiations, maintained, targetRaised, targetLowered }` ; `recent` liste les 10 actions les plus récentes `{ date, firm, action, fromGrade, toGrade, priorTarget, target }`, `action` valant `upgrade`, `downgrade`, `init`, `maintain` ou `reiterate`.
+- `eps` : BPA moyen attendu par période (`0q`, `+1q`, `0y`, `+1y`) `{ period, current, change7d, change30d, change90d, upLast30d, downLast30d, currency }`. Les variations sont en %, rapportées à la valeur absolue du BPA d'avant ; `null` si celui-ci est inconnu ou nul.
+
+`actions` et `eps` valent `null` tant que les révisions n'ont jamais été récupérées. `RevisionsFetcher` (`revisions.py`) les récupère en arrière-plan à l'ouverture de la page (`download_revisions` : `upgrades_downgrades` et le module `earningsTrend` de Yahoo), si elles manquent ou ont plus de 24 h, une valeur à la fois, avec `with_retry`. Après un échec, le cache reste servi et on attend 15 min avant de réessayer. Le cache est la table `analyst_revisions` ; le rafraîchissement des marchés n'y touche pas.
 
 ```powershell
 curl "http://127.0.0.1:8000/api/stocks/AAPL"

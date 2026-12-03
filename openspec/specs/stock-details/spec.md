@@ -7,7 +7,7 @@ Sert, pour une valeur donnée, tout ce qu'affiche sa page individuelle : sa fich
 ## Requirements
 
 ### Requirement: Endpoint d'une valeur
-Le système SHALL exposer `GET /api/stocks/{ticker}`, où `ticker` est le ticker Yahoo d'un constituant de l'univers. La réponse contient `market`, `indices`, `lastRefreshedAt`, `refreshing`, `stock` (la fiche, identique à celle de la liste de l'indice), `history`, `details`, `consensusTrend`, `targetRange` et `news` (spec `stock-news`). Un ticker absent de l'univers donne une erreur 404.
+Le système SHALL exposer `GET /api/stocks/{ticker}`, où `ticker` est le ticker Yahoo d'un constituant de l'univers. La réponse contient `market`, `indices`, `lastRefreshedAt`, `refreshing`, `stock` (la fiche, identique à celle de la liste de l'indice), `history`, `details`, `consensusTrend`, `targetRange`, `news` (spec `stock-news`) et `revisions` (spec `analyst-revisions`). Un ticker absent de l'univers donne une erreur 404.
 
 #### Scenario: Valeur connue
 - **WHEN** un client appelle `GET /api/stocks/AAPL`

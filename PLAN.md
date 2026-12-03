@@ -124,7 +124,7 @@ Un champ manquant vaut `null` et ne fait jamais échouer la fiche.
 
 | Endpoint | Réponse |
 |---|---|
-| `GET /api/stocks/{ticker}` | `{ market, indices, lastRefreshedAt, refreshing, stock, history, details, consensusTrend, targetRange, news }` : tout ce qu'affiche la page d'une valeur. |
+| `GET /api/stocks/{ticker}` | `{ market, indices, lastRefreshedAt, refreshing, stock, history, details, consensusTrend, targetRange, news, revisions }` : tout ce qu'affiche la page d'une valeur. Les actualités (6 h) et les révisions des analystes (24 h, table `analyst_revisions`) sont récupérées en arrière-plan à l'ouverture de la page. |
 
 - **`history`**, **`details`**, **`consensusTrend`** et **`targetRange`** : clôtures des 6 derniers mois, données approfondies (croissance, marges, ROE, dette, trésorerie, free cash flow, bêta, plus haut et plus bas sur 52 semaines), votes des 4 derniers mois et fourchette des objectifs.
   - Ils sont enregistrés au rafraîchissement du marché, à partir des réponses Yahoo déjà téléchargées : aucun appel de plus.
@@ -213,8 +213,9 @@ Un champ manquant vaut `null` et ne fait jamais échouer la fiche.
 | 10 | `add-macro-dashboard` | Onglet Macro (`/macro`, dernier onglet) : 26 séries de marché (indices, taux, devises, matières premières, risque) et 10 indicateurs économiques (croissance, inflation, taux directeurs), avec variations, courbes et infobulles. Deuxième source de données : FRED. | **Fait** (archivé le 2026-12-02) |
 | 11 | `add-market-news` | Onglet News (`/news`, en anglais) : agrégation marché (proxies Yahoo + RSS), déduplication, scoring Jev/déterministe, cache SQLite 2 h, liens vers `/valeur/{ticker}` et passerelle Terminal. | **Fait** (archivé le 2026-12-02) |
 | 12 | `add-ai-terminal` | Onglet Terminal (`/terminal`, dernier onglet) : espace conversationnel où Jev route chaque demande et choisit les cartes, et où trois agents Claude (Analyst, Economist, Trader Mentor) analysent des faits issus du cache. Canvas de cartes typées (faits vérifiés ou opinion IA), épinglage et élagage, vues sauvegardées, passerelles depuis une valeur, le Screener, Macro et News. | **Fait** (archivé le 2026-12-02) |
-| 13 | `add-specialist-agents` | Trois spécialistes remplacent les agents du Terminal : Market Strategist, Financial Analyst et Technical Analyst (expérimental), chacun avec identité, profil de routage et routine. Cartes Largeur de marché et Indicateurs techniques ; tableaux limités aux valeurs demandées. | **En cours** |
-| 14 | `add-agent-visuals` | Visuels des spécialistes : bibliothèque de modèles par spécialiste, choix par System One, grammaire déclarative validée, modèles créés à la volée avec carte de chargement et approbation de l'utilisateur. DCF calculé en Python sur les hypothèses du Financial Analyst. | **En cours** |
+| 13 | `add-specialist-agents` | Trois spécialistes remplacent les agents du Terminal : Market Strategist, Financial Analyst et Technical Analyst (expérimental), chacun avec identité, profil de routage et routine. Cartes Largeur de marché et Indicateurs techniques ; tableaux limités aux valeurs demandées. | **Fait** (archivé le 2026-12-03) |
+| 14 | `add-agent-visuals` | Visuels des spécialistes : bibliothèque de modèles par spécialiste, choix par System One, grammaire déclarative validée, modèles créés à la volée avec carte de chargement et approbation de l'utilisateur. DCF calculé en Python sur les hypothèses du Financial Analyst. | **Fait** (archivé le 2026-12-03) |
+| 15 | `add-analyst-revisions` | Section « Révisions des analystes » de la page d'une valeur : variation des votes depuis 1 et 3 mois, actions des courtiers sur 30 et 90 jours (relèvements, abaissements, objectifs), révisions du BPA attendu sur 7, 30 et 90 jours. Récupérées à la demande, gardées 24 h. | **Fait** (archivé le 2026-12-03, essai réel à faire) |
 | Plus tard | | Calendrier des publications économiques (source candidate : l'export hebdomadaire de Forex Factory, sans le chiffre publié et sans licence documentée), baskets sur mesure (filtres, thèmes, chat IA), page d'une valeur enrichie (profil, autres périodes, états financiers), portefeuilles, comptes et profils | |
 
 ## Points d'attention
@@ -231,5 +232,5 @@ Un champ manquant vaut `null` et ne fait jamais échouer la fiche.
 - Changes archivés (proposition, design, tâches) : [openspec/changes/archive/](openspec/changes/archive/)
 - Backend : [backend/README.md](backend/README.md)
 - Frontend : [frontend/README.md](frontend/README.md)
-- Change en cours, à archiver : [add-ai-terminal](openspec/changes/add-ai-terminal/) (n° 12).
+- Changes proposés, à revoir avant application depuis les visuels des spécialistes : [add-basket-analytics](openspec/changes/add-basket-analytics/), [add-product-structurer](openspec/changes/add-product-structurer/).
 - Direction artistique : [DESIGN.md](DESIGN.md)

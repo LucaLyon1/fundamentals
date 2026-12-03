@@ -193,6 +193,17 @@ describe('page de la valeur', () => {
   })
 })
 
+describe('révisions des analystes', () => {
+  it('ordre des sections : sous le graphique et le consensus, au-dessus des données approfondies', async () => {
+    openAt('/valeur/AAPL', { [AAPL]: page() })
+    const revisions = await screen.findByRole('heading', { name: 'Révisions des analystes' })
+    const order = [...document.querySelectorAll('.stock-page > *')]
+    const index = (el: Element) => order.findIndex((n) => n.contains(el))
+    expect(index(revisions)).toBe(index(document.querySelector('.stock-columns')!) + 1)
+    expect(index(screen.getByRole('heading', { name: 'Données approfondies' }))).toBe(index(revisions) + 1)
+  })
+})
+
 describe('actualités', () => {
   const ITEM = {
     title: 'Apple gains smartphone share', publisher: 'Yahoo Finance', publishedAt: '2026-11-27T13:41:00Z',
@@ -231,6 +242,21 @@ describe('actualités', () => {
     const done = stockCalls()
     await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3))
     expect(stockCalls()).toBe(done)
+  })
+
+  it('révisions qui arrivent : interrogation jusqu’à la fin, puis plus de requête', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let calls = 0
+    const loading = { votes: [], actions: null, eps: null, fetchedAt: null, refreshing: true }
+    const fetchMock = openAt('/valeur/AAPL', {
+      [AAPL]: () => (++calls < 3 ? page({ revisions: loading }) : page()),
+    })
+    await screen.findByRole('heading', { name: /Apple Inc./ })
+    await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2))
+    const stockCalls = () => fetchMock.mock.calls.filter((c) => c[0] === AAPL).length
+    await waitFor(() => expect(stockCalls()).toBe(3))
+    await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3))
+    expect(stockCalls()).toBe(3)
   })
 
   it('départ de la page : plus de requête pour la valeur', async () => {

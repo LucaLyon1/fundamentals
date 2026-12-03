@@ -30,6 +30,18 @@ export function epsTone(v: number | null): Tone | null {
   return v < 0 ? 'bad' : 'neutral'
 }
 
+/** Variation du BPA attendu (%) : très favorable dès 5, favorable dès 1, défavorable à −1, très défavorable à −5. */
+export const EPS_REVISION_BANDS = { veryGood: 5, good: 1, bad: -1, veryBad: -5 } as const
+
+export function epsRevisionTone(v: number | null): Tone | null {
+  if (v == null) return null
+  if (v >= EPS_REVISION_BANDS.veryGood) return 'very-good'
+  if (v >= EPS_REVISION_BANDS.good) return 'good'
+  if (v > EPS_REVISION_BANDS.bad) return 'neutral'
+  if (v > EPS_REVISION_BANDS.veryBad) return 'bad'
+  return 'very-bad'
+}
+
 export function upsideTone(v: number | null): Tone | null {
   if (v == null) return null
   if (v >= UPSIDE_BANDS.veryGood) return 'very-good'

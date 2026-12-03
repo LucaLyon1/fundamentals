@@ -9,20 +9,24 @@ from app.main import create_app
 from app.models import StockSnapshot
 from app.news import NewsFetcher
 from app.refresh import Refresher
+from app.revisions import RevisionsFetcher
 from tests.conftest import FakeFetch, make_universe
 from tests.test_news import ITEM, FakeNews
+from tests.test_revisions import FakeSource
 
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
 
 
-def setup(tmp_path, base_quote, news=None, block_market=False):
+def setup(tmp_path, base_quote, news=None, block_market=False, revisions=None):
     universe = make_universe(["AAPL", "JPM"], ["AAPL", "ASML"])
     cache = Cache(tmp_path / "c.sqlite3")
     fetch = FakeFetch(base_quote, block_after=0 if block_market else None)
     refresher = Refresher(universe, cache, fetch=fetch, sleep=lambda s: None, clock=lambda: NOW)
     news = news or FakeNews()
     fetcher = NewsFetcher(cache, fetch=news, sleep=lambda s: None, clock=lambda: NOW)
-    client = TestClient(create_app(universe, cache, refresher, clock=lambda: NOW, news_fetcher=fetcher))
+    revisions = RevisionsFetcher(cache, fetch=revisions or FakeSource(), sleep=lambda s: None, clock=lambda: NOW)
+    client = TestClient(create_app(universe, cache, refresher, clock=lambda: NOW, news_fetcher=fetcher,
+                                   revisions_fetcher=revisions))
     return client, cache, refresher, fetcher, fetch
 
 
@@ -83,3 +87,25 @@ def test_first_opening_news_scenario(tmp_path, base_quote):
     assert body["news"]["refreshing"] is False
     assert body["news"]["items"][0]["title"] == ITEM["title"]
     assert body["news"]["items"][0]["publishedAt"] == "2026-11-27T12:00:00Z"
+
+
+def test_revisions_block(tmp_path, base_quote):
+    source = FakeSource(block=True)
+    client, cache, refresher, *_ = setup(tmp_path, base_quote, revisions=source)
+    refresher.refresh_now("us")
+    assert source.calls == 0  # le rafraîchissement du marché ne récupère aucune révision
+    body = client.get("/api/stocks/AAPL").json()
+    revisions = body["revisions"]
+    assert set(revisions) == {"votes", "actions", "eps", "fetchedAt", "refreshing"}
+    assert revisions["actions"] is None and revisions["eps"] is None and revisions["refreshing"] is True
+    # Les votes sont calculés sur le consensusTrend en cache, sans attendre la récupération.
+    assert [v["since"] for v in revisions["votes"]] == ["-1m", "-3m"]
+    assert set(revisions["votes"][0]) == {"since", "buy", "hold", "sell", "scoreFrom", "scoreTo", "scoreChange"}
+    source.release.set()
+    wait(lambda: not client.get("/api/stocks/AAPL").json()["revisions"]["refreshing"])
+    revisions = client.get("/api/stocks/AAPL").json()["revisions"]
+    assert revisions["actions"]["recent"][0]["action"] == "upgrade"
+    assert revisions["actions"]["windows"][0]["targetRaised"] == 1
+    assert revisions["eps"][0] == {"period": "0y", "current": 6.2, "change7d": 0.0, "change30d": 3.33,
+                                   "change90d": 6.9, "upLast30d": 5, "downLast30d": 1, "currency": "USD"}
+    assert source.calls == 1
