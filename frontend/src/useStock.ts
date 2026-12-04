@@ -33,7 +33,7 @@ export function useStock(ticker: string) {
         const data = await fetchStock(ticker, controller.signal)
         if (!active) return
         setState({ data, error: null, notFound: false })
-        if (data.refreshing || data.news.refreshing || data.revisions.refreshing) timer = setTimeout(load, POLL_INTERVAL_MS)
+        if (data.refreshing || data.news.refreshing) timer = setTimeout(load, POLL_INTERVAL_MS)
       } catch (e) {
         if (!active || (e as Error).name === 'AbortError') return
         if (e instanceof ApiError && e.status === 404) setState({ data: null, error: null, notFound: true })

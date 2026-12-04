@@ -2,7 +2,7 @@
 from datetime import date, datetime
 from typing import Annotated, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 from app.markets import MARKETS
@@ -403,39 +403,6 @@ class NewsOut(ApiModel):
 
 # --- Révisions des analystes (spec analyst-revisions) ----------------------------
 
-EpsPeriod = Literal["0q", "+1q", "0y", "+1y"]
-
-
-class BrokerActionRecord(ApiModel):
-    """Action d'un courtier telle que Yahoo la donne (code `up`, `down`, `init`, `main` ou `reit`)."""
-    date: date
-    firm: str | None = None
-    action: Literal["up", "down", "init", "main", "reit"]
-    from_grade: str | None = None
-    to_grade: str | None = None
-    prior_target: float | None = None
-    target: float | None = None
-
-
-class EpsTrendRecord(ApiModel):
-    """BPA moyen attendu d'une période, actuel et d'il y a 7, 30 et 90 jours."""
-    period: EpsPeriod
-    current: float
-    ago7d: float | None = None
-    ago30d: float | None = None
-    ago90d: float | None = None
-    up_last30d: int | None = None
-    down_last30d: int | None = None
-    currency: str | None = None
-
-
-class RevisionsRecord(ApiModel):
-    """Révisions en cache d'une valeur (table `analyst_revisions`)."""
-    actions: list[BrokerActionRecord]
-    eps: list[EpsTrendRecord]
-    fetched_at: datetime
-
-
 class VoteChange(ApiModel):
     since: Literal["-1m", "-2m", "-3m"]
     buy: int
@@ -446,49 +413,8 @@ class VoteChange(ApiModel):
     score_change: float | None
 
 
-class ActionWindow(ApiModel):
-    days: int
-    upgrades: int
-    downgrades: int
-    initiations: int
-    maintained: int
-    target_raised: int
-    target_lowered: int
-
-
-class BrokerAction(ApiModel):
-    date: date
-    firm: str | None
-    action: Literal["upgrade", "downgrade", "init", "maintain", "reiterate"]
-    from_grade: str | None
-    to_grade: str | None
-    prior_target: float | None
-    target: float | None
-
-
-class BrokerActionsOut(ApiModel):
-    windows: list[ActionWindow]
-    recent: list[BrokerAction]
-
-
-class EpsRevision(ApiModel):
-    period: EpsPeriod
-    current: float
-    # to_camel écrirait « change7D », « upLast30D »
-    change7d: float | None = Field(alias="change7d")
-    change30d: float | None = Field(alias="change30d")
-    change90d: float | None = Field(alias="change90d")
-    up_last30d: int | None = Field(alias="upLast30d")
-    down_last30d: int | None = Field(alias="downLast30d")
-    currency: str | None
-
-
 class RevisionsOut(ApiModel):
     votes: list[VoteChange]
-    actions: BrokerActionsOut | None
-    eps: list[EpsRevision] | None
-    fetched_at: datetime | None
-    refreshing: bool
 
 
 class StockPageOut(ApiModel):
@@ -513,9 +439,19 @@ MacroSource = Literal["yahoo", "fred", "shiller"]
 MarketUnit = Literal["price", "index", "rate", "spread"]
 
 
+HISTORY_DIGITS = 6  # chiffres significatifs d'un point de courbe : assez pour un tracé, sans bruit de flottant
+
+
 class MacroPoint(ApiModel):
     date: date
     value: float
+
+    @field_validator("value")
+    @classmethod
+    def _rounded(cls, v: float) -> float:
+        """Point de courbe arrondi (7344.72998046875 → 7344.73, 5596.099999999999 → 5596.1) : allège la réponse.
+        Le dernier niveau, les variations et les calculs gardent leur précision."""
+        return float(f"{v:.{HISTORY_DIGITS}g}")
 
 
 class MarketSeriesOut(ApiModel):

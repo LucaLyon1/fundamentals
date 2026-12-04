@@ -244,21 +244,6 @@ describe('actualités', () => {
     expect(stockCalls()).toBe(done)
   })
 
-  it('révisions qui arrivent : interrogation jusqu’à la fin, puis plus de requête', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    let calls = 0
-    const loading = { votes: [], actions: null, eps: null, fetchedAt: null, refreshing: true }
-    const fetchMock = openAt('/valeur/AAPL', {
-      [AAPL]: () => (++calls < 3 ? page({ revisions: loading }) : page()),
-    })
-    await screen.findByRole('heading', { name: /Apple Inc./ })
-    await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2))
-    const stockCalls = () => fetchMock.mock.calls.filter((c) => c[0] === AAPL).length
-    await waitFor(() => expect(stockCalls()).toBe(3))
-    await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3))
-    expect(stockCalls()).toBe(3)
-  })
-
   it('départ de la page : plus de requête pour la valeur', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const fetchMock = openAt('/valeur/AAPL', { [AAPL]: page({ news: { items: [], fetchedAt: null, refreshing: true } }) })

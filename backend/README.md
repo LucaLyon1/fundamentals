@@ -133,19 +133,13 @@ Chaque fiche contient aussi la variation du jour : `dayChange` et `dayChangePct`
 | `consensusTrend` | Votes des analystes de `-3m` à `0m`. |
 | `targetRange` | Objectifs de cours bas, moyen, médian et haut. |
 | `news` | `{ items, fetchedAt, refreshing }` : au plus 10 articles `{ title, publisher, publishedAt, url, summary }`. |
-| `revisions` | `{ votes, actions, eps, fetchedAt, refreshing }` : révisions des analystes (spec `analyst-revisions`), détaillées ci-dessous. |
+| `revisions` | `{ votes }` : variation des votes des analystes (spec `analyst-revisions`), détaillée ci-dessous. |
 
 Les champs `history`, `details`, `consensusTrend` et `targetRange` sont enregistrés au rafraîchissement du marché, sans appel Yahoo de plus. Ils sont vides ou `null` pour une valeur dont le marché n'a pas été rafraîchi depuis leur ajout.
 
-Les actualités et les révisions sont les seuls appels supplémentaires. Les actualités sont récupérées en arrière-plan à l'ouverture de la page, si elles manquent ou ont plus de 6 h. Après un échec, on attend 15 min avant de réessayer.
+Les actualités sont le seul appel supplémentaire. Elles sont récupérées en arrière-plan à l'ouverture de la page, si elles manquent ou ont plus de 6 h. Après un échec, on attend 15 min avant de réessayer.
 
-Le bloc `revisions` mesure comment le jugement des analystes évolue :
-
-- `votes` : votes de `0m` comparés à `-1m`, `-2m` puis `-3m`, `[{ since, buy, hold, sell, scoreFrom, scoreTo, scoreChange }]`. Buy regroupe strong buy et buy, Sell regroupe sell et strong sell ; le score va de 1 (strong buy) à 5 (strong sell). Calculé sur `consensusTrend` en cache, sans appel Yahoo.
-- `actions` : `{ windows, recent }`. `windows` décompte sur 30 puis 90 jours `{ days, upgrades, downgrades, initiations, maintained, targetRaised, targetLowered }` ; `recent` liste les 10 actions les plus récentes `{ date, firm, action, fromGrade, toGrade, priorTarget, target }`, `action` valant `upgrade`, `downgrade`, `init`, `maintain` ou `reiterate`.
-- `eps` : BPA moyen attendu par période (`0q`, `+1q`, `0y`, `+1y`) `{ period, current, change7d, change30d, change90d, upLast30d, downLast30d, currency }`. Les variations sont en %, rapportées à la valeur absolue du BPA d'avant ; `null` si celui-ci est inconnu ou nul.
-
-`actions` et `eps` valent `null` tant que les révisions n'ont jamais été récupérées. `RevisionsFetcher` (`revisions.py`) les récupère en arrière-plan à l'ouverture de la page (`download_revisions` : `upgrades_downgrades` et le module `earningsTrend` de Yahoo), si elles manquent ou ont plus de 24 h, une valeur à la fois, avec `with_retry`. Après un échec, le cache reste servi et on attend 15 min avant de réessayer. Le cache est la table `analyst_revisions` ; le rafraîchissement des marchés n'y touche pas.
+Le bloc `revisions` mesure comment le jugement des analystes évolue. `votes` compare les votes de `0m` à `-1m`, `-2m` puis `-3m`, `[{ since, buy, hold, sell, scoreFrom, scoreTo, scoreChange }]`. Buy regroupe strong buy et buy, Sell regroupe sell et strong sell ; le score va de 1 (strong buy) à 5 (strong sell). Il est calculé sur `consensusTrend` en cache, sans appel Yahoo. Les actions des courtiers et les révisions du BPA attendu ne sont plus récupérées ; l'ancienne table `analyst_revisions` est supprimée à l'ouverture du cache.
 
 ```powershell
 curl "http://127.0.0.1:8000/api/stocks/AAPL"
@@ -439,7 +433,7 @@ Aucune valeur n'échoue de façon systématique : les 577 tickers des CSV ont to
 - 5 groupes de séries de marché (30 séries) ;
 - 4 groupes d'indicateurs économiques (14 indicateurs).
 
-La réponse pèse environ 540 Ko : 285 Ko pour les historiques de marché sur 1 an, et 236 Ko pour la valorisation, dont l'historique complet du CAPE (1 751 mois) et de l'Excess CAPE Yield.
+La réponse pèse environ 490 Ko : 284 Ko pour les historiques de marché sur 1 an, et 185 Ko pour la valorisation, dont l'historique complet du CAPE (1 751 mois) et de l'Excess CAPE Yield. Chaque point de courbe est arrondi à 6 chiffres significatifs ; le dernier niveau et les variations gardent leur précision.
 
 - **Série de marché** : `id`, `label`, `source` (`yahoo` ou `fred`), `unit`, `last`, `lastDate`, les variations `change1d`, `change1w`, `change1m`, `changeYtd`, `change1y`, `history` (1 an de `{ date, value }`), `dataStatus` et `asOf`.
   - `unit` vaut `price` (cours) ou `index` (VIX), avec des variations en % ; ou `rate` (taux, niveau en %) ou `spread` (écart de taux, niveau en points de %), avec des variations en points de base.

@@ -299,44 +299,8 @@ export interface VoteChange {
   scoreChange: number | null
 }
 
-export interface ActionWindow {
-  days: number
-  upgrades: number
-  downgrades: number
-  initiations: number
-  maintained: number
-  targetRaised: number
-  targetLowered: number
-}
-
-export interface BrokerAction {
-  date: string
-  firm: string | null
-  action: 'upgrade' | 'downgrade' | 'init' | 'maintain' | 'reiterate'
-  fromGrade: string | null
-  toGrade: string | null
-  priorTarget: number | null
-  target: number | null
-}
-
-export interface EpsRevision {
-  period: '0q' | '+1q' | '0y' | '+1y'
-  current: number
-  change7d: number | null
-  change30d: number | null
-  change90d: number | null
-  upLast30d: number | null
-  downLast30d: number | null
-  currency: string | null
-}
-
 export interface StockRevisions {
   votes: VoteChange[]
-  /** `null` tant que les révisions n'ont jamais été récupérées. */
-  actions: { windows: ActionWindow[]; recent: BrokerAction[] } | null
-  eps: EpsRevision[] | null
-  fetchedAt: string | null
-  refreshing: boolean
 }
 
 export interface StockPageData {

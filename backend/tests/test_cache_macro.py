@@ -80,3 +80,12 @@ def test_table_created_on_existing_database(tmp_path):
     c = Cache(path)
     c.write_macro_series(market())
     assert "us10y" in c.read_macro()[0]
+
+
+def test_history_points_are_rounded():
+    # Six chiffres significatifs : le bruit des flottants disparaît, la valeur utile reste.
+    assert MacroPoint(date=date(2026, 11, 30), value=7344.72998046875).value == 7344.73
+    assert MacroPoint(date=date(2026, 11, 30), value=5596.099999999999).value == 5596.1
+    assert MacroPoint(date=date(2026, 11, 30), value=1.0834512).value == 1.08345
+    assert MacroPoint(date=date(2026, 11, 30), value=-0.4071234).value == -0.407123
+    assert MacroPoint(date=date(2026, 11, 30), value=91234.567).value == 91234.6

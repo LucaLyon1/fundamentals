@@ -160,15 +160,11 @@ La section Actualités SHALL lister `news.items`. Chaque article montre son titr
 - **THEN** la section indique « Aucune actualité récente »
 
 ### Requirement: Chargement de la page
-Tant que la dernière réponse a `refreshing` = `true`, `news.refreshing` = `true` ou `revisions.refreshing` = `true`, la page SHALL redemander l'endpoint de la valeur toutes les 2,5 s, et mettre à jour ses sections. L'interrogation s'arrête quand les trois valent `false`, ou quand l'utilisateur quitte la page.
+Tant que la dernière réponse a `refreshing` = `true` ou `news.refreshing` = `true`, la page SHALL redemander l'endpoint de la valeur toutes les 2,5 s, et mettre à jour ses sections. L'interrogation s'arrête quand les deux valent `false`, ou quand l'utilisateur quitte la page.
 
 #### Scenario: Actualités qui arrivent
 - **WHEN** la page s'ouvre avec `news.refreshing` = `true`
 - **THEN** la page interroge l'API jusqu'à ce que `news.refreshing` vaille `false`, puis affiche les articles sans action de l'utilisateur
-
-#### Scenario: Révisions qui arrivent
-- **WHEN** la page s'ouvre avec `revisions.refreshing` = `true`, alors que `refreshing` et `news.refreshing` valent `false`
-- **THEN** la page interroge l'API jusqu'à ce que `revisions.refreshing` vaille `false`, puis affiche les révisions sans action de l'utilisateur
 
 #### Scenario: Départ de la page
 - **WHEN** l'utilisateur revient au tableau pendant une interrogation

@@ -25,11 +25,11 @@ from app.macro import (
 from app.markets import MARKETS, Index, Universe, find_market, load_universe
 from app.models import (
     IndexCalendarOut, IndexOut, IndexSectorsOut, IndexStocksOut, MarketNewsItemOut, MarketNewsOut, MarketOut,
-    NewsCategory, NewsTickerOut, RecommendationLabel, StockPageOut, StockSnapshot, DeepCoverageOut, EconomyGroupOut, MacroOut, MarketGroupOut, ValuationGroupOut,
+    NewsCategory, NewsTickerOut, RecommendationLabel, RevisionsOut, StockPageOut, StockSnapshot, DeepCoverageOut, EconomyGroupOut, MacroOut, MarketGroupOut, ValuationGroupOut,
     ScreenerOut, ScreenerQuery, TerminalStreamRequest, UniverseOut, UniverseStatusOut,
 )
 from app.news import NewsFetcher
-from app.revisions import RevisionsFetcher
+from app.revisions import vote_changes
 from app.refresh import MacroRefresher, MarketNewsRefresher, Refresher, UniverseRefresher, utcnow
 from app.screener import screen, screener_rows, sort_rows
 from app.sectors import sector_stats
@@ -90,7 +90,6 @@ def create_app(
     refresher: Refresher | None = None,
     clock: Callable[[], datetime] = utcnow,
     news_fetcher: NewsFetcher | None = None,
-    revisions_fetcher: RevisionsFetcher | None = None,
     universe_refresher: UniverseRefresher | None = None,
     trickle: DeepTrickle | None = None,
     macro_refresher: MacroRefresher | None = None,
@@ -102,7 +101,6 @@ def create_app(
     cache = cache or Cache()
     refresher = refresher or Refresher(universe, cache)
     news_fetcher = news_fetcher or NewsFetcher(cache)
-    revisions_fetcher = revisions_fetcher or RevisionsFetcher(cache)
     universe_refresher = universe_refresher or UniverseRefresher(universe, cache)
     macro_refresher = macro_refresher or MacroRefresher(cache)
     market_news_refresher = market_news_refresher or MarketNewsRefresher(universe, cache)
@@ -261,7 +259,7 @@ def create_app(
             consensus_trend=record.consensus_trend if record else None,
             target_range=record.target_range if record else None,
             news=news_fetcher.news_for(ticker),
-            revisions=revisions_fetcher.revisions_for(ticker, record.consensus_trend if record else None),
+            revisions=RevisionsOut(votes=vote_changes(record.consensus_trend if record else None)),
         )
 
     @app.get("/api/universe", response_model=UniverseOut)

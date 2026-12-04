@@ -124,7 +124,7 @@ Un champ manquant vaut `null` et ne fait jamais échouer la fiche.
 
 | Endpoint | Réponse |
 |---|---|
-| `GET /api/stocks/{ticker}` | `{ market, indices, lastRefreshedAt, refreshing, stock, history, details, consensusTrend, targetRange, news, revisions }` : tout ce qu'affiche la page d'une valeur. Les actualités (6 h) et les révisions des analystes (24 h, table `analyst_revisions`) sont récupérées en arrière-plan à l'ouverture de la page. |
+| `GET /api/stocks/{ticker}` | `{ market, indices, lastRefreshedAt, refreshing, stock, history, details, consensusTrend, targetRange, news, revisions }` : tout ce qu'affiche la page d'une valeur. Les actualités (6 h) sont récupérées en arrière-plan à l'ouverture de la page ; les révisions (`{ votes }`) sont calculées sur le cache. |
 
 - **`history`**, **`details`**, **`consensusTrend`** et **`targetRange`** : clôtures des 6 derniers mois, données approfondies (croissance, marges, ROE, dette, trésorerie, free cash flow, bêta, plus haut et plus bas sur 52 semaines), votes des 4 derniers mois et fourchette des objectifs.
   - Ils sont enregistrés au rafraîchissement du marché, à partir des réponses Yahoo déjà téléchargées : aucun appel de plus.

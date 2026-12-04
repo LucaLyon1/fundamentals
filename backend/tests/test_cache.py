@@ -152,3 +152,16 @@ def test_read_all_runs_one_query_each(tmp_path, monkeypatch):
     monkeypatch.setattr(c, "_connect", tracing)
     assert len(c.read_all_snapshots()) == 30 and len(c.read_all_details()) == 30
     assert len(queries) == 2
+
+
+def test_abandoned_revisions_table_is_dropped(tmp_path):
+    # Actions des courtiers et BPA attendus ne sont plus récupérés : leur cache disparaît à l'ouverture.
+    import sqlite3
+    from contextlib import closing
+    path = tmp_path / "old.sqlite3"
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("CREATE TABLE analyst_revisions (ticker TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+    Cache(path)
+    with closing(sqlite3.connect(path)) as conn:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert "analyst_revisions" not in tables

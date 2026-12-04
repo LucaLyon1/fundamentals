@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from app.models import (
-    EconomySeriesOut, FxOut, MarketNewsItemOut, MarketSeriesOut, NewsRecord, RevisionsRecord, StockDetailsRecord, StockSnapshot,
+    EconomySeriesOut, FxOut, MarketNewsItemOut, MarketSeriesOut, NewsRecord, StockDetailsRecord, StockSnapshot,
     UniverseQuote, ValuationSeriesOut,
 )
 
@@ -49,10 +49,8 @@ CREATE TABLE IF NOT EXISTS news (
     ticker TEXT PRIMARY KEY,
     payload TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS analyst_revisions (
-    ticker TEXT PRIMARY KEY,
-    payload TEXT NOT NULL
-);
+-- Actions des courtiers et BPA attendus, plus affichés : cache abandonné.
+DROP TABLE IF EXISTS analyst_revisions;
 CREATE TABLE IF NOT EXISTS visual_templates (
     id TEXT PRIMARY KEY,
     agent TEXT NOT NULL,
@@ -203,19 +201,6 @@ class Cache:
         with closing(self._connect()) as conn, conn:
             conn.execute(
                 "INSERT INTO news (ticker, payload) VALUES (?, ?) "
-                "ON CONFLICT (ticker) DO UPDATE SET payload = excluded.payload",
-                (ticker, record.model_dump_json()),
-            )
-
-    def read_revisions(self, ticker: str) -> RevisionsRecord | None:
-        with closing(self._connect()) as conn:
-            row = conn.execute("SELECT payload FROM analyst_revisions WHERE ticker = ?", (ticker,)).fetchone()
-        return RevisionsRecord.model_validate_json(row[0]) if row else None
-
-    def write_revisions(self, ticker: str, record: RevisionsRecord) -> None:
-        with closing(self._connect()) as conn, conn:
-            conn.execute(
-                "INSERT INTO analyst_revisions (ticker, payload) VALUES (?, ?) "
                 "ON CONFLICT (ticker) DO UPDATE SET payload = excluded.payload",
                 (ticker, record.model_dump_json()),
             )
