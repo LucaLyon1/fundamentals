@@ -1,7 +1,7 @@
 /** État du Terminal : application des événements du flux (fonction pure) et lecture du flux SSE. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseSseBlock, streamTerminal } from './api'
-import { fundamentalsCard, kpiCard, macroCard, thesisCard, visualCard } from './terminal-test-utils'
+import { basketCard, dropScreenCard, fundamentalsCard, kpiCard, macroCard, thesisCard, visualCard } from './terminal-test-utils'
 import type { TerminalEvent } from './terminalTypes'
 import { applyEvent, EMPTY_TERMINAL, groupCards, newTurn, type TerminalState } from './useTerminal'
 
@@ -38,6 +38,11 @@ describe('applyEvent', () => {
     expect(ids(groupCards(cards, null))).toEqual({
       stocks: ['fundamentals-aapl'], opinion: ['analyst-asml'], facts: ['kpi-msft'], pinned: ['macro-context'], earlier: [],
     })
+  })
+
+  it('groupe « Valeurs » : screening, panier, puis fondamentaux, quel que soit l’ordre d’arrivée', () => {
+    const cards = [fundamentalsCard(), kpiCard(), basketCard(), dropScreenCard()]
+    expect(groupCards(cards, null).stocks.map((c) => c.type)).toEqual(['DropScreenCard', 'BasketCard', 'FundamentalsTableCard'])
   })
 
   it('un tour de modification garde les cartes du tour précédent comme cartes actuelles', () => {

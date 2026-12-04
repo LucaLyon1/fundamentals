@@ -28,7 +28,7 @@ uvicorn app.main:app --reload
 ```powershell
 python -m app.cli refresh us        # ou europe, asia, all
 python -m app.cli refresh universe  # couche légère des 542 valeurs, par appels groupés
-python -m app.cli refresh macro     # 36 séries macro (Yahoo et FRED)
+python -m app.cli refresh macro     # 49 séries macro (Yahoo, FRED et Robert Shiller)
 ```
 
 Cette commande ignore la fraîcheur du cache et attend la fin du rafraîchissement. Elle affiche ensuite le nombre de valeurs réussies et le nombre de valeurs en échec, par marché (ou pour l'univers, ou les séries macro). Son code de sortie vaut 1 s'il y a au moins un échec.
@@ -141,7 +141,7 @@ Les actualités et les révisions sont les seuls appels supplémentaires. Les ac
 
 Le bloc `revisions` mesure comment le jugement des analystes évolue :
 
-- `votes` : votes de `0m` comparés à `-1m`, puis à `-3m`, `[{ since, buy, hold, sell, scoreFrom, scoreTo, scoreChange }]`. Buy regroupe strong buy et buy, Sell regroupe sell et strong sell ; le score va de 1 (strong buy) à 5 (strong sell). Calculé sur `consensusTrend` en cache, sans appel Yahoo.
+- `votes` : votes de `0m` comparés à `-1m`, `-2m` puis `-3m`, `[{ since, buy, hold, sell, scoreFrom, scoreTo, scoreChange }]`. Buy regroupe strong buy et buy, Sell regroupe sell et strong sell ; le score va de 1 (strong buy) à 5 (strong sell). Calculé sur `consensusTrend` en cache, sans appel Yahoo.
 - `actions` : `{ windows, recent }`. `windows` décompte sur 30 puis 90 jours `{ days, upgrades, downgrades, initiations, maintained, targetRaised, targetLowered }` ; `recent` liste les 10 actions les plus récentes `{ date, firm, action, fromGrade, toGrade, priorTarget, target }`, `action` valant `upgrade`, `downgrade`, `init`, `maintain` ou `reiterate`.
 - `eps` : BPA moyen attendu par période (`0q`, `+1q`, `0y`, `+1y`) `{ period, current, change7d, change30d, change90d, upLast30d, downLast30d, currency }`. Les variations sont en %, rapportées à la valeur absolue du BPA d'avant ; `null` si celui-ci est inconnu ou nul.
 
@@ -263,7 +263,7 @@ Le détail des champs d'une fiche est dans `/docs`, et le comportement attendu d
 
 L'onglet Terminal (spec `ai-terminal`) combine deux moteurs :
 
-- **System One** prend les décisions rapides, en un appel parallèle à chaque étape : intention et spécialistes à lancer, besoin de données, besoin de pairs (`wants_peers`), maintien de chaque carte non épinglée (élaguée sous 0,45), puis inclusion, priorité et densité de chaque carte candidate. Le moteur est **Laya** (modèle local, par défaut) ou **TypeSafe Jev** (API hébergée), au choix par `SYSTEM_ONE`. Les deux reçoivent les mêmes questions (`noul`, `choice`, `score`) ; le scoring des news utilise le même moteur.
+- **System One** prend les décisions rapides, en un appel parallèle à chaque étape : intention et spécialistes à lancer, besoin de données, besoin de pairs (`wants_peers`), maintien de chaque carte non épinglée (élaguée sous 0,45), puis inclusion, priorité et densité de chaque carte candidate. L'état de ces décisions porte le profil de l'utilisateur, un structureur de produits structurés actions (`USER_PROFILE`, dans `terminal_ui.py`). Le moteur est **Laya** (modèle local, par défaut) ou **TypeSafe Jev** (API hébergée), au choix par `SYSTEM_ONE`. Les deux reçoivent les mêmes questions (`noul`, `choice`, `score`) ; le scoring des news utilise le même moteur.
 - **Claude** (Anthropic) rédige : le niveau rapide extrait les tickers et écrit la réponse en flux ; le niveau de raisonnement fait tourner les spécialistes (voir ci-dessous) en sortie structurée, en parallèle sauf en screening. Sur les modèles qui le permettent, un refus déclenche le repli côté serveur (`server-side-fallback`).
 
 ### Spécialistes
@@ -272,19 +272,33 @@ L'onglet Terminal (spec `ai-terminal`) combine deux moteurs :
 
 | Spécialiste | Appelé pour | Faits reçus | Rubriques de sa carte |
 |---|---|---|---|
-| `market_strategist` | Vue descendante : régime macro, taux, banques centrales, appétit pour le risque, rotation entre régions et secteurs, allocation | `macro`, `breadth` (largeur de marché), `stocks`, `news`, `basket` | Régime, Inclinaisons |
-| `financial_analyst` | Valorisation face aux pairs, croissance, marges, bilan, free cash flow, consensus, états financiers, sélection sur les fondamentaux | `stocks`, `peers`, `financials`, `news`, `screen`, `dcfInputs` (1 à 3 valeurs) | Valorisation, Catalyseurs, DCF (hypothèses refusées) |
-| `technical_analyst` (expérimental) | Tendance, moyennes mobiles, momentum, supports et résistances, timing | `technicals` (indicateurs sur 2 ans de clôtures, récupérés à la demande), `stocks`, `basket` | Tendance, Niveaux clés, Invalidation |
+| `market_strategist` | Vue descendante : régime macro, taux, banques centrales, appétit pour le risque, rotation entre régions et secteurs, allocation | `macro`, `breadth` (largeur de marché), `stocks`, `news`, `basket`, `basketMetrics`, `correlation` | — |
+| `financial_analyst` | Valorisation face aux pairs, croissance, marges, bilan, free cash flow, consensus, états financiers, sélection sur les fondamentaux | `stocks`, `peers`, `financials`, `news`, `screen`, `dcfInputs` (1 à 3 valeurs), `basket`, `basketMetrics`, `correlation` | DCF (hypothèses refusées) |
+| `technical_analyst` (expérimental) | Tendance, moyennes mobiles, momentum, supports et résistances, timing | `technicals` (indicateurs sur 2 ans de clôtures, récupérés à la demande), `stocks`, `basket`, `basketMetrics`, `correlation` | — |
 
 Si System One n'active aucun spécialiste, l'intention choisit (`FALLBACK_AGENT`) : `macro` et `news` donnent le Market Strategist, `technical_analysis` le Technical Analyst, les autres le Financial Analyst. Les indicateurs techniques (`technicals.py` : moyennes mobiles 20/50/200, RSI 14 de Wilder, MACD 12/26/9, tendance, pivots) et la largeur de marché (`market_breadth`, médianes par marché et par secteur sur l'univers en cache) sont calculés en Python pur. Le Technical Analyst ne lit que les clôtures : ni volume, ni plus haut ou plus bas intraday.
 
 Les spécialistes travaillent en équipe. Chacun reçoit un bloc `ÉQUIPE` (les autres spécialistes du tour et leur `role`), et une règle commune lui fait traiter sa part seulement, sans jamais dire qu'il ne peut pas faire ce qu'un autre traite. En screening, le Financial Analyst tourne d'abord. Le tour récupère alors 1 an de clôtures de chaque valeur de son panier (`BASKET_HISTORY`, cache à la demande de 24 h) ; les autres reçoivent ensuite ce panier (`basket`, ou les premières candidates s'il échoue) pour le commenter, et le Technical Analyst ses indicateurs techniques.
 
-Les tableaux de valeurs (`DropScreenCard`, puis `FundamentalsTableCard`) passent toujours en tête des cartes du tour, quelle que soit leur priorité (`STOCK_TABLE_ORDER`). Ils ne montrent que les valeurs que vise la demande : un tableau de fondamentaux n'ajoute au plus 3 pairs que si `wants_peers` passe 0,5. Les pairs restent dans les faits du Financial Analyst.
+Les tableaux de valeurs (`DropScreenCard`, `BasketCard`, puis `FundamentalsTableCard`) passent toujours en tête des cartes du tour, quelle que soit leur priorité (`STOCK_TABLE_ORDER`). Ils ne montrent que les valeurs que vise la demande : un tableau de fondamentaux n'ajoute au plus 3 pairs que si `wants_peers` passe 0,5. Les pairs restent dans les faits du Financial Analyst.
 
-Aucun LLM ne calcule de chiffre : les outils de `terminal_tools.py` lisent le cache SQLite (`universe_quotes`, fiches, données approfondies, macro, news) et ne lancent un fetch Yahoo borné (`with_retry`, verrou par clé, table `on_demand_cache`, fraîcheur 24 h) que pour les états financiers pluriannuels, l'historique 1, 2 ou 5 ans, ou une fiche absente ou périmée. Les cartes (`terminal_ui.py`) sont validées strictement avant envoi et portent leur provenance.
+Aucun LLM ne calcule de chiffre : les outils de `terminal_tools.py` lisent le cache SQLite (`universe_quotes`, fiches, données approfondies, macro, news) et ne lancent un fetch Yahoo borné (`with_retry`, verrou par clé, table `on_demand_cache`, fraîcheur 24 h) que pour les états financiers pluriannuels, l'historique 1, 2 ou 5 ans, l'historique complet (`max`) d'une valeur d'un panier construit, ou une fiche absente ou périmée. Les cartes (`terminal_ui.py`) sont validées strictement avant envoi et portent leur provenance.
 
 Une demande qui ne cite aucune valeur et cherche des actions en baisse sans justification économique déclenche le screening de tout l'univers en cache (`screen_drops`, sans appel réseau). Le modèle rapide le détecte pendant le routage et en lit la période, la baisse minimale, les marchés, les secteurs et le nombre de valeurs voulu (`count`, de 1 à 10, 5 par défaut). L'outil garde les valeurs dont la croissance, la marge et le consensus tiennent, les compare à la médiane de leur secteur et transmet les 25 plus fortes baisses au Financial Analyst, qui en retient exactement `count`. La `DropScreenCard` n'affiche que ces valeurs (« N retenues sur M candidates ») ; si l'agent échoue, elle montre les `count` premières candidates.
+
+### Panier construit
+
+Une demande de panier (intention `basket`, spec `basket-analytics`) compose un panier équipondéré de 2 à 10 valeurs avant les spécialistes, puis active toujours le Financial Analyst. Le modèle rapide lit ses paramètres dans `RequestReading.basket_params` (`BasketParams` : `count`, 4 par défaut, `markets`, `sectors`, `vol30Min`, `vol30Max`, `solidFundamentals`, `correlation` `low|high|any`, `include`, `exclude`). Avec au moins 2 valeurs citées, le panier les prend dans l'ordre de citation (`build_basket`) ; une valeur hors univers est signalée, au-delà de 10 les suivantes sont ignorées. Sinon, `basket_candidates` filtre l'univers en cache et garde les 15 plus grandes capitalisations, et `propose_basket` choisit de façon gloutonne selon la préférence de corrélation, à partir des valeurs imposées. Un screening des baisses (`wants_screen`) garde la priorité.
+
+Les calculs sont dans `basket.py`, en Python pur. Chaque valeur du panier a son historique complet (`history_long:{ticker}:max`, 24 h), lu ensuite par `long_series` (`max`, puis `5y`, `2y`, `1y`). On en tire :
+- les volatilités 30, 90 et 252 séances ;
+- la corrélation de chaque paire, sur 252 rendements quotidiens communs, ou sur 104 semaines de rendements hebdomadaires si le panier mêle `asia` à `us` ou `europe`. Une paire de moins de 60 rendements communs reste `null` ;
+- la volatilité du panier, le plus haut historique et l'écart à ce plus haut, et les drawdowns maximaux sur 1 et 5 ans ;
+- le verdict de fondamentaux sur six tests (`solid`, `mixed`, `fragile`, `unknown`).
+
+La `BasketCard` porte ces lignes et les agrégats. Les spécialistes reçoivent `basket`, `basketMetrics` et `correlation`. Le Technical Analyst calcule ses indicateurs sur les 2 dernières années de la série complète, sans fetch de 2 ans à part.
+
+Pour modifier un panier affiché, on ajoute, retire ou remplace une valeur. La valeur de remplacement prend la place de celle qu'elle remplace. Le tour récupère d'abord l'historique des valeurs ajoutées (`data_fetching`), puis recalcule le panier avec le même identifiant. Il résout de nouveau les visuels du canvas qui portent son `basketId`, en gardant leur `id`. Sous 2 valeurs, le panier et ses visuels sont retirés ; au-delà de 10, l'ajout est refusé.
 
 Quand le canvas porte des cartes, le client envoie leur contenu complet (`cards[].content`). Le modèle rapide lit alors la demande face à ce canvas pendant le routage, en parallèle de System One, et en tire des modifications : lignes à retirer, garder ou ajouter, colonnes à ajouter ou retirer, tri, carte à supprimer. `terminal_edit.py` les applique sans LLM. Les lignes ajoutées et les nouvelles colonnes viennent des outils. La carte modifiée est revalidée, puis renvoyée en `card_ready` avec le même `id` ; une carte supprimée est renvoyée en `card_pruned`. Si la demande ne veut rien d'autre, le tour s'arrête là (intention `canvas_edit`, aucun agent) et la réponse décrit les changements.
 
@@ -292,9 +306,9 @@ Quand le canvas porte des cartes, le client envoie leur contenu complet (`cards[
 
 Après son analyse, chaque spécialiste peut montrer ses propres visuels (spec `agent-visuals`). Le LLM ne fournit jamais de données : il choisit un modèle, ou en écrit un dans une grammaire déclarative, et Python résout chaque nombre depuis les faits du tour.
 
-- **Grammaire** (`visual_grammar.py`) : un `VisualSpec` strict (`kind` parmi `line`, `bar`, `scatter`, `waterfall`, `heatmap`, `table`) se lie à un jeu de données du tour (`stocks`, `peers`, `basket`, `history`, `rsi`, `technicals`, `breadth`, `macro`, `financials`, `dcf`) par noms de champs. Champ inconnu, HTML, données littérales et combinaisons non permises sont refusés avec leur motif (`describe_errors`). Limites : 5 séries, 40 points pour un nuage (3 au moins), 260 séances, 7 × 7 cellules, tableau de 10 × 8. `resolve` produit le `ResolvedVisual` ; une valeur sans donnée est omise et nommée, et la troncature est signalée par `total`.
-- **Bibliothèque** (`visual_library.py`, table `visual_templates`) : 12 modèles intégrés (`BUILTIN_TEMPLATES`, jamais écrits en base) : 3 pour le Market Strategist et le Technical Analyst, 6 pour le Financial Analyst (3 de DCF, et Marges, Multiples de valorisation, Chiffre d'affaires et free cash flow, pour qu'il ait un visuel hors DCF), plus les modèles créés à la volée, en `draft` puis `kept` si l'utilisateur les garde. Seuls les intégrés et les gardés sont proposés au choix ; les brouillons de plus de 30 jours sont purgés au démarrage.
-- **Choix** : après les agents, en parallèle de la sélection GenUI, System One reçoit pour chaque spécialiste réussi une question `show_<id>` par modèle dont le jeu de données est présent, et une question `new_visual`. Les réponses classent les modèles sans les filtrer : le mieux classé qui a des données est toujours montré, le suivant seulement s'il atteint 0,5 (`VISUAL_THRESHOLD`), soit 2 `AgentVisualCard` au plus, placées après les tableaux de valeurs. Une ligne de cours à plusieurs séries (cours et moyennes) ne se résout que sur une valeur. Une carte lisant le jeu `dcf` est une opinion, les autres sont des faits.
+- **Grammaire** (`visual_grammar.py`) : un `VisualSpec` strict (`kind` parmi `line`, `bar`, `scatter`, `waterfall`, `heatmap`, `table`) se lie à un jeu de données du tour (`stocks`, `peers`, `basket`, `history`, `rsi`, `technicals`, `breadth`, `macro`, `financials`, `dcf`, `correlation`) par noms de champs. Le jeu `basket` ajoute aux indicateurs du Screener `vol90`, `vol252`, `fromAllTimeHigh`, `maxDrawdown1y`, `maxDrawdown5y` et `range52w`, à `null` pour le panier d'un screening. Le jeu `correlation` (matrice d'un panier construit) ne se rend qu'en `heatmap`, à échelle `diverging`, avec sa méthode et sa fenêtre en légende. Champ inconnu, HTML, données littérales et combinaisons non permises sont refusés avec leur motif (`describe_errors`). Limites : 5 séries, 40 points pour un nuage (3 au moins), 260 séances, carte de chaleur de 10 × 10 cellules (`MAX_HEATMAP`), tableau de 10 × 8. `resolve` produit le `ResolvedVisual` ; une valeur sans donnée est omise et nommée, et la troncature est signalée par `total`.
+- **Bibliothèque** (`visual_library.py`, table `visual_templates`) : 15 modèles intégrés (`BUILTIN_TEMPLATES`, jamais écrits en base) : 3 pour le Market Strategist ; 4 pour le Technical Analyst, dont Plus haut historique et drawdowns ; 8 pour le Financial Analyst (3 de DCF, Marges, Multiples de valorisation, Chiffre d'affaires et free cash flow pour qu'il ait un visuel hors DCF, et Corrélations du panier, Volatilités du panier), plus les modèles créés à la volée, en `draft` puis `kept` si l'utilisateur les garde. Seuls les intégrés et les gardés sont proposés au choix ; les brouillons de plus de 30 jours sont purgés au démarrage.
+- **Choix** : après les agents, en parallèle de la sélection GenUI, System One reçoit pour chaque spécialiste réussi une question `show_<id>` par modèle dont le jeu de données est présent, et une question `new_visual`. Les réponses classent les modèles sans les filtrer : le mieux classé qui a des données est toujours montré, le suivant seulement s'il atteint 0,5 (`VISUAL_THRESHOLD`), soit 2 `AgentVisualCard` au plus, placées après les tableaux de valeurs. Une ligne de cours à plusieurs séries (cours et moyennes) ne se résout que sur une valeur. Une carte lisant le jeu `dcf` est une opinion, les autres sont des faits. Pour un panier construit, « Corrélations du panier » (`BASKET_CORRELATION`) passe en tête du Financial Analyst quel que soit son classement, dès qu'une paire est connue ; une carte qui lit `basket` ou `correlation` porte le `basketId` du panier.
 - **Création à la volée** : si `new_visual` atteint 0,6 et que le spécialiste a moins de 2 visuels, il écrit un modèle (`VisualTemplateDraft`, niveau de raisonnement). Au plus une création par tour, la plus probable. Le tour émet `visual_building { buildId, agent, label }` avant les autres cartes, puis `card_ready` avec `id` = `buildId`. Un modèle refusé est renvoyé une fois avec son motif ; refusé de nouveau, le tour émet `visual_failed { buildId, agent, message }` et la réponse le mentionne. Un modèle valide est enregistré en `draft`.
 - **DCF** (`valuation.py`, spec `valuation-models`) : pour une analyse ou une comparaison de 1 à 3 valeurs (`MAX_DCF`), les états financiers sont récupérés et le Financial Analyst reçoit `dcfInputs`. Il ne donne que ses hypothèses (`DcfAssumptions` : croissance du chiffre d'affaires sur 5 ans, marge de free cash flow, WACC, croissance terminale, chacune justifiée). Python projette 5 ans, calcule la valeur terminale de Gordon-Shapiro, le pont jusqu'à la valeur par action et une sensibilité 5 × 5 WACC × croissance terminale. Hors bornes (croissance −30 à 50 %, marge −20 à 60 %, WACC 5 à 15 %, croissance terminale −1 à 4 %, écart WACC − croissance d'au moins 2 points), les hypothèses sont refusées et le motif apparaît dans la rubrique DCF et la réponse. Sont écartés : les financières, moins de deux exercices, aucun nombre d'actions.
 
@@ -310,10 +324,11 @@ Après son analyse, chaque spécialiste peut montrer ses propres visuels (spec `
 | `terminal_tools.py` | Outils déterministes et fetch à la demande |
 | `terminal_agents.py` | Spécialistes : identités, profils, routines, sorties structurées |
 | `technicals.py` | Indicateurs techniques, calculs purs sur les clôtures |
+| `basket.py` | Panier construit : volatilités, corrélations, plus haut historique, drawdowns, verdict de fondamentaux, sélection par critères |
 | `valuation.py` | DCF : entrées, bornes des hypothèses, projections, pont et sensibilité |
 | `visual_grammar.py` | Grammaire des visuels des spécialistes et résolution contre les faits du tour |
 | `visual_library.py` | Bibliothèque des modèles de visuels (intégrés, gardés, brouillons) |
-| `terminal_ui.py` | Catalogue GenUI fermé (quatorze cartes, dont `AgentVisualCard`, et `MentorCritiqueCard` conservée pour les anciennes vues), sélection par Jev, modèles des vues |
+| `terminal_ui.py` | Catalogue GenUI fermé (quinze cartes, dont `BasketCard` et `AgentVisualCard`, et `MentorCritiqueCard` conservée pour les anciennes vues), sélection par Jev, modèles des vues |
 | `terminal_edit.py` | Modifications des cartes du canvas (lignes, colonnes, tri, suppression), appliquées sans LLM |
 | `terminal_service.py` | Pipeline d'un tour et événements SSE |
 
@@ -357,6 +372,36 @@ laya-serve
 - Les seuils du Terminal (élagage sous 0,45, carte affichée à partir de 0,5) ont été posés pour Jev ; ils sont à recaler sur quelques demandes réelles avec Laya.
 - Le modèle `multilingual` lit 1 024 jetons par défaut : un très long fil de conversation peut être tronqué dans l'état envoyé au routage.
 
+### Évaluation du routage
+
+`python -m app.cli eval-routing [--file …]` interroge le moteur System One configuré sur `evals/routing_structurer.jsonl` : 38 demandes types de structureurs, dont des paniers de valeurs citées ou par critères, des suivis et modifications de panier (canvas dans l'état), des comparaisons pièges, des screenings, de la macro et des analyses de valeur. Chaque ligne a le format de `laya-train` (`state`, `questions`, `expected`) et un bloc `meta` (demande, fil, canvas, mode de panier attendu). La commande reconstruit l'état et toutes les questions du routage depuis `meta` avec le code du Terminal : un libellé modifié est évalué sans régénérer le fichier. Elle affiche le taux d'intentions correctes, le taux de maintien des cartes correct (élagage sous 0,45), la durée moyenne par appel et chaque erreur ; sans moteur joignable, elle sort avec le code 2.
+
+Rapport avec Laya `multilingual` (CPU), le 3 décembre 2026 :
+
+```
+Demandes : 38
+Intentions correctes : 13/38 (34%)
+Maintien des cartes correct : 10/16 (62%) (élagage sous 0.45)
+Durée moyenne par appel : 6.61 s
+```
+
+Erreurs d'intention :
+- 14 demandes de panier sur 21 classées ailleurs, surtout en `general`, `technical_analysis`, `comparison` ou `macro` ;
+- 4 analyses d'une valeur sur 4, en `technical_analysis`, `general` ou `basket` ;
+- 2 comparaisons sur 5, et 2 questions macro sur 3, en `general` ;
+- les 3 screenings classés `basket` ou `macro`. Pour eux, l'écart est sans effet : `wants_screen` prime sur l'intention.
+
+Erreurs de maintien : les cartes du panier sont élaguées sur « Ajoute Airbus au panier » (0,02 et 0,08) et gardées sur les deux changements de sujet (0,95 à 1,00).
+
+Essais, sans gain retenu :
+- Libellés d'intention courts, ou en français : de 18 à 21 sur 38 quand on ne pose que les questions évaluées, mais 9 sur 38 dans l'appel réel, avec toutes les questions du routage. La réponse de Laya à `intent` dépend des autres questions du même appel : seul l'appel réel fait foi.
+- Profil structureur (`USER_PROFILE`) retiré de l'état : 17 sur 38 dans l'appel réel, contre 13. La spec `ai-terminal` exige le profil, qui reste donc en place.
+- Consigne de la question reformulée, état allégé des champs vides, trois formulations de `keep_card_*` : aucun gain.
+
+Seuils inchangés : les réponses fausses de maintien sont aux extrêmes (0,02 ou 0,99), dans le mauvais sens, et aucun seuil ne les corrige.
+
+Le modèle `multilingual` tel quel ne distingue pas ces intentions. La suite logique est un ré-entraînement par `laya-train`, avec ce jeu comme point de départ.
+
 Les clés ne sont jamais renvoyées par l'API ni stockées côté front. Les tests forcent les clés à vide et `SYSTEM_ONE=jev` (`tests/conftest.py`), utilisent les adaptateurs rejoués et un faux serveur Laya (`httpx.MockTransport`) : ils n'appellent aucun service et ne consomment aucun crédit.
 
 ## Listes de constituants
@@ -389,21 +434,46 @@ Aucune valeur n'échoue de façon systématique : les 577 tickers des CSV ont to
 
 ### Données macro
 
-`GET /api/macro` alimente l'onglet Macro. Il renvoie `{ lastRefreshedAt, refreshing, markets, economy }` : 5 groupes de séries de marché (26 séries) et 3 groupes d'indicateurs économiques (10 indicateurs), dans l'ordre de l'onglet, chacun `{ id, label, series }`. La réponse pèse environ 270 Ko.
+`GET /api/macro` alimente l'onglet Macro. Il renvoie `{ lastRefreshedAt, refreshing, valuation, markets, economy }`, dans l'ordre de l'onglet, chaque groupe sous la forme `{ id, label, series }` :
+- 1 groupe de valorisation (5 indicateurs) ;
+- 5 groupes de séries de marché (30 séries) ;
+- 4 groupes d'indicateurs économiques (14 indicateurs).
+
+La réponse pèse environ 540 Ko : 285 Ko pour les historiques de marché sur 1 an, et 236 Ko pour la valorisation, dont l'historique complet du CAPE (1 751 mois) et de l'Excess CAPE Yield.
 
 - **Série de marché** : `id`, `label`, `source` (`yahoo` ou `fred`), `unit`, `last`, `lastDate`, les variations `change1d`, `change1w`, `change1m`, `changeYtd`, `change1y`, `history` (1 an de `{ date, value }`), `dataStatus` et `asOf`.
   - `unit` vaut `price` (cours) ou `index` (VIX), avec des variations en % ; ou `rate` (taux, niveau en %) ou `spread` (écart de taux, niveau en points de %), avec des variations en points de base.
-- **Indicateur économique** : `id`, `label`, `zone` (`us` ou `ea`), `frequency` (`monthly`, `quarterly` ou `policy`), `unit` (`percent`, `thousands` ou `points`), `last` et `period`, `previous` et `previousPeriod`, `change`, `yearAgo`, `history` (24 mois) et `dataStatus`.
+  - Taux réel (`DFII10`) et point mort (`T10YIE`) sont des `rate` ; pentes (`T10Y2Y`, `T10Y3M`) et écarts de crédit (`BAMLH0A0HYM2`, `BAMLC0A0CM`) des `spread`. Les écarts ICE n'ont que 3 ans d'historique sur FRED.
+- **Indicateur économique** : `id`, `label`, `zone` (`us` ou `ea`), `frequency` (`monthly`, `quarterly`, `weekly` ou `policy`), `unit` (`percent`, `thousands`, `points`, `billions` ou `index`), `last` et `period`, `previous` et `previousPeriod`, `change`, `yearAgo`, `history` (2 ans) et `dataStatus`.
   - Pour un taux directeur (`policy`), `period` est la date du dernier changement, et `change` est en points de base.
+  - Pour un indicateur hebdomadaire (`weekly`), `period` est la date de l'observation, `previous` l'observation précédente, et `yearAgo` l'observation 52 semaines plus tôt.
+  - La liquidité nette de la Fed vaut, à chaque date du bilan : `WALCL` − `WTREGEN` (millions de $) − `RRPONTSYD` au plus tard ce jour-là (milliards de $). Elle est exprimée en milliards de dollars.
+  - M2 est en glissement sur 1 an (`M2SL`). La règle de Sahm (`SAHMREALTIME`) et le NFCI sont publiés tels quels.
   - Une valeur dont la période de référence n'a pas été publiée vaut `null`. Par exemple, octobre 2025 manque sur FRED pour le CPI et le chômage américains : le glissement annuel du CPI d'octobre 2026 est donc incalculable.
+- **Indicateur de valorisation** : `id`, `label`, `sources` (`fred`, `shiller`), `unit` (`ratio` ou `percent`), `frequency` (`monthly` ou `quarterly`), `decimals` (décimales d'affichage), `last` et `period`, `median` et `percentile`, `since`, `estimate`, `history` (tout l'historique), `dataStatus` et `asOf`.
+  - CAPE et Excess CAPE Yield (en %) : lus tels quels dans le fichier de Robert Shiller, depuis 1881.
+  - Indicateur de Buffett : `NCBEILQ027S` (actions des sociétés non financières, millions de $) / `GDP` (milliards de $), en %.
+  - Q de Tobin : `NCBEILQ027S` / `TNWMVBSNNCB` (actif net de ces sociétés).
+  - S&P 500 / M2 : cours mensuel moyen du fichier de Shiller / `M2SL`.
+  - Un rapport ne porte que sur les périodes où ses deux termes sont connus.
+  - `percentile` : part, arrondie, des valeurs antérieures strictement inférieures à la dernière. `median` : sur tout l'historique.
+  - `estimate` (Buffett et Tobin seulement) vaut `{ value, date }` : la valeur officielle × la dernière clôture du S&P 500 / sa clôture au plus tard à la fin du trimestre. Sans ces deux clôtures dans l'historique du S&P 500 en cache, il vaut `null`.
 
 **Sources et rythme** :
 - Yahoo : 1 cotation groupée et 2 historiques groupés (2 ans) ;
-- FRED : le CSV public de chaque série (`https://fred.stlouisfed.org/graph/fredgraph.csv?id=…`), sans clé, avec un user-agent générique, **une requête à la fois, espacées d'une seconde**. FRED coupe les rafales et les clients qui imitent un navigateur.
+- FRED : le CSV public de chaque série (`https://fred.stlouisfed.org/graph/fredgraph.csv?id=…`), sans clé, avec un user-agent générique, **une requête à la fois, espacées d'une seconde**. FRED coupe les rafales et les clients qui imitent un navigateur. Chaque identifiant distinct n'est demandé qu'une fois (26 requêtes : M2 et les actions des sociétés non financières servent à deux indicateurs).
+- Robert Shiller (`source_shiller.py`), après FRED, en deux requêtes :
+  - la page d'accueil de `shillerdata.com`, dont on lit le lien vers `ie_data.xls`, car l'adresse du fichier change à chaque publication ;
+  - puis ce fichier (environ 1,6 Mo, lu avec `xlrd`). Les colonnes sont repérées par leurs en-têtes : `P`, `CAPE` (et non `TR CAPE`) et `Excess CAPE Yield`. La date `2026.1` est octobre 2026.
+  - Une page sans lien, ou un fichier sans ces colonnes, ne fait échouer que le CAPE, l'Excess CAPE Yield et S&P 500 / M2 ; ils passent en `stale`.
+- La valorisation est calculée en dernier. Elle lit le S&P 500 rafraîchi plus tôt dans le même passage.
 
 Même règle de fraîcheur que l'univers : périmé après 24 h, rafraîchissement en arrière-plan, réponse immédiate avec `refreshing: true`, une série en échec garde ses valeurs en `stale`.
 
-**Mesuré le 2026-12-01 sur le réseau réel** : `refresh macro` récupère les 36 séries en 21 s, sans échec ni coupure de FRED.
+**Mesuré le 2026-12-04 sur le réseau réel** : `refresh macro` récupère les 49 séries en 38 s, sans échec ni coupure de FRED. Valeurs obtenues :
+- CAPE de novembre 2026 : 39,4, au 98e centile depuis 1881 ;
+- indicateur de Buffett du 2e trimestre 2026 : 255,0 % ;
+- liquidité nette au 02/12/2026 : 5 774 Md$.
 
 ```powershell
 curl "http://127.0.0.1:8000/api/macro"

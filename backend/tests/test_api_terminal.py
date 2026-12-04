@@ -22,14 +22,12 @@ from app.source_yahoo import normalize_financials
 from tests.test_terminal_tools import FINANCIALS, FakeYahoo
 
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
-ANALYST = {"headline": "Lecture équilibrée", "stance": "neutral", "points": ["Croissance soutenue"],
-           "risks": ["Valorisation"], "valuations": [{"ticker": "NVDA", "verdict": "premium", "reason": "P/E élevé"}],
-           "catalysts": ["Résultats"]}
-STRATEGIST = {"headline": "Désinflation lente", "stance": "neutral", "regime": "Ralentissement", "points": ["Taux"],
-              "risks": ["Inflation"], "tilts": [{"target": "Europe", "position": "overweight", "reason": "Valorisation"}]}
-TECHNICAL = {"headline": "Tendance haussière", "stance": "bullish", "points": ["Au-dessus des moyennes"],
-             "risks": ["RSI élevé"], "views": [{"ticker": "NVDA", "trend": "haussière", "levels": ["support 120,50"],
-                                               "invalidation": "clôture sous 112"}]}
+ANALYST = {"headline": "Lecture équilibrée", "stance": "neutral", "points": ["NVDA : prime face aux pairs"],
+           "risks": ["Valorisation"]}
+STRATEGIST = {"headline": "Désinflation lente", "stance": "neutral", "points": ["Ralentissement", "Surpondérer Europe"],
+              "risks": ["Inflation"]}
+TECHNICAL = {"headline": "Tendance haussière", "stance": "bullish", "points": ["Support 120,50", "Invalidation 112"],
+             "risks": ["RSI élevé", "Volatilité", "Résultats"]}
 OUTPUTS = {"AnalystOutput": ANALYST, "StrategistOutput": STRATEGIST, "TechnicalOutput": TECHNICAL}
 
 
@@ -43,8 +41,8 @@ def parse_sse(text: str) -> list[dict]:
 
 @pytest.fixture
 def make_client(tmp_path, base_quote):
-    def build(jev=None, llm=None, settings=None, refresh=True, terminal=True):
-        universe = make_universe(["AAPL", "MSFT", "NVDA", "AMD", "ASML"])
+    def build(jev=None, llm=None, settings=None, refresh=True, terminal=True, tickers=None):
+        universe = make_universe(tickers or ["AAPL", "MSFT", "NVDA", "AMD", "ASML"])
         cache = Cache(tmp_path / "c.sqlite3")
         fetch = FakeFetch(base_quote)
         refresher = Refresher(universe, cache, fetch=fetch, sleep=lambda _: None, clock=lambda: NOW)
@@ -126,11 +124,10 @@ def test_multi_agent_request(make_client):
     assert kinds["FundamentalsTableCard"] == kinds["MarketBreadthCard"] == kinds["TechnicalSnapshotCard"] == "facts"
     opinions = {c["agent"]: c for c in cards if c["type"] == "ThesisSynthesisCard"}
     assert set(opinions) == {"market_strategist", "financial_analyst", "technical_analyst"}
-    assert [s["label"] for s in opinions["market_strategist"]["sections"]] == ["Régime", "Inclinaisons"]
-    assert opinions["market_strategist"]["sections"][1]["items"] == ["Surpondérer Europe : Valorisation"]
-    assert [s["label"] for s in opinions["financial_analyst"]["sections"]] == ["Valorisation", "Catalyseurs"]
-    assert opinions["financial_analyst"]["sections"][0]["items"] == ["NVDA : Prime, P/E élevé"]
-    assert [s["label"] for s in opinions["technical_analyst"]["sections"]] == ["Tendance", "Niveaux clés", "Invalidation"]
+    # Synthèses succinctes : des points, deux risques au plus, aucune rubrique hors DCF.
+    assert all(o["sections"] == [] for o in opinions.values())
+    assert opinions["market_strategist"]["points"] == ["Ralentissement", "Surpondérer Europe"]
+    assert opinions["technical_analyst"]["risks"] == ["RSI élevé", "Volatilité"]
     # Tableaux limités aux valeurs citées : ni pair ni valeur de plus.
     assert [r["ticker"] for r in next(c for c in cards if c["type"] == "FundamentalsTableCard")["rows"]] == ["NVDA", "AMD"]
     assert [r["ticker"] for r in next(c for c in cards if c["type"] == "TechnicalSnapshotCard")["rows"]] == ["NVDA", "AMD"]
@@ -209,6 +206,26 @@ def test_unpinned_off_topic_cards_are_pruned(make_client):
     # Jev n'est pas interrogé sur la carte épinglée.
     assert "keep_card_macro-context" not in jev.calls[0][1]
     assert all("ASML" in c["subjects"] for c in ready_cards(events) if c["type"] != "NewsImpactCard")
+
+
+def test_routing_knows_the_structurer_and_the_basket_intent(make_client):
+    # Scénarios « Panier plutôt que comparaison » : le profil structureur est dans l'état, `basket` est proposé.
+    jev = ReplayJevClient({"intent": "comparison", "needs_financial_analyst": 0.9, "include_*": 0.9,
+                           "keep_card_*": 0.9})
+    cards = [{"id": "basket-1", "type": "BasketCard", "title": "Panier", "subjects": ["ASML", "SAP.DE"]},
+             {"id": "visual-corr", "type": "AgentVisualCard", "title": "Corrélations du panier",
+              "subjects": ["ASML", "SAP.DE"], "content": {"basketId": "basket-1"}},
+             {"id": "fundamentals-aapl", "type": "FundamentalsTableCard", "title": "Fondamentaux", "subjects": ["AAPL"]}]
+    stream(make_client(jev=jev), "Compare NVDA et AMD sur la valorisation", cards=cards)
+    state, questions = jev.calls[0]
+    assert json.loads(state)["userProfile"].startswith("Structurer")
+    criteria = questions["intent"].criteria
+    assert "basket" in criteria and "without building a basket" in criteria["comparison"]
+    assert "as long as the conversation is about this basket" in questions["keep_card_basket-1"].instructions
+    assert "about this basket" in questions["keep_card_visual-corr"].instructions
+    assert "about this basket" not in questions["keep_card_fundamentals-aapl"].instructions
+    selection = next(s for s, q in jev.calls if any(k.startswith("include_") for k in q))
+    assert "userProfile" in json.loads(selection)
 
 
 def test_context_from_gateway_preloads_ticker(make_client):
@@ -610,7 +627,7 @@ def visual_questions(jev):
     return [set(q) for _state, q in jev.calls if "new_visual" in q]
 
 
-def test_dcf_request_shows_two_opinion_visuals(make_client):
+def test_dcf_request_shows_one_opinion_visual(make_client):
     # Scénarios « DCF demandé » et « DCF » (carte d'opinion).
     llm = ReplayLLMClient({**OUTPUTS, "AnalystOutput": {**ANALYST, "dcf": [DCF_OK]},
                            "TickerExtraction": {"tickers": [], "companies": []}})
@@ -618,7 +635,7 @@ def test_dcf_request_shows_two_opinion_visuals(make_client):
                            "show_fa-dcf-bridge": 0.9, "show_fa-dcf-sensitivity": 0.8})
     events = stream(make_client(jev=jev, llm=llm), "Quelle valeur intrinsèque pour AAPL ?")
     shown = visuals(events)
-    assert [c["templateId"] for c in shown] == ["fa-dcf-bridge", "fa-dcf-sensitivity"]
+    assert [c["templateId"] for c in shown] == ["fa-dcf-bridge"]  # un seul visuel par spécialiste
     assert all(c["epistemicKind"] == "opinion" and c["agent"] == "financial_analyst" for c in shown)
     assert shown[0]["title"] == "Pont de valorisation DCF · AAPL" and shown[0]["visual"]["spec"]["kind"] == "waterfall"
     assert "visual_building" not in types(events) and "VisualTemplateDraft" not in [c[1] for c in llm.calls]
@@ -677,13 +694,13 @@ def test_best_ranked_visual_is_shown_without_being_asked(make_client, priced):
     assert [c["templateId"] for c in visuals(events)] == ["ms-growth-value"]
 
 
-def test_second_visual_needs_the_threshold(make_client, priced):
+def test_one_visual_per_specialist(make_client, priced):
     def shown(script):
         jev = ReplayJevClient({"intent": "comparison", "needs_financial_analyst": 0.9, "include_*": 0.9, **script})
         return [c["templateId"] for c in visuals(stream(make_client(jev=jev), "Compare AAPL, MSFT et NVDA"))]
 
     assert shown({"show_fa-margins": 0.4, "show_fa-valuation-multiples": 0.3}) == ["fa-margins"]
-    assert shown({"show_fa-margins": 0.6, "show_fa-valuation-multiples": 0.7}) == ["fa-valuation-multiples", "fa-margins"]
+    assert shown({"show_fa-margins": 0.6, "show_fa-valuation-multiples": 0.7}) == ["fa-valuation-multiples"]
 
 
 def test_twice_refused_visual_ends_the_turn_normally(make_client):
@@ -735,7 +752,7 @@ def test_library_lists_builtin_and_kept_templates_by_specialist(make_client):
     library = VisualLibrary(client.cache, lambda: NOW)
     draft = library.add_draft("market_strategist", "P/E des valeurs", "P/E.", parse_spec(PE_BARS["spec"]))
     listed = client.get("/api/terminal/visuals/templates").json()
-    assert [t["agent"] for t in listed].count("financial_analyst") == 6
+    assert [t["agent"] for t in listed].count("financial_analyst") == 8
     assert draft.id not in [t["id"] for t in listed]  # un brouillon n'est pas dans la bibliothèque
     r = client.post(f"/api/terminal/visuals/templates/{draft.id}/keep")
     assert r.status_code == 200 and r.json()["status"] == "kept"
@@ -754,3 +771,183 @@ def test_library_removes_kept_templates_only(make_client):
     assert client.delete("/api/terminal/visuals/templates/ta-rsi").status_code == 409
     assert client.delete("/api/terminal/visuals/templates/inconnu").status_code == 404
     assert client.post("/api/terminal/visuals/templates/inconnu/keep").status_code == 404
+
+
+# --- Panier construit (spec basket-analytics) ---------------------------------------------------
+
+def basket_llm(**params):
+    return ReplayLLMClient({**OUTPUTS, "RequestReading": {"basket_params": params},
+                            "TickerExtraction": {"tickers": [], "companies": []}}, reply=["Voici ", "le panier."])
+
+
+def seed_caps(client, caps):
+    from app.models import FxOut, UniverseQuote
+    client.cache.write_universe([UniverseQuote(ticker=t, name=f"{t} Corp", market="us", indices=["sp100"],
+                                               currency="USD", market_cap_eur=c, data_status="ok", as_of=NOW)
+                                 for t, c in caps.items()], FxOut(date=None, rates={}))
+
+
+def reply_prompt(llm):
+    return next(p for _, name, p in llm.calls if name == "stream")
+
+
+def test_named_basket_is_composed_before_the_specialists(make_client):
+    # Scénarios « Panier de valeurs citées », « Valeur hors univers », « Financial Analyst non choisi par le moteur »
+    # et « Panier toujours affiché ».
+    jev = ReplayJevClient({"intent": "basket", "needs_market_strategist": 0.9, "include_basket-*": 0.1,
+                           "include_*": 0.9, "show_fa-basket-correlation": 0.1, "show_fa-margins": 0.9})
+    llm = basket_llm(include=["NVDA", "AMD", "Tesla"])
+    client = make_client(jev=jev, llm=llm)
+    events = stream(client, "Fais-moi un panier NVDA, AMD et Tesla")
+    decided = events[1]
+    assert decided["intent"] == "basket" and decided["tickers"] == ["NVDA", "AMD"]
+    assert sorted(decided["agents"]) == ["financial_analyst", "market_strategist"]
+    fetched = [e["key"] for e in events if e["type"] == "data_fetching" and e["status"] == "started"]
+    assert fetched[:2] == ["history_long:NVDA:max", "history_long:AMD:max"]
+    assert types(events).index("data_fetching") < types(events).index("agent_started")
+    cards = ready_cards(events)
+    basket = cards[0]
+    assert basket["type"] == "BasketCard" and basket["mode"] == "named" and basket["density"] == "expanded"
+    assert [r["ticker"] for r in basket["rows"]] == ["NVDA", "AMD"] and basket["id"] == basket["basketId"]
+    # Faits du panier transmis aux spécialistes.
+    strategist = next(p for _, name, p in llm.calls if name == "StrategistOutput")
+    assert '"basketMetrics"' in strategist and '"correlation"' in strategist
+    # Visuel imposé malgré un classement bas, seul visuel du spécialiste.
+    shown = [c for c in visuals(events) if c["agent"] == "financial_analyst"]
+    assert [c["templateId"] for c in shown] == ["fa-basket-correlation"]
+    assert shown[0]["basketId"] == basket["basketId"]
+    assert shown[0]["visual"]["matrix"]["rowLabels"] == ["NVDA", "AMD"]
+    assert "Tesla n'a pas été retenue" in reply_prompt(llm)
+
+
+def test_second_basket_visual_needs_the_threshold(make_client):
+    jev = ReplayJevClient({"intent": "basket", "needs_financial_analyst": 0.9, "include_*": 0.9,
+                           "show_fa-margins": 0.4})
+    events = stream(make_client(jev=jev, llm=basket_llm(include=["NVDA", "AMD"])), "Panier NVDA AMD")
+    assert [c["templateId"] for c in visuals(events) if c["agent"] == "financial_analyst"] == ["fa-basket-correlation"]
+
+
+def test_basket_without_known_correlation_has_no_forced_visual(make_client):
+    # Scénario « Matrice vide » : sans historique, la règle habituelle s'applique.
+    jev = ReplayJevClient({"intent": "basket", "needs_financial_analyst": 0.9, "include_*": 0.9,
+                           "show_fa-basket-correlation": 0.9, "show_fa-margins": 0.4})
+    client = make_client(jev=jev, llm=basket_llm(include=["NVDA", "AMD"]))
+    client.yahoo.fail = True
+    events = stream(client, "Panier NVDA AMD")
+    basket = next(c for c in ready_cards(events) if c["type"] == "BasketCard")
+    assert basket["missingHistory"] == ["NVDA", "AMD"]
+    assert "fa-basket-correlation" not in [c["templateId"] for c in visuals(events)]
+
+
+def test_more_than_ten_cited_stocks_are_truncated(make_client):
+    names = ["AAPL", "MSFT", "NVDA", "AMD", "ASML", "INTC", "ORCL", "CSCO", "IBM", "QCOM", "TXN", "ADBE"]
+    jev = ReplayJevClient({"intent": "basket", "needs_financial_analyst": 0.9, "include_*": 0.9})
+    llm = basket_llm(include=names)
+    events = stream(make_client(jev=jev, llm=llm, tickers=names), "Panier " + ", ".join(names))
+    basket = next(c for c in ready_cards(events) if c["type"] == "BasketCard")
+    assert [r["ticker"] for r in basket["rows"]] == names[:10]
+    assert "12 valeurs citées : le panier retient les 10 premières" in reply_prompt(llm)
+
+
+def test_basket_by_criteria(make_client):
+    # Scénarios « Panier proposé par critères » et « Pas assez de candidates ».
+    jev = ReplayJevClient({"intent": "basket", "needs_financial_analyst": 0.9, "include_*": 0.9})
+    llm = basket_llm(count=4, markets=["us"], correlation="low")
+    client = make_client(jev=jev, llm=llm)
+    seed_caps(client, {"AAPL": 3e12, "MSFT": 2.8e12})
+    events = stream(client, "Propose-moi un panier de 4 valeurs américaines peu corrélées")
+    assert events[1]["intent"] == "basket" and events[1]["tickers"] == []
+    basket = next(c for c in ready_cards(events) if c["type"] == "BasketCard")
+    assert basket["mode"] == "criteria" and [r["ticker"] for r in basket["rows"]] == ["AAPL", "MSFT"]
+    assert basket["criteria"][:2] == ["4 valeurs", "États-Unis"] and "Peu corrélées" in basket["criteria"]
+    assert "4 valeurs demandées, mais les critères n'en retiennent que 2" in reply_prompt(llm)
+
+
+def test_basket_without_candidate(make_client):
+    # Scénario « Aucune candidate ».
+    jev = ReplayJevClient({"intent": "basket", "needs_financial_analyst": 0.9, "include_*": 0.9})
+    llm = basket_llm(markets=["asia"])
+    events = stream(make_client(jev=jev, llm=llm), "Un panier de valeurs japonaises")
+    assert not any(c["type"] == "BasketCard" for c in ready_cards(events))
+    assert "Aucun panier : les critères (4 valeurs, Asie)" in reply_prompt(llm) and types(events)[-1] == "done"
+
+
+def test_drop_screen_keeps_priority_over_basket(make_client, monkeypatch):
+    # Scénarios « Panier de baisses injustifiées » et « Screening des baisses » (aucun visuel de panier imposé).
+    monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
+    llm = ReplayLLMClient({"AnalystOutput": ANALYST, "RequestReading": {"wants_screen": True,
+                                                                         "basket_params": {"count": 3}}})
+    jev = ReplayJevClient({"intent": "basket", "include_*": 0.9})
+    events = stream(make_client(jev=jev, llm=llm), "Un panier de valeurs qui ont baissé sans raison")
+    cards = ready_cards(events)
+    assert events[1]["intent"] == "drop_screen"
+    assert any(c["type"] == "DropScreenCard" for c in cards) and not any(c["type"] == "BasketCard" for c in cards)
+    assert "fa-basket-correlation" not in [c["templateId"] for c in visuals(events)]
+
+
+def test_technical_analyst_reads_the_basket_full_history(make_client):
+    # Scénario « Technical Analyst activé » : indicateurs des valeurs du panier, sans historique de 2 ans à part.
+    jev = ReplayJevClient({"intent": "basket", "needs_technical_analyst": 0.9, "include_*": 0.9})
+    llm = basket_llm(include=["NVDA", "AMD", "MSFT"])
+    events = stream(make_client(jev=jev, llm=llm), "Panier NVDA, AMD, MSFT : où en sont les graphiques ?")
+    fetched = [e["key"] for e in events if e["type"] == "data_fetching" and e["status"] == "started"]
+    assert all(k.endswith(":max") for k in fetched if k.startswith("history_long"))
+    technical = next(p for _, name, p in llm.calls if name == "TechnicalOutput")
+    facts = json.loads(technical.split("FAITS :\n", 1)[1])
+    assert [t["ticker"] for t in facts["technicals"]] == ["NVDA", "AMD", "MSFT"]
+    assert all(t["sessions"] > 252 for t in facts["technicals"])
+
+
+def basket_canvas(make_client, tickers=("NVDA", "AMD", "MSFT")):
+    """Un premier tour compose le panier et son visuel de corrélation ; renvoie les cartes, au format du canvas."""
+    jev = ReplayJevClient({"intent": "basket", "needs_financial_analyst": 0.9, "include_*": 0.9})
+    events = stream(make_client(jev=jev, llm=basket_llm(include=list(tickers))), "Panier " + ", ".join(tickers))
+    cards = [c for c in ready_cards(events) if c["type"] == "BasketCard" or c.get("basketId")]
+    return [{"id": c["id"], "type": c["type"], "title": c["title"], "subjects": c["subjects"], "content": c}
+            for c in cards]
+
+
+def edit_client(make_client, edit):
+    llm = ReplayLLMClient({"RequestReading": {"edits": [edit], "needs_new_analysis": False}})
+    return make_client(jev=ReplayJevClient({"intent": "general"}), llm=llm), llm
+
+
+def test_basket_replacement_recomputes_its_visual(make_client):
+    # Scénarios « Remplacer une valeur » et « Valeur ajoutée sans historique en cache ».
+    canvas = basket_canvas(make_client)
+    basket_id = canvas[0]["id"]
+    visual_id = next(c["id"] for c in canvas if c["type"] == "AgentVisualCard")
+    client, llm = edit_client(make_client, {"card_id": basket_id, "remove_rows": ["AMD"], "add_rows": ["AAPL"]})
+    events = stream(client, "Remplace AMD par Apple", cards=canvas)
+    t = types(events)
+    assert events[t.index("routing", 1)]["intent"] == "canvas_edit"
+    fetch = next(e for e in events if e["type"] == "data_fetching")
+    assert fetch["key"] == "history_long:AAPL:max" and t.index("data_fetching") < t.index("card_ready")
+    cards = {c["id"]: c for c in ready_cards(events)}
+    assert [r["ticker"] for r in cards[basket_id]["rows"]] == ["NVDA", "AAPL", "MSFT"]
+    assert cards[visual_id]["visual"]["matrix"]["rowLabels"] == ["NVDA", "AAPL", "MSFT"]
+    assert cards[visual_id]["basketId"] == basket_id
+    assert "AMD retiré, AAPL ajouté" in events[-2]["text"] and set(events[-1]["cardIds"]) == {basket_id, visual_id}
+    assert [name for _, name, _ in llm.calls] == ["RequestReading"]  # aucun agent
+
+
+def test_basket_reduced_to_one_stock_is_removed_with_its_visuals(make_client):
+    # Scénario « Panier réduit à une valeur ».
+    canvas = basket_canvas(make_client)
+    client, _ = edit_client(make_client, {"card_id": canvas[0]["id"], "remove_rows": ["AMD", "MSFT"]})
+    events = stream(client, "Retire AMD et MSFT du panier", cards=canvas)
+    assert sorted(e["cardId"] for e in events if e["type"] == "card_pruned") == sorted(c["id"] for c in canvas)
+    assert not ready_cards(events)
+
+
+def test_basket_addition_beyond_ten_is_refused(make_client):
+    names = ["AAPL", "MSFT", "NVDA", "AMD", "ASML", "INTC", "ORCL", "CSCO", "IBM", "QCOM", "TXN"]
+    jev = ReplayJevClient({"intent": "basket", "needs_financial_analyst": 0.9, "include_*": 0.9})
+    events = stream(make_client(jev=jev, llm=basket_llm(include=names[:10]), tickers=names), "Panier")
+    basket = next(c for c in ready_cards(events) if c["type"] == "BasketCard")
+    canvas = [{"id": basket["id"], "type": "BasketCard", "title": basket["title"], "content": basket}]
+    llm = ReplayLLMClient({"RequestReading": {"edits": [{"card_id": basket["id"], "add_rows": ["TXN"]}],
+                                              "needs_new_analysis": False}})
+    events = stream(make_client(jev=ReplayJevClient({"intent": "general"}), llm=llm, tickers=names),
+                    "Ajoute TXN au panier", cards=canvas)
+    assert not ready_cards(events) and "10 valeurs au plus : TXN non ajoutée" in events[-2]["text"]

@@ -1067,15 +1067,7 @@ th.sorted .sort-button {
 .target-list dt { color: var(--text-2); }
 .target-list dd { margin: 0; }
 
-/* Révisions des analystes : trois groupes empilés de petits tableaux chiffrés */
-.revisions .section-title {
-  margin-bottom: 4px;
-}
-
-.revisions-lede {
-  margin: 0;
-}
-
+/* Révisions des analystes : un petit tableau chiffré des écarts de votes */
 .revisions-table {
   border-collapse: collapse;
   font-size: var(--fs-table);
@@ -1109,10 +1101,6 @@ th.sorted .sort-button {
 
 .revisions-table .num {
   text-align: right;
-}
-
-.revisions-recent {
-  margin-top: var(--gutter);
 }
 
 /* Actualités */
@@ -2196,6 +2184,27 @@ th.sorted .sort-button {
 .term-pin[aria-pressed="true"] { color: var(--text-1); border-color: var(--text-2); }
 
 .term-provenance { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--rule); }
+
+/* Graphique agrandi : modale native, le SVG (viewBox fixe) s'étire à la largeur du panneau, libellés compris. */
+.term-zoom {
+  /* Presque toute la largeur : un tableau agrandi gagne des colonnes et de l'air, pas des points de police.
+     `max-width` remplace la marge par défaut d'un dialogue modal. */
+  width: 98vw;
+  max-width: 98vw;
+  max-height: 94vh;
+  overflow: auto;  /* tableau long : la modale défile */
+  padding: 0;
+  background: var(--panel);
+  color: var(--text-1);
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+}
+/* Le contenu porte la marge : un clic sur le dialogue lui-même est un clic sur le fond. */
+.term-zoom-body { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
+.term-zoom::backdrop { background: rgb(0 0 0 / 0.6); }
+.term-zoom .term-chart-svg { max-height: 76vh; }
+.term-zoom .term-kpis { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.term-zoom-btn { font-size: 15px; }
 .term-stale { color: var(--amber); }
 
 /* Bandeau d'indicateurs : paires empilées, valeur en chiffre tabulaire. */
@@ -2207,7 +2216,9 @@ th.sorted .sort-button {
 }
 
 .term-kpi dt { color: var(--text-2); font-size: var(--fs-micro); }
-.term-kpi dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; text-align: left; }
+.term-kpi { min-width: 0; }
+/* Valeur longue (« ASML.AS / SAP.DE · 0,62 ») : à la ligne dans sa cellule, sans déborder sur la voisine. */
+.term-kpi dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 
 .term-facts { margin: 0; }
 
@@ -2260,6 +2271,24 @@ th.sorted .sort-button {
   color: var(--text-1);
   white-space: nowrap;
 }
+
+/* Panier construit : verdict avec le détail des tests en infobulle, repères techniques en pastille. */
+.term-basket-kpis { margin-bottom: 12px; }
+.term-verdict { white-space: nowrap; }
+.term-verdict > span[tabindex] { cursor: help; border-bottom: 1px dotted var(--text-3); }
+.term-tests { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.term-tests .test-pass { color: var(--tone-good); }
+.term-tests .test-fail { color: var(--tone-bad); }
+.term-tests .test-unknown { color: var(--text-3); }
+.term-flag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.term-flag.flag-deep_drop { color: var(--tone-bad); }
 
 .term-consensus .consensus { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 8px; }
 
@@ -2325,6 +2354,7 @@ th.sorted .sort-button {
 .term-visual-heatmap .cell.down { fill: color-mix(in srgb, var(--down) 28%, var(--panel)); }
 .term-visual-heatmap .cell.empty { fill: var(--panel); stroke: var(--rule); }
 .term-visual-heatmap .cell.center { stroke: var(--text-1); stroke-width: 1.5; }
+.term-visual-heatmap .cell.diagonal { stroke: var(--text-1); stroke-width: 1; }
 .term-visual-heatmap .cell-value { fill: var(--text-1); font-size: 12px; font-variant-numeric: tabular-nums; }
 .term-visual-notes { display: flex; flex-direction: column; gap: 2px; margin: 0; padding-left: 16px; color: var(--text-2); }
 .term-visual-table { max-height: 320px; overflow: auto; }

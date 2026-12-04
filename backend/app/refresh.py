@@ -11,7 +11,8 @@ from typing import Literal
 
 from app.cache import MACRO_KEY, MARKET_NEWS_KEY, UNIVERSE_KEY, Cache
 from app.macro import (
-    ECONOMY_SERIES, MARKET_SERIES, EconomyDef, MarketDef, closed_observations, economy_series, market_series,
+    ECONOMY_SERIES, MARKET_SERIES, VALUATION_SERIES, EconomyDef, MarketDef, closed_observations,
+    economy_observations, economy_series, market_series, valuation_observations, valuation_series,
 )
 from app.market_news import (
     PROXY_SYMBOLS, RSS_FEEDS, JevNewsScorer, RssFeedDef, UniverseMatcher, deduplicate_articles,
@@ -21,6 +22,7 @@ from app.models import StockSnapshot, UniverseQuote
 from app.retry import with_retry
 from app.source_fred import FredTransientError, parse_csv
 from app.source_fred import download as fred_download
+from app.source_shiller import ShillerTransientError, download_file, download_page, find_data_url, parse_xls
 from app.source_rss import RssTransientError, download_rss, parse_rss
 from app.snapshot import build_details, build_snapshot
 from app.source_yahoo import (
@@ -249,8 +251,9 @@ def _macro_sparks(symbols: list[str]) -> dict[str, list[list]]:
 
 class MacroRefresher:
     """Données macro (spec macro-dashboard) : les séries Yahoo par appels groupés (1 cotation, puis les
-    historiques par paquets de 20), puis les séries FRED une à une, espacées de `pause` secondes.
-    Chaque série est écrite dès qu'elle est calculée ; une série en échec garde sa version précédente, en `stale`."""
+    historiques par paquets de 20), puis les séries FRED une à une, espacées de `pause` secondes, puis le fichier
+    de Robert Shiller ; la valorisation est calculée en dernier. Chaque série est écrite dès qu'elle est calculée ;
+    une série en échec garde sa version précédente, en `stale`."""
 
     def __init__(
         self,
@@ -258,6 +261,8 @@ class MacroRefresher:
         fetch_quotes: Callable[[list[str]], dict[str, dict]] = fetch_quotes,
         fetch_sparks: Callable[[list[str]], dict[str, list[list]]] = _macro_sparks,
         fetch_fred: Callable[[str], str] = fred_download,
+        fetch_shiller_page: Callable[[], str] = download_page,
+        fetch_shiller_file: Callable[[str], bytes] = download_file,
         attempts: int = 3,
         backoff: float = 1.0,
         pause: float = 1.0,
@@ -266,6 +271,7 @@ class MacroRefresher:
     ):
         self.cache = cache
         self.fetch_quotes, self.fetch_sparks, self.fetch_fred = fetch_quotes, fetch_sparks, fetch_fred
+        self.fetch_shiller_page, self.fetch_shiller_file = fetch_shiller_page, fetch_shiller_file
         self.attempts, self.backoff, self.pause, self.sleep, self.clock = attempts, backoff, pause, sleep, clock
         self._running = False
         self._lock = threading.Lock()
@@ -315,10 +321,13 @@ class MacroRefresher:
 
     def _refresh(self) -> RefreshResult:
         now = self.clock()
-        markets, economy = self.cache.read_macro()
-        self._previous = {**markets, **economy}
-        ok = self._refresh_yahoo(now) + self._refresh_fred(now)
-        total = len(MARKET_SERIES) + len(ECONOMY_SERIES)
+        markets, economy, valuation = self.cache.read_macro()
+        self._previous = {**markets, **economy, **valuation}
+        ok = self._refresh_yahoo(now)
+        fred_ok, terms = self._refresh_fred(now)
+        terms.update(self._refresh_shiller())
+        ok += fred_ok + self._refresh_valuation(now, terms)
+        total = len(MARKET_SERIES) + len(ECONOMY_SERIES) + len(VALUATION_SERIES)
         # Réseau coupé : la date de fraîcheur ne bouge pas, la requête suivante relance un rafraîchissement.
         if ok:
             self.cache.set_last_refreshed_at(MACRO_KEY, now)
@@ -363,23 +372,69 @@ class MacroRefresher:
                 self._keep_previous(d.id)
         return ok
 
-    def _refresh_fred(self, now: datetime) -> int:
-        defs: list[MarketDef | EconomyDef] = [d for d in MARKET_SERIES if d.source == "fred"]
-        defs += list(ECONOMY_SERIES)
+    def _refresh_fred(self, now: datetime) -> tuple[int, dict[str, list]]:
+        """Chaque identifiant FRED distinct (marchés, indicateurs, termes de valorisation) est téléchargé une fois,
+        dans l'ordre du catalogue. Chaque série de marché ou indicateur est calculé et écrit dès que ses
+        identifiants ont tous été demandés ; si l'un a échoué, il garde sa version précédente.
+        Renvoie aussi les observations obtenues, en termes `fred:<id>`, pour la valorisation."""
+        pending: list[MarketDef | EconomyDef] = [d for d in MARKET_SERIES if d.source == "fred"]
+        pending += list(ECONOMY_SERIES)
+        ids = list(dict.fromkeys([i for d in pending for i in _fred_ids(d)]
+                                 + [i for d in VALUATION_SERIES for i in d.fred_ids]))
+        fetched: dict[str, list] = {}
+        attempted: set[str] = set()
         ok = 0
-        for i, d in enumerate(defs):
-            if i:
+        for n, series_id in enumerate(ids):
+            if n:
                 self.sleep(self.pause)  # FRED coupe les rafales : une requête à la fois, espacées
-            series_id = d.symbol if isinstance(d, MarketDef) else d.fred_id
+            attempted.add(series_id)
             try:
-                obs = parse_csv(self._retry(lambda: self.fetch_fred(series_id), errors=(FredTransientError,)))
-                series = market_series(d, obs, now) if isinstance(d, MarketDef) else economy_series(d, obs, now)
-                self.cache.write_macro_series(series)
-                ok += 1
+                fetched[series_id] = parse_csv(
+                    self._retry(lambda: self.fetch_fred(series_id), errors=(FredTransientError,)))
             except Exception as exc:
                 log.warning("Échec de la série FRED %s : %r", series_id, exc)
+            ready = [d for d in pending if attempted.issuperset(_fred_ids(d))]
+            pending = [d for d in pending if d not in ready]
+            for d in ready:
+                try:
+                    if isinstance(d, MarketDef):
+                        series = market_series(d, fetched[d.symbol], now)
+                    else:
+                        series = economy_series(d, economy_observations(d, fetched), now)
+                    self.cache.write_macro_series(series)
+                    ok += 1
+                except Exception as exc:
+                    log.warning("Échec de la série macro %s : %r", d.id, exc)
+                    self._keep_previous(d.id)
+        return ok, {f"fred:{i}": obs for i, obs in fetched.items()}
+
+    def _refresh_shiller(self) -> dict[str, list]:
+        """Page d'accueil de shillerdata.com, puis fichier `ie_data.xls` ; en échec, aucun terme `shiller:`."""
+        errors = (ShillerTransientError,)
+        try:
+            url = find_data_url(self._retry(self.fetch_shiller_page, errors=errors))
+            data = parse_xls(self._retry(lambda: self.fetch_shiller_file(url), errors=errors))
+        except Exception as exc:
+            log.warning("Échec du fichier de Robert Shiller : %r", exc)
+            return {}
+        return {"shiller:price": data.price, "shiller:cape": data.cape, "shiller:ecy": data.excess_cape_yield}
+
+    def _refresh_valuation(self, now: datetime, terms: dict[str, list]) -> int:
+        """Indicateurs de valorisation ; l'estimation à date lit le S&P 500 en cache (rafraîchi plus tôt)."""
+        sp500 = self.cache.read_macro()[0].get("sp500")
+        ok = 0
+        for d in VALUATION_SERIES:
+            try:
+                self.cache.write_macro_series(valuation_series(d, valuation_observations(d, terms), now, sp500))
+                ok += 1
+            except Exception as exc:
+                log.warning("Échec de l'indicateur de valorisation %s : %r", d.id, exc)
                 self._keep_previous(d.id)
         return ok
+
+
+def _fred_ids(d: MarketDef | EconomyDef) -> tuple[str, ...]:
+    return (d.symbol,) if isinstance(d, MarketDef) else d.fred_ids
 
 
 MARKET_NEWS_RETRY_AFTER = timedelta(minutes=15)

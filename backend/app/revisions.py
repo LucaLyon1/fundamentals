@@ -39,13 +39,13 @@ def _score(m: ConsensusMonth) -> float | None:
 
 
 def vote_changes(consensus_trend: list[ConsensusMonth] | None) -> list[VoteChange]:
-    """Votes du mois en cours comparés à ceux de -1m, puis de -3m ; un mois absent ne donne pas d'élément."""
+    """Votes du mois en cours comparés à ceux de -1m, -2m puis -3m ; un mois absent ne donne pas d'élément."""
     by_period = {m.period: m for m in consensus_trend or []}
     now = by_period.get("0m")
     if now is None:
         return []
     out = []
-    for since in ("-1m", "-3m"):
+    for since in ("-1m", "-2m", "-3m"):
         past = by_period.get(since)
         if past is None:
             continue

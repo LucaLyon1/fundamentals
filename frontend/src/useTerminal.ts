@@ -161,7 +161,7 @@ export function applyEvent(state: TerminalState, event: TerminalEvent): Terminal
 }
 
 /** Tableaux de valeurs, toujours en tête du canvas (spec ai-terminal), dans cet ordre. */
-const STOCK_TABLES: TerminalCard['type'][] = ['DropScreenCard', 'FundamentalsTableCard']
+const STOCK_TABLES: TerminalCard['type'][] = ['DropScreenCard', 'BasketCard', 'FundamentalsTableCard']
 
 export interface CardGroups {
   /** Tableaux de valeurs du dernier tour, au-dessus de tout le reste. */

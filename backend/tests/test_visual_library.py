@@ -13,16 +13,26 @@ SPEC = parse_spec({"kind": "bar", "title": "Dispersion sectorielle", "dataset": 
 
 
 def test_builtins_per_specialist():
-    # Scénario « Bibliothèque neuve » : trois modèles, six pour le Financial Analyst (dont trois hors DCF).
+    # Scénario « Bibliothèque neuve » : 15 modèles ; huit pour le Financial Analyst (trois de DCF, trois hors DCF et
+    # deux de panier), quatre pour le Technical Analyst.
+    assert len(BUILTIN_TEMPLATES) == 15
     counts = {agent: [t for t in BUILTIN_TEMPLATES if t.agent == agent]
               for agent in ("market_strategist", "financial_analyst", "technical_analyst")}
-    assert {agent: len(ts) for agent, ts in counts.items()} ==         {"market_strategist": 3, "financial_analyst": 6, "technical_analyst": 3}
-    assert len([t for t in counts["financial_analyst"] if t.spec.dataset != "dcf"]) == 3
+    assert {agent: len(ts) for agent, ts in counts.items()} ==         {"market_strategist": 3, "financial_analyst": 8, "technical_analyst": 4}
+    datasets = [t.spec.dataset for t in counts["financial_analyst"]]
+    assert datasets.count("dcf") == 3 and len([d for d in datasets if d not in ("dcf", "basket", "correlation")]) == 3
     kinds = {t.id: t.spec.kind for t in BUILTIN_TEMPLATES}
     assert kinds["fa-margins"] == kinds["fa-valuation-multiples"] == kinds["fa-revenue-fcf"] == "bar"
     assert kinds["fa-dcf-bridge"] == "waterfall" and kinds["fa-dcf-sensitivity"] == "heatmap"
     assert kinds["ms-growth-value"] == kinds["ms-sector-rotation"] == "scatter"
     assert kinds["ta-price-levels"] == kinds["ta-rsi"] == "line"
+    # Scénario « Types des modèles intégrés » : la corrélation en carte de chaleur, les deux autres en barres.
+    assert kinds["fa-basket-correlation"] == "heatmap"
+    assert kinds["fa-basket-volatility"] == kinds["ta-basket-drawdowns"] == "bar"
+    titles = {t.id: t.title for t in BUILTIN_TEMPLATES}
+    assert titles["fa-basket-correlation"] == "Corrélations du panier"
+    assert titles["fa-basket-volatility"] == "Volatilités du panier"
+    assert titles["ta-basket-drawdowns"] == "Plus haut historique et drawdowns"
 
 
 def test_draft_is_never_offered_until_kept(tmp_path):

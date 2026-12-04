@@ -25,7 +25,7 @@ Tant que les révisions n'ont jamais été récupérées, `actions` et `eps` val
 - **THEN** `revisions.actions` et `revisions.eps` contiennent ces données, `revisions.fetchedAt` vaut l'heure de récupération et `revisions.refreshing` vaut `false`
 
 ### Requirement: Variation des votes
-`revisions.votes` SHALL comparer les votes du mois en cours (`0m` de `consensusTrend`) à ceux de `-1m`, puis de `-3m`, dans cet ordre. Chaque élément a la forme `{ since, buy, hold, sell, scoreFrom, scoreTo, scoreChange }` : `buy` regroupe strong buy et buy, `sell` regroupe sell et strong sell, chacun étant l'écart du nombre de votes. Il est calculé sur les votes en cache, sans appel Yahoo. Un mois absent de `consensusTrend` ne donne pas d'élément.
+`revisions.votes` SHALL comparer les votes du mois en cours (`0m` de `consensusTrend`) à ceux de `-1m`, `-2m` puis `-3m`, dans cet ordre. Chaque élément a la forme `{ since, buy, hold, sell, scoreFrom, scoreTo, scoreChange }` : `buy` regroupe strong buy et buy, `sell` regroupe sell et strong sell, chacun étant l'écart du nombre de votes. Il est calculé sur les votes en cache, sans appel Yahoo. Un mois absent de `consensusTrend` ne donne pas d'élément.
 
 #### Scenario: Votes en hausse
 - **WHEN** `consensusTrend` donne pour `-1m` 8 strong buy, 20 buy, 10 hold, 1 sell, 0 strong sell, et pour `0m` 10 strong buy, 20 buy, 8 hold, 1 sell, 0 strong sell

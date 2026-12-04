@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { formatDateTime } from '../../format'
 import { epistemicBadge, sourceLabel } from '../../terminalLabels'
 import type { CardSpan } from '../../terminalLayout'
@@ -7,6 +7,7 @@ import {
   ConsensusView, DropScreenView, FinancialStatementsView, FundamentalsTable, KpiStrip, MacroContextView, MarketBreadthView,
   MentorCritiqueView, NewsImpactView, PriceChartView, RiskProfileView, TechnicalSnapshotView, ThesisSynthesisView,
 } from './cards'
+import { BasketView } from './BasketCard'
 import { AgentVisualView } from './visuals'
 
 function body(card: TerminalCard): ReactNode {
@@ -22,6 +23,7 @@ function body(card: TerminalCard): ReactNode {
     case 'TechnicalSnapshotCard': return <TechnicalSnapshotView card={card} />
     case 'NewsImpactCard': return <NewsImpactView card={card} />
     case 'DropScreenCard': return <DropScreenView card={card} />
+    case 'BasketCard': return <BasketView card={card} />
     case 'ThesisSynthesisCard': return <ThesisSynthesisView card={card} />
     case 'MentorCritiqueCard': return <MentorCritiqueView card={card} />
     case 'AgentVisualCard': return <AgentVisualView card={card} />
@@ -41,6 +43,42 @@ function ProvenanceLine({ provenance }: { provenance: Provenance }) {
   )
 }
 
+/** Cartes graphiques et tableaux de valeurs que l'on peut agrandir dans une modale. */
+const ZOOMABLE = new Set<TerminalCard['type']>([
+  'PriceChartCard', 'AgentVisualCard', 'FundamentalsTableCard', 'DropScreenCard', 'BasketCard',
+])
+
+/** Modale d'une carte agrandie : le SVG prend la largeur de la fenêtre, libellés compris ; un tableau montre toutes
+ * ses colonnes (densité `expanded`). Échap, « × » ou un clic hors du panneau la ferment ; le focus revient alors au
+ * bouton « Agrandir ». */
+function ZoomDialog({ card, onClose }: { card: TerminalCard; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const titleId = `term-zoom-${card.id}`
+  useEffect(() => {
+    const dialog = ref.current
+    if (!dialog) return
+    // Retiré du DOM à la fermeture, le dialogue quitte aussi la couche du dessus : rien à défaire ici.
+    if (typeof dialog.showModal === 'function') dialog.showModal()
+    else dialog.setAttribute('open', '')  // environnement sans `showModal` (tests)
+  }, [])
+  return (
+    <dialog ref={ref} className="term-zoom" aria-labelledby={titleId} onClose={onClose}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="term-zoom-body">
+        <header className="term-card-head">
+          <span className={`term-badge${card.epistemicKind === 'opinion' ? ' opinion' : ''}`}>{epistemicBadge(card)}</span>
+          <h3 id={titleId} className="term-card-title">{card.title}</h3>
+          <span className="term-card-actions">
+            <button type="button" className="screen-action" aria-label="Fermer" title="Fermer" onClick={onClose}>×</button>
+          </span>
+        </header>
+        {body({ ...card, density: 'expanded' })}
+        <ProvenanceLine provenance={card.provenance} />
+      </div>
+    </dialog>
+  )
+}
+
 interface Props {
   card: TerminalCard
   /** La carte est en cours de retrait (transition d'élagage). */
@@ -55,6 +93,12 @@ interface Props {
 export function GenUIRenderer({ card, leaving = false, onTogglePin, onRemove, span }: Props) {
   const opinion = card.epistemicKind === 'opinion'
   const titleId = `term-card-${card.id}`
+  const [zoomed, setZoomed] = useState(false)
+  const zoomButton = useRef<HTMLButtonElement>(null)
+  const closeZoom = () => {
+    setZoomed(false)
+    zoomButton.current?.focus()
+  }
   return (
     <article
       className={`term-card density-${card.density}${span ? ' has-span' : ''}${opinion ? ' is-opinion' : ''}${card.pinned ? ' is-pinned' : ''}${leaving ? ' is-leaving' : ''}`}
@@ -66,6 +110,10 @@ export function GenUIRenderer({ card, leaving = false, onTogglePin, onRemove, sp
         <span className={`term-badge${opinion ? ' opinion' : ''}`}>{epistemicBadge(card)}</span>
         <h3 id={titleId} className="term-card-title">{card.title}</h3>
         <span className="term-card-actions">
+          {ZOOMABLE.has(card.type) && (
+            <button ref={zoomButton} type="button" className="screen-action term-zoom-btn"
+              aria-label={`Agrandir « ${card.title} »`} title="Agrandir" onClick={() => setZoomed(true)}>⤢</button>
+          )}
           {onTogglePin && (
             <button type="button" className="term-pin" aria-pressed={card.pinned}
               aria-label={`Épingler « ${card.title} »`} onClick={() => onTogglePin(card.id)}>
@@ -80,6 +128,7 @@ export function GenUIRenderer({ card, leaving = false, onTogglePin, onRemove, sp
       </header>
       {body(card)}
       <ProvenanceLine provenance={card.provenance} />
+      {zoomed && <ZoomDialog card={card} onClose={closeZoom} />}
     </article>
   )
 }

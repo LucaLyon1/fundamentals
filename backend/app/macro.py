@@ -1,14 +1,18 @@
 """Données macro (spec macro-dashboard) : catalogue des séries et calculs purs.
 
-Les séries de marché viennent de Yahoo (appels groupés) ou de FRED ; les indicateurs économiques de FRED.
+Les séries de marché viennent de Yahoo (appels groupés) ou de FRED ; les indicateurs économiques de FRED ;
+les indicateurs de valorisation de FRED et du fichier de Robert Shiller.
 """
 import calendar
+import statistics
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from app.models import EconomySeriesOut, MacroPoint, MacroSource, MarketSeriesOut, MarketUnit
+from app.models import (
+    EconomySeriesOut, MacroPoint, MacroSource, MarketSeriesOut, MarketUnit, ValuationEstimate, ValuationSeriesOut,
+)
 from app.source_yahoo import completed_sessions
 
 Observation = tuple[date, float]
@@ -53,6 +57,9 @@ MARKET_SERIES = (
     MarketDef("us10y", "10 ans", "rates", "yahoo", "^TNX", "rate"),
     MarketDef("us30y", "30 ans", "rates", "yahoo", "^TYX", "rate"),
     MarketDef("us2s10s", "Pente 10 ans – 2 ans", "rates", "fred", "T10Y2Y", "spread"),
+    MarketDef("us10y3m", "Pente 10 ans – 3 mois", "rates", "fred", "T10Y3M", "spread"),
+    MarketDef("us10y-real", "Taux réel 10 ans (TIPS)", "rates", "fred", "DFII10", "rate"),
+    MarketDef("us10y-breakeven", "Point mort d'inflation 10 ans", "rates", "fred", "T10YIE", "rate"),
     MarketDef("dxy", "Dollar Index", "fx", "yahoo", "DX-Y.NYB", "price"),
     MarketDef("eurusd", "EUR/USD", "fx", "yahoo", "EURUSD=X", "price", continuous=True),
     MarketDef("gbpusd", "GBP/USD", "fx", "yahoo", "GBPUSD=X", "price", continuous=True),
@@ -66,11 +73,13 @@ MARKET_SERIES = (
     MarketDef("copper", "Cuivre", "commodities", "yahoo", "HG=F", "price"),
     MarketDef("vix", "VIX", "risk", "yahoo", "^VIX", "index"),
     MarketDef("hy-spread", "Écart high yield US", "risk", "fred", "BAMLH0A0HYM2", "spread"),
+    MarketDef("ig-spread", "Écart investment grade US", "risk", "fred", "BAMLC0A0CM", "spread"),
 )
 
-EconomyFrequency = Literal["monthly", "quarterly", "policy"]
-EconomyTransform = Literal["level", "yoy", "diff"]
-EconomyUnit = Literal["percent", "thousands", "points"]
+EconomyFrequency = Literal["monthly", "quarterly", "weekly", "policy"]
+# net_liquidity : bilan de la Fed − compte du Trésor − reverse repo (`fred_ids` dans cet ordre).
+EconomyTransform = Literal["level", "yoy", "diff", "net_liquidity"]
+EconomyUnit = Literal["percent", "thousands", "points", "billions", "index"]
 
 
 @dataclass(frozen=True)
@@ -79,7 +88,7 @@ class EconomyDef:
     label: str
     group: str
     zone: Literal["us", "ea"]
-    fred_id: str
+    fred_ids: tuple[str, ...]
     frequency: EconomyFrequency
     transform: EconomyTransform
     unit: EconomyUnit
@@ -89,20 +98,63 @@ ECONOMY_GROUPS = {
     "growth": "Croissance et emploi",
     "inflation": "Inflation",
     "policy": "Politique monétaire",
+    "liquidity": "Liquidité",
 }
 
 ECONOMY_SERIES = (
-    EconomyDef("us-gdp", "PIB réel (T/T annualisé)", "growth", "us", "A191RL1Q225SBEA", "quarterly", "level", "percent"),
-    EconomyDef("us-payrolls", "Créations d'emplois", "growth", "us", "PAYEMS", "monthly", "diff", "thousands"),
-    EconomyDef("us-unemployment", "Taux de chômage", "growth", "us", "UNRATE", "monthly", "level", "percent"),
-    EconomyDef("us-sentiment", "Confiance des consommateurs (Michigan)", "growth", "us", "UMCSENT", "monthly", "level",
-               "points"),
-    EconomyDef("us-cpi", "CPI", "inflation", "us", "CPIAUCSL", "monthly", "yoy", "percent"),
-    EconomyDef("us-core-cpi", "CPI sous-jacent", "inflation", "us", "CPILFESL", "monthly", "yoy", "percent"),
-    EconomyDef("us-core-pce", "PCE sous-jacent", "inflation", "us", "PCEPILFE", "monthly", "yoy", "percent"),
-    EconomyDef("ea-hicp", "HICP", "inflation", "ea", "CP0000EZ19M086NEST", "monthly", "yoy", "percent"),
-    EconomyDef("fed-funds", "Fed funds (borne haute)", "policy", "us", "DFEDTARU", "policy", "level", "percent"),
-    EconomyDef("ecb-deposit", "Taux de dépôt BCE", "policy", "ea", "ECBDFR", "policy", "level", "percent"),
+    EconomyDef("us-gdp", "PIB réel (T/T annualisé)", "growth", "us", ("A191RL1Q225SBEA",), "quarterly", "level",
+               "percent"),
+    EconomyDef("us-payrolls", "Créations d'emplois", "growth", "us", ("PAYEMS",), "monthly", "diff", "thousands"),
+    EconomyDef("us-unemployment", "Taux de chômage", "growth", "us", ("UNRATE",), "monthly", "level", "percent"),
+    EconomyDef("us-sahm", "Règle de Sahm", "growth", "us", ("SAHMREALTIME",), "monthly", "level", "points"),
+    EconomyDef("us-sentiment", "Confiance des consommateurs (Michigan)", "growth", "us", ("UMCSENT",), "monthly",
+               "level", "points"),
+    EconomyDef("us-cpi", "CPI", "inflation", "us", ("CPIAUCSL",), "monthly", "yoy", "percent"),
+    EconomyDef("us-core-cpi", "CPI sous-jacent", "inflation", "us", ("CPILFESL",), "monthly", "yoy", "percent"),
+    EconomyDef("us-core-pce", "PCE sous-jacent", "inflation", "us", ("PCEPILFE",), "monthly", "yoy", "percent"),
+    EconomyDef("ea-hicp", "HICP", "inflation", "ea", ("CP0000EZ19M086NEST",), "monthly", "yoy", "percent"),
+    EconomyDef("fed-funds", "Fed funds (borne haute)", "policy", "us", ("DFEDTARU",), "policy", "level", "percent"),
+    EconomyDef("ecb-deposit", "Taux de dépôt BCE", "policy", "ea", ("ECBDFR",), "policy", "level", "percent"),
+    EconomyDef("fed-net-liquidity", "Liquidité nette de la Fed", "liquidity", "us", ("WALCL", "WTREGEN", "RRPONTSYD"),
+               "weekly", "net_liquidity", "billions"),
+    EconomyDef("us-m2", "M2 sur 1 an", "liquidity", "us", ("M2SL",), "monthly", "yoy", "percent"),
+    EconomyDef("us-nfci", "Conditions financières (NFCI)", "liquidity", "us", ("NFCI",), "weekly", "level", "index"),
+)
+
+
+@dataclass(frozen=True)
+class ValuationDef:
+    id: str
+    label: str
+    group: str
+    unit: Literal["ratio", "percent"]
+    frequency: Literal["monthly", "quarterly"]
+    decimals: int
+    # Termes « source:série » : un seul (lu tel quel), ou deux (rapport terme 1 / terme 2 × `scale`).
+    terms: tuple[str, ...]
+    scale: float = 1.0
+    estimate: bool = False  # estimation à date par le S&P 500 (indicateurs trimestriels)
+
+    @property
+    def sources(self) -> list[MacroSource]:
+        return list(dict.fromkeys(t.split(":")[0] for t in self.terms))  # type: ignore[misc]
+
+    @property
+    def fred_ids(self) -> tuple[str, ...]:
+        return tuple(t.split(":")[1] for t in self.terms if t.startswith("fred:"))
+
+
+VALUATION_GROUPS = {"us-equities": "Valorisation des actions"}
+
+VALUATION_SERIES = (
+    ValuationDef("cape", "CAPE de Shiller", "us-equities", "ratio", "monthly", 1, ("shiller:cape",)),
+    ValuationDef("excess-cape-yield", "Excess CAPE Yield", "us-equities", "percent", "monthly", 1, ("shiller:ecy",)),
+    # Actions (millions de $) / PIB nominal (milliards de $), en % : × 100 / 1 000.
+    ValuationDef("buffett", "Indicateur de Buffett", "us-equities", "percent", "quarterly", 1,
+                 ("fred:NCBEILQ027S", "fred:GDP"), scale=0.1, estimate=True),
+    ValuationDef("tobin-q", "Q de Tobin", "us-equities", "ratio", "quarterly", 2,
+                 ("fred:NCBEILQ027S", "fred:TNWMVBSNNCB"), estimate=True),
+    ValuationDef("sp500-m2", "S&P 500 / M2", "us-equities", "ratio", "monthly", 3, ("shiller:price", "fred:M2SL")),
 )
 
 
@@ -177,6 +229,28 @@ def identity_market(defn: MarketDef) -> MarketSeriesOut:
 # --- Indicateurs économiques ----------------------------------------------------
 
 HISTORY_MONTHS = 24
+WEEKLY_HISTORY = timedelta(days=731)
+WEEKLY_YEAR = timedelta(weeks=52)  # même jour de la semaine, un an plus tôt
+
+
+def net_liquidity(balance: list[Observation], treasury: list[Observation], rrp: list[Observation]) -> list[Observation]:
+    """Liquidité nette en milliards de dollars, à chaque date du bilan (millions) : moins le compte du Trésor du
+    même jour (millions), moins le reverse repo de la dernière observation au plus tard ce jour (milliards).
+    Une date sans compte du Trésor ou sans reverse repo est omise."""
+    tga = dict(treasury)
+    out = []
+    for d, v in balance:
+        repo = on_or_before(rrp, d)
+        if d in tga and repo is not None:
+            out.append((d, (v - tga[d]) / 1000 - repo[1]))
+    return out
+
+
+def economy_observations(defn: EconomyDef, fetched: dict[str, list[Observation]]) -> list[Observation]:
+    """Observations de l'indicateur, avant transformation, à partir des séries FRED de `fred_ids`."""
+    if defn.transform == "net_liquidity":
+        return net_liquidity(*(fetched[i] for i in defn.fred_ids))
+    return fetched[defn.fred_ids[0]]
 
 
 def _transformed(defn: EconomyDef, obs: list[Observation]) -> list[Observation]:
@@ -201,7 +275,7 @@ def _transformed(defn: EconomyDef, obs: list[Observation]) -> list[Observation]:
 def _periodic_series(defn: EconomyDef, obs: list[Observation], now: datetime) -> EconomySeriesOut:
     series = _transformed(defn, obs)
     if not series:
-        raise NoObservationError(defn.fred_id)
+        raise NoObservationError(defn.id)
     values = dict(series)
     period, last = series[-1]
     previous_period = shift_months(period, -3 if defn.frequency == "quarterly" else -1)
@@ -236,7 +310,7 @@ def _month_end(d: date) -> date:
 def _policy_series(defn: EconomyDef, obs: list[Observation], now: datetime) -> EconomySeriesOut:
     """Taux directeur, série quotidienne en marches d'escalier : niveau actuel, date et sens du dernier changement."""
     if not obs:
-        raise NoObservationError(defn.fred_id)
+        raise NoObservationError(defn.id)
     last_date, last = obs[-1]
     start = _run_start(obs, len(obs) - 1)
     previous = obs[start - 1][1] if start > 0 else None
@@ -263,12 +337,95 @@ def _policy_series(defn: EconomyDef, obs: list[Observation], now: datetime) -> E
     )
 
 
+def _weekly_series(defn: EconomyDef, obs: list[Observation], now: datetime) -> EconomySeriesOut:
+    """Indicateur hebdomadaire : période = date de l'observation, précédente = observation précédente."""
+    if not obs:
+        raise NoObservationError(defn.id)
+    period, last = obs[-1]
+    previous = obs[-2] if len(obs) > 1 else None
+    year_ago = on_or_before(obs, period - WEEKLY_YEAR)
+    return EconomySeriesOut(
+        id=defn.id, label=defn.label, zone=defn.zone, frequency=defn.frequency, unit=defn.unit,
+        last=last,
+        period=period,
+        previous=previous[1] if previous else None,
+        previous_period=previous[0] if previous else None,
+        change=last - previous[1] if previous else None,
+        year_ago=year_ago[1] if year_ago else None,
+        history=[MacroPoint(date=d, value=v) for d, v in obs if d > period - WEEKLY_HISTORY],
+        data_status="ok",
+        as_of=now,
+    )
+
+
 def economy_series(defn: EconomyDef, obs: list[Observation], now: datetime) -> EconomySeriesOut:
+    """`obs` : observations de `economy_observations`, avant transformation."""
     if defn.frequency == "policy":
         return _policy_series(defn, obs, now)
+    if defn.frequency == "weekly":
+        return _weekly_series(defn, obs, now)
     return _periodic_series(defn, obs, now)
 
 
 def identity_economy(defn: EconomyDef) -> EconomySeriesOut:
     """Indicateur jamais récupéré : identité seule."""
     return EconomySeriesOut(id=defn.id, label=defn.label, zone=defn.zone, frequency=defn.frequency, unit=defn.unit)
+
+
+# --- Indicateurs de valorisation ------------------------------------------------
+
+def valuation_observations(defn: ValuationDef, terms: dict[str, list[Observation]]) -> list[Observation]:
+    """Valeurs de l'indicateur ; un rapport ne porte que sur les périodes où ses deux termes sont connus."""
+    if len(defn.terms) == 1:
+        return terms[defn.terms[0]]
+    numerator, denominator = terms[defn.terms[0]], dict(terms[defn.terms[1]])
+    return [(d, v / denominator[d] * defn.scale) for d, v in numerator if denominator.get(d)]
+
+
+def percentile(values: list[float]) -> int | None:
+    """Part, en %, des valeurs antérieures strictement inférieures à la dernière."""
+    *before, last = values
+    if not before:
+        return None
+    return round(100 * sum(v < last for v in before) / len(before))
+
+
+def _estimate(value: float, period: date, sp500: MarketSeriesOut | None) -> ValuationEstimate | None:
+    """Valeur officielle × dernière clôture du S&P 500 / clôture au plus tard à la fin du trimestre."""
+    if sp500 is None or not sp500.history:
+        return None
+    closes = [(p.date, p.value) for p in sp500.history]
+    quarter_end = _month_end(shift_months(period, 2))
+    at_quarter_end = on_or_before(closes, quarter_end)
+    last_date, last = closes[-1]
+    if at_quarter_end is None or at_quarter_end[1] <= 0:
+        return None
+    return ValuationEstimate(value=value * last / at_quarter_end[1], date=last_date)
+
+
+def valuation_series(defn: ValuationDef, obs: list[Observation], now: datetime,
+                     sp500: MarketSeriesOut | None = None) -> ValuationSeriesOut:
+    """`obs` : valeurs de `valuation_observations` ; `sp500` : la série de marché en cache, pour l'estimation."""
+    if not obs:
+        raise NoObservationError(defn.id)
+    values = [v for _, v in obs]
+    period, last = obs[-1]
+    return ValuationSeriesOut(
+        id=defn.id, label=defn.label, sources=defn.sources, unit=defn.unit, frequency=defn.frequency,
+        decimals=defn.decimals,
+        last=last,
+        period=period,
+        median=statistics.median(values),
+        percentile=percentile(values),
+        since=obs[0][0],
+        estimate=_estimate(last, period, sp500) if defn.estimate else None,
+        history=[MacroPoint(date=d, value=v) for d, v in obs],
+        data_status="ok",
+        as_of=now,
+    )
+
+
+def identity_valuation(defn: ValuationDef) -> ValuationSeriesOut:
+    """Indicateur jamais récupéré : identité seule."""
+    return ValuationSeriesOut(id=defn.id, label=defn.label, sources=defn.sources, unit=defn.unit,
+                              frequency=defn.frequency, decimals=defn.decimals)

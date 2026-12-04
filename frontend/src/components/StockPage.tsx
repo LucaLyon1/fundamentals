@@ -76,7 +76,7 @@ export function StockPage({ ticker, backTo, backLabel, onLoaded, onAnalyzeInTerm
         <PriceChart history={data.history} currency={s.currency} />
         <ConsensusDetail trend={data.consensusTrend} range={data.targetRange} close={s.lastClose} currency={s.currency} />
       </div>
-      <AnalystRevisions revisions={data.revisions} currency={s.currency} />
+      <AnalystRevisions votes={data.revisions.votes} trend={data.consensusTrend} />
       <Fundamentals
         details={data.details}
         accountsCurrency={s.financialCurrency ?? (s.currency && accountsCurrency(s.currency))}

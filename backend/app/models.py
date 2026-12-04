@@ -437,7 +437,7 @@ class RevisionsRecord(ApiModel):
 
 
 class VoteChange(ApiModel):
-    since: Literal["-1m", "-3m"]
+    since: Literal["-1m", "-2m", "-3m"]
     buy: int
     hold: int
     sell: int
@@ -507,7 +507,7 @@ class StockPageOut(ApiModel):
 
 # --- Macro (spec macro-dashboard) ---------------------------------------------
 
-MacroSource = Literal["yahoo", "fred"]
+MacroSource = Literal["yahoo", "fred", "shiller"]
 # price : cours (variations en %, colorées) ; index : VIX (en %, non colorées) ;
 # rate : taux (niveau en %, variations en pb) ; spread : écart de taux (niveau en points de %, variations en pb).
 MarketUnit = Literal["price", "index", "rate", "spread"]
@@ -541,19 +541,50 @@ class EconomySeriesOut(ApiModel):
     label: str
     zone: Literal["us", "ea"]
     source: MacroSource = "fred"
-    frequency: Literal["monthly", "quarterly", "policy"]
-    unit: Literal["percent", "thousands", "points"]
+    frequency: Literal["monthly", "quarterly", "weekly", "policy"]
+    unit: Literal["percent", "thousands", "points", "billions", "index"]
     last: float | None = None
     # Période de la dernière valeur : 1er jour du mois ou du trimestre ; pour un taux directeur, date du dernier changement.
     period: date | None = None
     previous: float | None = None
     previous_period: date | None = None
-    # Écart dernier − précédent : en points de %, en milliers ou en points ; en pb pour un taux directeur.
+    # Écart dernier − précédent : en points de %, en milliers, en points (indice compris) ou en milliards de dollars ;
+    # en pb pour un taux directeur.
     change: float | None = None
     year_ago: float | None = None
     history: list[MacroPoint] = []
     data_status: DataStatus = "unavailable"
     as_of: datetime | None = None
+
+
+class ValuationEstimate(ApiModel):
+    """Estimation à date : valeur officielle × évolution du S&P 500 depuis la fin du trimestre."""
+    value: float
+    date: date  # clôture du S&P 500 utilisée
+
+
+class ValuationSeriesOut(ApiModel):
+    id: str
+    label: str
+    sources: list[MacroSource]
+    unit: Literal["ratio", "percent"]
+    frequency: Literal["monthly", "quarterly"]
+    decimals: int  # décimales d'affichage, propres à l'indicateur
+    last: float | None = None
+    period: date | None = None  # 1er jour du mois ou du trimestre
+    median: float | None = None  # sur tout l'historique
+    percentile: int | None = None  # part, en %, des valeurs antérieures strictement inférieures à la dernière
+    since: date | None = None  # première période de l'historique
+    estimate: ValuationEstimate | None = None
+    history: list[MacroPoint] = []  # tout l'historique
+    data_status: DataStatus = "unavailable"
+    as_of: datetime | None = None
+
+
+class ValuationGroupOut(ApiModel):
+    id: str
+    label: str
+    series: list[ValuationSeriesOut]
 
 
 class MarketGroupOut(ApiModel):
@@ -571,6 +602,7 @@ class EconomyGroupOut(ApiModel):
 class MacroOut(ApiModel):
     last_refreshed_at: datetime | None
     refreshing: bool
+    valuation: list[ValuationGroupOut]
     markets: list[MarketGroupOut]
     economy: list[EconomyGroupOut]
 

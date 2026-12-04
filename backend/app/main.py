@@ -19,12 +19,13 @@ from app.cache import MACRO_KEY, MARKET_NEWS_KEY, UNIVERSE_KEY, Cache
 from app.corporate_calendar import horizon, upcoming_events
 from app.filtering import filter_stocks, index_sectors
 from app.macro import (
-    ECONOMY_GROUPS, ECONOMY_SERIES, MARKET_GROUPS, MARKET_SERIES, identity_economy, identity_market,
+    ECONOMY_GROUPS, ECONOMY_SERIES, MARKET_GROUPS, MARKET_SERIES, VALUATION_GROUPS, VALUATION_SERIES, identity_economy,
+    identity_market, identity_valuation,
 )
 from app.markets import MARKETS, Index, Universe, find_market, load_universe
 from app.models import (
     IndexCalendarOut, IndexOut, IndexSectorsOut, IndexStocksOut, MarketNewsItemOut, MarketNewsOut, MarketOut,
-    NewsCategory, NewsTickerOut, RecommendationLabel, StockPageOut, StockSnapshot, DeepCoverageOut, EconomyGroupOut, MacroOut, MarketGroupOut,
+    NewsCategory, NewsTickerOut, RecommendationLabel, StockPageOut, StockSnapshot, DeepCoverageOut, EconomyGroupOut, MacroOut, MarketGroupOut, ValuationGroupOut,
     ScreenerOut, ScreenerQuery, TerminalStreamRequest, UniverseOut, UniverseStatusOut,
 )
 from app.news import NewsFetcher
@@ -300,10 +301,15 @@ def create_app(
     @app.get("/api/macro", response_model=MacroOut)
     def macro() -> MacroOut:
         last = ensure_macro_fresh()
-        markets, economy = cache.read_macro()
+        markets, economy, valuation = cache.read_macro()
         return MacroOut(
             last_refreshed_at=last,
             refreshing=macro_refresher.is_refreshing(),
+            valuation=[
+                ValuationGroupOut(id=group, label=label, series=[
+                    valuation.get(d.id) or identity_valuation(d) for d in VALUATION_SERIES if d.group == group])
+                for group, label in VALUATION_GROUPS.items()
+            ],
             markets=[
                 MarketGroupOut(id=group, label=label, series=[
                     markets.get(d.id) or identity_market(d) for d in MARKET_SERIES if d.group == group])

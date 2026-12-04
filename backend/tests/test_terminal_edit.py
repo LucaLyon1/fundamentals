@@ -1,4 +1,5 @@
 """Modification déterministe des cartes du canvas (spec ai-terminal)."""
+import pytest
 from datetime import datetime, timezone
 
 from app.models import Provenance, ScreenerStock
@@ -93,3 +94,34 @@ def test_canvas_description_and_reply():
     done = apply_edit(table(), CanvasEdit(card_id="x", remove_rows=["NVDA", "TSLA"]), stock_rows)
     assert edit_reply([done]) == "« Fondamentaux » : NVDA retiré. Non appliqué : TSLA absent de « Fondamentaux »."
     assert edit_reply([]) == "Aucune modification à appliquer."
+
+
+# --- Panier construit (spec basket-analytics) ---------------------------------------------------
+
+def test_basket_replacement_keeps_the_position():
+    from app.terminal_edit import basket_tickers
+    edit = CanvasEdit(card_id="basket", remove_rows=["sap.de"], add_rows=["SIE.DE"])
+    tickers, changes, notes = basket_tickers(["ASML.AS", "SAP.DE", "MC.PA"], edit, {"SIE.DE"})
+    assert tickers == ["ASML.AS", "SIE.DE", "MC.PA"] and changes == ["SAP.DE retiré", "SIE.DE ajouté"] and not notes
+
+
+def test_basket_refuses_more_than_ten_and_unknown_stocks():
+    from app.terminal_edit import basket_tickers
+    current = [f"T{i}" for i in range(10)]
+    tickers, changes, notes = basket_tickers(current, CanvasEdit(card_id="b", add_rows=["X", "Tesla"]), {"X"})
+    assert tickers == current and changes == []
+    assert notes == ["10 valeurs au plus : X non ajoutée", "Tesla introuvable dans l'univers suivi"]
+
+
+def test_basket_card_is_rebuilt_or_removed_under_two_stocks():
+    from tests.test_terminal_ui import basket
+    from app.terminal_ui import validate_card
+    card = validate_card(basket())  # ASML.AS, SAP.DE
+    seen = []
+    result = apply_edit(card, CanvasEdit(card_id="basket-1", add_rows=["AAPL"]), stock_rows,
+                        lambda tickers: seen.append(tickers) or card)
+    assert seen == [["ASML.AS", "SAP.DE", "AAPL"]] and result.card is card
+    result = apply_edit(card, CanvasEdit(card_id="basket-1", remove_rows=["SAP.DE"]), stock_rows,
+                        lambda tickers: pytest.fail("pas de recalcul sous deux valeurs"))
+    assert result.card is None and result.changes[-1] == "panier de moins de deux valeurs, donc retiré"
+    assert describe_canvas([card])[0]["rows"] == ["ASML.AS", "SAP.DE"]

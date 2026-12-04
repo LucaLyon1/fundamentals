@@ -293,3 +293,75 @@ def test_technical_snapshot_without_history_is_null(env):
     tech = tools.technical_snapshot("MSFT")  # rien en cache : ni fiche ni historique
     assert tech.sessions == 0
     assert tech.sma50 is None and tech.rsi14 is None and tech.macd is None and tech.supports == []
+
+
+# --- Panier construit (spec basket-analytics) -------------------------------------------
+
+def test_basket_fetches_one_full_history_per_stock(env):
+    tools, _, refresher, _, yahoo = env
+    refresher.refresh_now("us")
+    plan = tools.basket_fetch_plan(["AAPL", "MSFT", "NVDA"])
+    assert plan == [FetchTask("history_long", t, "max") for t in ("AAPL", "MSFT", "NVDA")]
+    assert all(tools.run_fetch(t) for t in plan)
+    assert yahoo.calls == ["history:AAPL:max", "history:MSFT:max", "history:NVDA:max"]
+    assert tools.basket_fetch_plan(["AAPL", "MSFT", "NVDA"]) == []  # cache de moins de 24 h
+
+
+def test_full_history_does_not_change_chart_or_screening_history(env):
+    tools, _, refresher, _, _ = env
+    refresher.refresh_now("us")
+    tools.run_fetch(FetchTask("history_long", "AAPL", "max"))
+    assert tools.price_history("AAPL")[0] == "6mo"  # le graphique et le risque ignorent `max`
+    assert tools.fetch_plan(["AAPL"], False, "1y") == [FetchTask("history_long", "AAPL", "1y")]
+    year, two = tools.basket_history("AAPL")
+    assert year[0] == "1y" and two[0] == "2y" and len(two[1]) <= 504
+    assert (year[1][-1].date - year[1][0].date).days <= 366
+
+
+def test_build_basket_from_cache(env):
+    tools, _, refresher, _, yahoo = env
+    refresher.refresh_now("us")
+    for t in tools.basket_fetch_plan(["AAPL", "MSFT"]):
+        tools.run_fetch(t)
+    calls = len(yahoo.calls)
+    facts = tools.build_basket(["AAPL", "MSFT"], "basket-1")
+    assert len(yahoo.calls) == calls  # aucun appel réseau
+    a = facts.analysis
+    assert [r.ticker for r in a.rows] == ["AAPL", "MSFT"] and a.correlation.tickers == ["AAPL", "MSFT"]
+    assert a.rows[0].vol252 is not None and a.rows[0].position.all_time_high is not None
+    assert a.correlation.matrix[0][1] is not None  # même série de test : corrélation 1
+    assert facts.missing_history == [] and facts.provenance.as_of == NOW
+    assert "yahoo:history" in facts.provenance.sources
+
+
+def test_failed_history_leaves_metrics_null(env):
+    tools, _, refresher, _, yahoo = env
+    refresher.refresh_now("us")
+    yahoo.fail = True
+    assert tools.run_fetch(FetchTask("history_long", "AAPL", "max")) is False
+    facts = tools.build_basket(["AAPL", "MSFT"], "basket-1")
+    row = facts.analysis.rows[0]
+    assert facts.missing_history == ["AAPL", "MSFT"]
+    assert row.vol30 is None and row.position.all_time_high is None
+    assert facts.analysis.correlation.matrix[0][1] is None
+    assert row.dividend_yield is not None or row.verdict  # le panier reste affiché
+
+
+def test_propose_basket_by_criteria(env):
+    tools, cache, refresher, _, _ = env
+    refresher.refresh_now("us")
+    from app.basket import BasketParams
+    from app.models import FxOut, UniverseQuote
+    caps = {"AAPL": 3e12, "MSFT": 2.8e12, "NVDA": 2.5e12}
+    cache.write_universe([UniverseQuote(ticker=t, name=t, market="us", indices=["sp100"], currency="USD",
+                                        market_cap_eur=c, data_status="ok", as_of=datetime.now(timezone.utc))
+                          for t, c in caps.items()], FxOut(date=None, rates={}))
+    params = BasketParams(count=2, markets=["us"])
+    candidates = tools.basket_candidates(params)
+    assert candidates and set(candidates) <= {"AAPL", "MSFT", "NVDA"}
+    for t in tools.basket_fetch_plan(candidates):
+        tools.run_fetch(t)
+    facts = tools.propose_basket(params, candidates, "basket-2")
+    assert facts.mode == "criteria" and len(facts.analysis.rows) == 2
+    assert facts.criteria[:2] == ["2 valeurs", "États-Unis"]
+    assert tools.propose_basket(BasketParams(markets=["asia"]), [], "basket-3") is None

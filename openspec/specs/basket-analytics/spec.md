@@ -1,17 +1,17 @@
-# Spec Delta
+# basket-analytics Specification
 
 ## Purpose
 
-Permet à un structureur de composer dans le Terminal un panier de sous-jacents de l'univers et d'en lire les données utiles à un produit structuré : volatilités, corrélations, solidité des fondamentaux, position technique, dividende et prochaines publications.
+Permet à un structureur de composer dans le Terminal un panier de sous-jacents de l'univers et d'en lire les données utiles à un produit structuré : volatilités, corrélations, solidité des fondamentaux, position technique, dividende et prochaines publications. Les visuels du panier passent par la bibliothèque des spécialistes (spec `agent-visuals`).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Panier à partir de valeurs citées
-Quand l'intention du tour est `basket` et que la demande cite au moins deux valeurs de l'univers, le Terminal SHALL construire un panier équipondéré de ces valeurs, dans l'ordre de citation, et afficher une `BasketCard` et une `CorrelationMatrixCard`. Un panier compte de 2 à 10 valeurs ; les valeurs citées hors univers sont ignorées et signalées dans la réponse.
+Quand l'intention du tour est `basket` et que la demande cite au moins deux valeurs de l'univers, le Terminal SHALL construire un panier équipondéré de ces valeurs, dans l'ordre de citation, et afficher une `BasketCard`. Un panier compte de 2 à 10 valeurs ; les valeurs citées hors univers sont ignorées et signalées dans la réponse.
 
 #### Scenario: Panier de quatre valeurs européennes
 - **WHEN** l'utilisateur demande « Montre-moi le panier ASML, SAP, LVMH, TotalEnergies »
-- **THEN** le flux annonce l'intention `basket`, puis une `BasketCard` et une `CorrelationMatrixCard` de ces quatre valeurs, dans cet ordre
+- **THEN** le flux annonce l'intention `basket`, puis une `BasketCard` de ces quatre valeurs, dans cet ordre, et le visuel « Corrélations du panier » du Financial Analyst
 
 #### Scenario: Valeur hors univers
 - **WHEN** l'utilisateur demande un panier « ASML, SAP, Tesla », Tesla n'étant pas dans l'univers
@@ -26,7 +26,7 @@ Quand l'intention est `basket` et que la demande ne cite pas au moins deux valeu
 
 #### Scenario: Panier peu corrélé sous contrainte de volatilité
 - **WHEN** l'utilisateur demande « 4 valeurs européennes peu corrélées, vol < 30 %, fondamentaux solides »
-- **THEN** le flux affiche une `BasketCard` de 4 valeurs européennes dont la volatilité 30 jours est inférieure à 30 % et le verdict « Solides », avec les critères en clair, et une `CorrelationMatrixCard`
+- **THEN** le flux affiche une `BasketCard` de 4 valeurs européennes dont la volatilité 30 jours est inférieure à 30 % et le verdict « Solides », avec les critères en clair
 
 #### Scenario: Valeur imposée
 - **WHEN** l'utilisateur demande « Construis un panier de 3 valeurs autour d'ASML, peu corrélées entre elles »
@@ -38,7 +38,7 @@ Quand l'intention est `basket` et que la demande ne cite pas au moins deux valeu
 
 #### Scenario: Aucune candidate
 - **WHEN** aucun titre de l'univers ne satisfait les critères
-- **THEN** aucune carte de panier n'est ajoutée et la réponse dit quels critères écarter
+- **THEN** aucune `BasketCard` n'est ajoutée et la réponse dit quels critères écarter
 
 ### Requirement: Sélection déterministe des valeurs d'un panier par critères
 L'outil SHALL filtrer l'univers par les critères, garder au plus les 15 plus grandes capitalisations en euros, puis partir des valeurs imposées, ou à défaut de la plus grande capitalisation. Il ajoute une à une la candidate de corrélation moyenne la plus faible (préférence faible) ou la plus forte (préférence forte) avec les valeurs déjà retenues, ou la plus grande capitalisation (indifférente). À entrées égales, le panier est identique.
@@ -52,18 +52,29 @@ L'outil SHALL filtrer l'univers par les critères, garder au plus les 15 plus gr
 - **THEN** chaque valeur ajoutée après la première est la candidate dont la corrélation moyenne avec les valeurs déjà retenues est la plus forte
 
 ### Requirement: Priorité du screening des baisses
-Une demande de valeurs en baisse sans justification économique SHALL rester un screening des baisses (`drop_screen`), même si elle parle de panier.
+Une demande de valeurs en baisse sans justification économique SHALL rester un screening des baisses (`drop_screen`), même si elle parle de panier. Son panier reste celui que retient le Financial Analyst (spec `ai-terminal`, « Panier retenu avant les autres spécialistes »), avec 1 an de clôtures.
 
 #### Scenario: Panier de baisses injustifiées
 - **WHEN** l'utilisateur demande « un panier de valeurs qui ont baissé sans raison »
 - **THEN** le flux annonce l'intention `drop_screen` et affiche une `DropScreenCard`, pas une `BasketCard`
 
+### Requirement: Panier transmis aux spécialistes
+Pour un panier construit, le Terminal SHALL composer le panier avant les spécialistes et toujours activer le Financial Analyst. Chaque spécialiste activé reçoit dans ses faits le panier, ses agrégats et sa matrice de corrélation ; le Technical Analyst reçoit aussi les indicateurs techniques de ses valeurs. Les jeux de données `basket` et `correlation` des visuels portent ce panier.
+
+#### Scenario: Financial Analyst non choisi par le moteur
+- **WHEN** l'intention est `basket` et que System One n'active que le Market Strategist
+- **THEN** le Financial Analyst est activé lui aussi, et les deux reçoivent le panier dans leurs faits
+
+#### Scenario: Technical Analyst activé
+- **WHEN** le Technical Analyst est activé pour un panier de 4 valeurs
+- **THEN** ses faits contiennent les indicateurs techniques de ces 4 valeurs, calculés sur leur historique en cache
+
 ### Requirement: Modification d'un panier affiché
-Une demande qui ajoute, retire ou remplace des valeurs d'un panier affiché SHALL recalculer toutes ses données et renvoyer la `BasketCard` et la `CorrelationMatrixCard` liées avec leurs identifiants inchangés, sans lancer d'agent. Un panier ramené à moins de deux valeurs est retiré avec sa matrice ; au-delà de dix, les ajouts en trop sont refusés et signalés.
+Une demande qui ajoute, retire ou remplace des valeurs d'un panier affiché SHALL recalculer toutes ses données, renvoyer la `BasketCard` avec son identifiant inchangé, et résoudre de nouveau les visuels de ce panier sur le canvas (même modèle, même identifiant), sans lancer d'agent. Un panier ramené à moins de deux valeurs est retiré avec ses visuels ; au-delà de dix, les ajouts en trop sont refusés et signalés.
 
 #### Scenario: Remplacer une valeur
-- **WHEN** le canvas montre un panier ASML, SAP, LVMH et l'utilisateur demande « remplace SAP par Siemens »
-- **THEN** le flux annonce l'intention `canvas_edit`, renvoie la `BasketCard` et la `CorrelationMatrixCard` avec les mêmes `id`, pour ASML, Siemens et LVMH, et la réponse décrit le remplacement
+- **WHEN** le canvas montre un panier ASML, SAP, LVMH et son visuel « Corrélations du panier », et l'utilisateur demande « remplace SAP par Siemens »
+- **THEN** le flux annonce l'intention `canvas_edit`, renvoie la `BasketCard` et le visuel avec les mêmes `id`, pour ASML, Siemens et LVMH, et la réponse décrit le remplacement
 
 #### Scenario: Valeur ajoutée sans historique en cache
 - **WHEN** l'utilisateur ajoute au panier une valeur dont l'historique complet n'est pas en cache
@@ -71,25 +82,25 @@ Une demande qui ajoute, retire ou remplace des valeurs d'un panier affiché SHAL
 
 #### Scenario: Panier réduit à une valeur
 - **WHEN** l'utilisateur retire deux valeurs d'un panier de trois
-- **THEN** la `BasketCard` et la `CorrelationMatrixCard` sont retirées (`card_pruned`)
+- **THEN** la `BasketCard` et les visuels de ce panier sont retirés (`card_pruned`)
 
 ### Requirement: Volatilités réalisées
-Pour chaque valeur du panier, le Terminal SHALL afficher la volatilité réalisée annualisée sur 30, 90 et 252 séances : écart-type des N derniers rendements logarithmiques quotidiens multiplié par √252, en %. Une fenêtre plus longue que l'historique donne `null`.
+Pour chaque valeur du panier, le Terminal SHALL calculer la volatilité réalisée annualisée sur 30, 90 et 252 séances : écart-type des N derniers rendements logarithmiques quotidiens multiplié par √252, en %. Une fenêtre plus longue que l'historique donne `null`.
 
 #### Scenario: Valeur cotée depuis six mois
 - **WHEN** une valeur du panier ne compte que 130 séances d'historique
 - **THEN** ses volatilités 30 et 90 jours sont affichées et sa volatilité 1 an vaut `null`, affichée « — »
 
 ### Requirement: Corrélations du panier
-Le Terminal SHALL calculer la corrélation de chaque paire de valeurs sur des rendements logarithmiques alignés aux dates communes : quotidiens sur les 252 dernières séances communes, ou hebdomadaires sur 2 ans si le panier mêle l'Asie à l'Europe ou aux États-Unis (clôtures non simultanées). Une paire de moins de 60 rendements communs vaut `null`. La méthode et la fenêtre sont affichées.
+Le Terminal SHALL calculer la corrélation de chaque paire de valeurs sur des rendements logarithmiques alignés aux dates communes : quotidiens sur les 252 dernières séances communes, ou hebdomadaires sur 2 ans si le panier mêle l'Asie à l'Europe ou aux États-Unis (clôtures non simultanées). Une paire de moins de 60 rendements communs vaut `null`. La matrice porte sa méthode et sa fenêtre, que le visuel affiche.
 
 #### Scenario: Panier mono-zone
 - **WHEN** le panier ne compte que des valeurs européennes
-- **THEN** la `CorrelationMatrixCard` indique « Rendements quotidiens · 1 an » et sa diagonale vaut 1
+- **THEN** le visuel « Corrélations du panier » indique « Rendements quotidiens · 1 an » et sa diagonale vaut 1
 
 #### Scenario: Panier mêlant Japon et États-Unis
 - **WHEN** le panier compte Toyota (7203.T) et Apple (AAPL)
-- **THEN** la `CorrelationMatrixCard` indique « Rendements hebdomadaires · 2 ans »
+- **THEN** la matrice est calculée sur des rendements hebdomadaires, et le visuel indique « Rendements hebdomadaires · 2 ans »
 
 #### Scenario: Historique commun trop court
 - **WHEN** deux valeurs n'ont que 40 rendements communs
@@ -118,7 +129,7 @@ Chaque valeur SHALL recevoir un verdict issu de six tests : croissance du chiffr
 - **THEN** son verdict est « Inconnus »
 
 ### Requirement: Position technique
-Pour chaque valeur, le Terminal SHALL afficher sur l'historique complet de clôtures : le plus haut historique et sa date, l'écart au plus haut historique, le drawdown maximal sur 252 et 1 260 séances, et la position dans le range 52 semaines (0 % au plus bas, 100 % au plus haut). Repères : « Proche du plus haut historique » à −5 % ou moins d'écart, « Forte baisse » à −30 % ou plus.
+Pour chaque valeur, le Terminal SHALL calculer sur l'historique complet de clôtures : le plus haut historique et sa date, l'écart au plus haut historique, le drawdown maximal sur 252 et 1 260 séances, et la position dans le range 52 semaines (0 % au plus bas, 100 % au plus haut). Repères : « Proche du plus haut historique » à −5 % ou moins d'écart, « Forte baisse » à −30 % ou plus.
 
 #### Scenario: Valeur à son plus haut
 - **WHEN** la dernière clôture d'une valeur est à 2 % sous son plus haut historique
@@ -135,22 +146,22 @@ Chaque ligne de la `BasketCard` SHALL afficher la devise, le rendement du divide
 - **WHEN** une valeur du panier ne verse pas de dividende
 - **THEN** son rendement affiche 0 %, et non « — »
 
-### Requirement: Données manquantes et provenance des cartes de panier
-Une donnée qui ne peut être calculée SHALL valoir `null` sans faire échouer le panier. Les deux cartes portent une `provenance` dont `asOf` est la plus ancienne des données utilisées et `stale` vaut vrai si l'une est périmée. Si l'historique d'une valeur ne peut être récupéré, ses métriques d'historique valent `null` et la réponse le signale.
+### Requirement: Données manquantes et provenance du panier
+Une donnée qui ne peut être calculée SHALL valoir `null` sans faire échouer le panier. La `BasketCard` et les visuels du panier portent une `provenance` dont `asOf` est la plus ancienne des données utilisées et `stale` vaut vrai si l'une est périmée. Si l'historique d'une valeur ne peut être récupéré, ses métriques d'historique valent `null` et la réponse le signale.
 
 #### Scenario: Échec du fetch d'historique
 - **WHEN** Yahoo ne répond pas pour l'historique complet d'une valeur du panier, sans historique en cache
 - **THEN** le panier est affiché, cette valeur a ses volatilités, corrélations et repères techniques à « — », et la réponse le signale
 
-### Requirement: Cartes du panier
-La `BasketCard` SHALL porter le panier (identifiant, valeurs, critères éventuels), ses agrégats et une ligne par valeur. La `CorrelationMatrixCard` SHALL porter l'identifiant du panier, ses valeurs dans le même ordre, une matrice symétrique, la méthode et la fenêtre. Les deux sont des cartes de faits rendues conformément à `DESIGN.md`, la matrice colorée sur une échelle divergente.
+### Requirement: Carte du panier
+La `BasketCard` SHALL porter le panier (identifiant, valeurs, critères éventuels), ses agrégats et une ligne par valeur. C'est une carte de faits et un tableau de valeurs (spec `ai-terminal`) : elle s'affiche dans le groupe « Valeurs », avec la capitalisation, et est rendue conformément à `DESIGN.md`. Les visuels qui lisent le panier portent son identifiant.
 
-#### Scenario: Cartes liées
-- **WHEN** le Terminal affiche un panier
-- **THEN** la `CorrelationMatrixCard` porte le même identifiant de panier que la `BasketCard`, et ses lignes et colonnes suivent l'ordre des valeurs du panier
+#### Scenario: Visuel lié au panier
+- **WHEN** le Terminal affiche un panier et le visuel « Corrélations du panier »
+- **THEN** le visuel porte l'identifiant du panier de la `BasketCard`, et ses lignes et colonnes suivent l'ordre des valeurs du panier
 
 ### Requirement: Commentaire du Financial Analyst sur un panier
-Pour l'intention `basket`, le Financial Analyst SHALL recevoir les faits du panier et rédiger une `ThesisSynthesisCard` sur sa cohérence pour un produit structuré (dispersion, risque worst-of, niveau de volatilité, fondamentaux faibles, publications proches), sans produire de chiffre absent des faits.
+Pour un panier construit, le Financial Analyst SHALL recevoir les faits du panier et rédiger une `ThesisSynthesisCard` sur sa cohérence pour un produit structuré (dispersion, risque worst-of, niveau de volatilité, fondamentaux faibles, publications proches), sans produire de chiffre absent des faits.
 
 #### Scenario: Panier avec une valeur fragile
 - **WHEN** une valeur du panier a le verdict « Fragiles »

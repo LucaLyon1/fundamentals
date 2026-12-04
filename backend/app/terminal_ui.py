@@ -13,6 +13,7 @@ from pydantic.alias_generators import to_camel
 from typesafe_sdk import Choice, Noul, Score
 
 from app.ai_clients import JevDecisionClient
+from app.basket import MAX_BASKET, MIN_BASKET, BasketAggregates, BasketRow
 from app.visual_grammar import ResolvedVisual
 from app.models import (
     ApiModel, Breakdown, MetricId, NewsSentiment, PricePoint, Provenance, RecommendationLabel, TargetRange,
@@ -103,6 +104,7 @@ DROP_SCREEN_COLUMNS: list[str] = [
     "forwardPe", "upsidePct", "consensus",
 ]
 MAX_TABLE_ROWS = 12
+MAX_CHART_SERIES = 5  # séries d'un graphique de cours, lignes d'un profil de risque
 
 
 class FundamentalsRow(StockMetrics):
@@ -130,7 +132,7 @@ class PriceChartCard(CardBase):
     type: Literal["PriceChartCard"] = "PriceChartCard"
     epistemic_kind: Literal["facts"] = "facts"
     period: Literal["6mo", "1y", "2y", "5y"]
-    series: list[PriceSeries] = Field(min_length=1, max_length=5)
+    series: list[PriceSeries] = Field(min_length=1, max_length=MAX_CHART_SERIES)
 
 
 class ConsensusCard(CardBase):
@@ -197,7 +199,7 @@ class RiskRow(StrictModel):
 class RiskProfileCard(CardBase):
     type: Literal["RiskProfileCard"] = "RiskProfileCard"
     epistemic_kind: Literal["facts"] = "facts"
-    rows: list[RiskRow] = Field(min_length=1, max_length=5)
+    rows: list[RiskRow] = Field(min_length=1, max_length=MAX_CHART_SERIES)
 
 
 class BreadthItem(StrictModel):
@@ -295,6 +297,20 @@ class DropScreenCard(CardBase):
     rows: list[DropScreenRowOut] = Field(min_length=1, max_length=MAX_TABLE_ROWS)
 
 
+class BasketCard(CardBase):
+    """Panier construit (spec basket-analytics) : une ligne par valeur, dans l'ordre du panier, et ses agrégats.
+    Le verdict de chaque ligne est contraint à `solid | mixed | fragile | unknown` (« Solides », « Mixtes »,
+    « Fragiles », « Inconnus »). La matrice de corrélation passe par le visuel qui porte le même `basketId`."""
+    type: Literal["BasketCard"] = "BasketCard"
+    epistemic_kind: Literal["facts"] = "facts"
+    basket_id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
+    mode: Literal["named", "criteria"]
+    criteria: list[str] = []  # libellés en clair ; vide pour un panier de valeurs citées
+    aggregates: BasketAggregates
+    rows: list[BasketRow] = Field(min_length=MIN_BASKET, max_length=MAX_BASKET)
+    missing_history: list[str] = []  # valeurs dont l'historique n'a pas pu être lu
+
+
 # --- Cartes d'opinion -----------------------------------------------------------------
 
 class OpinionSection(StrictModel):
@@ -324,6 +340,7 @@ class AgentVisualCard(CardBase):
     template_id: str
     template_status: Literal["builtin", "kept", "draft"]
     visual: ResolvedVisual
+    basket_id: str | None = None  # panier construit lu par le visuel : il suit les modifications du panier
 
 
 class MentorCritiqueCard(CardBase):
@@ -341,7 +358,7 @@ class MentorCritiqueCard(CardBase):
 TerminalCard = Annotated[
     KpiStripCard | FundamentalsTableCard | PriceChartCard | ConsensusCard | FinancialStatementsCard
     | MacroContextCard | MarketBreadthCard | RiskProfileCard | TechnicalSnapshotCard | NewsImpactCard | DropScreenCard
-    | ThesisSynthesisCard | MentorCritiqueCard | AgentVisualCard,
+    | BasketCard | ThesisSynthesisCard | MentorCritiqueCard | AgentVisualCard,
     Field(discriminator="type"),
 ]
 CARD_ADAPTER: TypeAdapter[TerminalCard] = TypeAdapter(TerminalCard)
@@ -361,6 +378,9 @@ CARD_PURPOSE = {
                              "resistances",
     "NewsImpactCard": "recent market-moving news linked to the subject",
     "DropScreenCard": "screening results: stocks that fell while their fundamentals hold, with sector comparison",
+    "BasketCard": "custom basket of stocks for a structured product (worst-of, autocall): per-stock volatility, "
+                  "fundamentals verdict, all-time high and drawdowns, plus basket dispersion, average correlation, "
+                  "basket volatility and upcoming earnings",
     "ThesisSynthesisCard": "AI specialist opinion: market strategist, financial analyst or technical analyst",
     "MentorCritiqueCard": "AI trader mentor critique (legacy saved views only)",
     "AgentVisualCard": "chart or table built by an AI specialist from its visual library",
@@ -377,6 +397,11 @@ def dump_card(card: TerminalCard) -> dict:
 
 # --- Sélection par Jev ------------------------------------------------------------------
 
+# Profil de l'utilisateur, dans l'état de chaque décision System One : le vocabulaire du métier oriente le routage.
+USER_PROFILE = ("Structurer of equity structured products (autocalls, worst-of, reverse convertibles) at a private "
+                "bank: picks baskets of underlyings, cares about volatility, correlation, dispersion, drawdowns, "
+                "fundamentals and upcoming earnings, and reads markets to pitch products to clients.")
+
 INCLUDE_THRESHOLD = 0.5
 PRIORITY_RUBRIC = [
     "Peripheral: not needed to answer the request",
@@ -392,7 +417,7 @@ DENSITY_CRITERIA = {
 
 
 # Tableaux de valeurs, toujours en tête des cartes d'un tour, dans cet ordre.
-STOCK_TABLE_ORDER = {"DropScreenCard": 0, "FundamentalsTableCard": 1}
+STOCK_TABLE_ORDER = {"DropScreenCard": 0, "BasketCard": 1, "FundamentalsTableCard": 2}
 
 
 class JevUISelector:
@@ -415,6 +440,7 @@ class JevUISelector:
             questions[f"density_{c.id}"] = Choice(
                 instructions=f"How much space should the card '{c.title}' take?", criteria=DENSITY_CRITERIA)
         state = json.dumps({
+            "userProfile": USER_PROFILE,
             "request": prompt,
             "intent": intent,
             "candidates": [{"id": c.id, "type": c.type, "title": c.title, "subjects": c.subjects}
@@ -422,7 +448,9 @@ class JevUISelector:
         }, ensure_ascii=False)
         answers = await self.jev.decide(state, questions)
         include = {c.id: answers.nouls.get(f"include_{c.id}", 0.0) for c in candidates}
-        kept = [c for c in candidates if include[c.id] >= self.threshold]
+        # Pour l'intention `basket`, la carte du panier est toujours retenue (spec ai-terminal).
+        kept = [c for c in candidates
+                if include[c.id] >= self.threshold or (intent == "basket" and c.type == "BasketCard")]
         if not kept:  # au moins la carte la plus probable
             kept = [max(candidates, key=lambda c: include[c.id])]
         top = len(PRIORITY_RUBRIC) - 1

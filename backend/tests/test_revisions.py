@@ -39,6 +39,8 @@ def test_votes_order_and_missing_month():
     trend = [month("-3m", 5, 20, 10, 1, 0), month("-1m", 8, 20, 10, 1, 0), month("0m", 10, 20, 8, 1, 0)]
     assert [c.since for c in vote_changes(trend)] == ["-1m", "-3m"]
     assert [c.since for c in vote_changes(trend[1:])] == ["-1m"]
+    full = [*trend[:1], month("-2m", 6, 20, 10, 1, 0), *trend[1:]]
+    assert [c.since for c in vote_changes(full)] == ["-1m", "-2m", "-3m"]
 
 
 def test_votes_never_recorded():

@@ -17,6 +17,11 @@ from typing import Any, Literal
 
 from pydantic import Field, field_validator
 
+from app.basket import (
+    DAILY_WINDOW, MAX_BASKET, MIN_BASKET, WEEKLY_WINDOW, BasketAnalysis, BasketParams, StockInputs, analyze,
+    correlation_method, filter_candidates, fundamental_tests, fundamentals_of, log_returns, pair_correlation,
+    select_basket, verdict,
+)
 from app.cache import MACRO_KEY, MARKET_NEWS_KEY, UNIVERSE_KEY, Cache
 from app.market_news import UniverseMatcher
 from app.markets import MARKETS, Constituent, Universe
@@ -34,7 +39,10 @@ from app.universe import members
 
 FRESH_FOR = timedelta(hours=24)  # fiche complète, cache à la demande, macro
 MAX_TICKERS = 5  # valeurs analysées par tour : borne aussi les appels Yahoo
-LONG_PERIODS = ("1y", "2y", "5y")
+LONG_PERIODS = ("1y", "2y", "5y", "max")
+CHART_PERIODS = ("1y", "2y", "5y")  # historiques lus par le graphique, le risque et les indicateurs techniques
+BASKET_PERIOD = "max"  # historique complet d'une valeur d'un panier construit (spec basket-analytics)
+TECHNICAL_SESSIONS = 504  # indicateurs techniques d'un panier : 2 ans de séances
 # Séries macro transmises aux agents et à la carte de contexte macro.
 MACRO_IDS = (
     "us2y", "us10y", "us2s10s", "fed-funds", "ecb-deposit", "us-cpi", "us-core-pce", "ea-hicp",
@@ -278,6 +286,38 @@ class TechnicalFacts(TechnicalSnapshot):
     provenance: Provenance
 
 
+class BasketFacts(ApiModel):
+    """Panier construit (spec basket-analytics) : analyse, critères en clair et provenance."""
+    basket_id: str
+    mode: Literal["named", "criteria"]
+    criteria: list[str] = []
+    analysis: BasketAnalysis
+    missing_history: list[str] = []  # valeurs dont l'historique n'a pas pu être lu
+    provenance: Provenance
+
+
+MARKET_LABELS = {"us": "États-Unis", "europe": "Europe", "asia": "Asie"}
+CORRELATION_LABELS = {"low": "Peu corrélées", "high": "Très corrélées"}
+
+
+def basket_criteria(params: BasketParams) -> list[str]:
+    """Critères d'un panier par critères, en clair (« 4 valeurs · Europe · Vol. 30 j < 30 % · … »)."""
+    out = [f"{max(MIN_BASKET, min(params.count, MAX_BASKET))} valeurs"]
+    if params.markets:
+        out.append(", ".join(MARKET_LABELS.get(m, m) for m in params.markets))
+    if params.sectors:
+        out.append(", ".join(params.sectors))
+    if params.vol30_min is not None:
+        out.append(f"Vol. 30 j > {_pct(params.vol30_min)}")
+    if params.vol30_max is not None:
+        out.append(f"Vol. 30 j < {_pct(params.vol30_max)}")
+    if params.solid_fundamentals:
+        out.append("Fondamentaux solides")
+    if params.correlation in CORRELATION_LABELS:
+        out.append(CORRELATION_LABELS[params.correlation])
+    return out
+
+
 class MarketBreadth(ApiModel):
     markets: list[BreadthRow]
     sectors: list[BreadthRow]
@@ -351,15 +391,15 @@ class TerminalTools:
 
     # --- Résolution des valeurs ------------------------------------------------------
 
-    def resolve_tickers(self, candidates: list[str]) -> list[str]:
-        """Tickers de l'univers, sans doublon, dans l'ordre donné ; 5 au plus. Insensible à la casse."""
+    def resolve_tickers(self, candidates: list[str], limit: int = MAX_TICKERS) -> list[str]:
+        """Tickers de l'univers, sans doublon, dans l'ordre donné ; 5 au plus par défaut. Insensible à la casse."""
         by_upper = {t.upper(): t for t in self._constituents}
         out: list[str] = []
         for c in candidates:
             t = by_upper.get(c.strip().upper())
             if t and t not in out:
                 out.append(t)
-        return out[:MAX_TICKERS]
+        return out[:limit]
 
     def match_text(self, text: str) -> list[str]:
         """Tickers et noms de sociétés cités dans un texte, dans l'ordre d'apparition."""
@@ -507,7 +547,7 @@ class TerminalTools:
         )
 
     def get_macro_snapshot(self) -> MacroSnapshot:
-        markets, economy = self.cache.read_macro()
+        markets, economy, _ = self.cache.read_macro()
         last = self.cache.last_refreshed_at(MACRO_KEY)
         return MacroSnapshot(
             markets=[markets[i].model_copy(update={"history": []}) for i in MACRO_IDS if i in markets],
@@ -542,7 +582,7 @@ class TerminalTools:
 
     def price_history(self, ticker: str) -> tuple[str, list[PricePoint], Provenance]:
         """Historique le plus long disponible : 5 ans, 2 ans, puis 1 an (cache à la demande), puis 6 mois (fiche)."""
-        for period in reversed(LONG_PERIODS):
+        for period in reversed(CHART_PERIODS):
             entry = self.cache.read_on_demand(f"history_long:{ticker}:{period}")
             if entry is not None:
                 points = [PricePoint(date=d, close=c) for d, c in entry.payload]
@@ -579,8 +619,113 @@ class TerminalTools:
         return MarketBreadth(markets=markets, sectors=by_sector,
                              provenance=Provenance(sources=["yahoo:cotation"], as_of=last, stale=not self._fresh(last)))
 
-    def technical_snapshot(self, ticker: str) -> TechnicalFacts:
-        """Indicateurs techniques sur l'historique le plus long en cache (2 ans récupérés à la demande)."""
-        period, points, provenance = self.price_history(ticker)
+    def technical_snapshot(self, ticker: str,
+                           history: tuple[str, list[PricePoint], Provenance] | None = None) -> TechnicalFacts:
+        """Indicateurs techniques sur l'historique le plus long en cache (2 ans récupérés à la demande), ou sur
+        `history` s'il est donné (panier construit)."""
+        period, points, provenance = history or self.price_history(ticker)
         snap = technical_indicators(ticker, points, self.lookup_stock(ticker).row.currency)
         return TechnicalFacts(**snap.model_dump(), period=period, provenance=provenance)
+
+    # --- Panier construit (spec basket-analytics) ----------------------------------
+
+    def long_series(self, ticker: str) -> tuple[str, list[PricePoint], Provenance] | None:
+        """Historique récupéré le plus long en cache : complet (`max`), puis 5 ans, 2 ans, 1 an. None sans
+        historique récupéré : les 6 mois de la fiche donneraient un faux plus haut historique."""
+        for period in reversed(LONG_PERIODS):
+            entry = self.cache.read_on_demand(f"history_long:{ticker}:{period}")
+            if entry is not None:
+                return period, [PricePoint(date=d, close=c) for d, c in entry.payload], Provenance(
+                    sources=["yahoo:history"], as_of=entry.as_of, stale=not self._fresh(entry.as_of))
+        return None
+
+    def basket_history(self, ticker: str) -> tuple[tuple[str, list[PricePoint], Provenance],
+                                                     tuple[str, list[PricePoint], Provenance]]:
+        """Fenêtres d'une valeur d'un panier lues dans sa série complète : 1 an (graphique et jeu `history`) et
+        2 ans (indicateurs techniques). Sans série complète, l'historique ordinaire."""
+        found = self.long_series(ticker)
+        if found is None or found[0] != BASKET_PERIOD:
+            history = self.price_history(ticker)
+            return history, history
+        _, points, prov = found
+        year = [p for p in points if p.date >= points[-1].date - timedelta(days=366)]
+        return ("1y", year, prov), ("2y", points[-TECHNICAL_SESSIONS:], prov)
+
+    def basket_fetch_plan(self, tickers: list[str]) -> list[FetchTask]:
+        """Historiques complets absents ou de plus de 24 h ; la fiche n'est pas récupérée (cache de l'univers)."""
+        return [t for t in self.fetch_plan(tickers, False, BASKET_PERIOD) if t.kind == "history_long"]
+
+    def _basket_inputs(self, tickers: list[str]) -> tuple[list[StockInputs], list[Provenance]]:
+        rows = self.stock_rows(tickers)
+        quotes = self.cache.read_universe()
+        inputs, provenances = [], []
+        for t in tickers:
+            if t not in rows:
+                continue
+            market, _ = self._constituents[t]
+            record = self.cache.read_details(market, t)
+            snap = self.cache.read_market(market).get(t)
+            quote = quotes.get(t)
+            found = self.long_series(t)
+            inputs.append(StockInputs(
+                stock=rows[t],
+                free_cashflow=record.details.free_cashflow if record else None,
+                next_earnings_date=(quote.next_earnings_date if quote else None)
+                or (snap.next_earnings_date if snap else None),
+                history=found[1] if found else []))
+            if found:
+                provenances.append(found[2])
+        return inputs, provenances
+
+    def build_basket(self, tickers: list[str], basket_id: str, mode: Literal["named", "criteria"] = "named",
+                     criteria: list[str] | None = None) -> BasketFacts:
+        """Panier équipondéré des valeurs données (10 au plus), lu dans le cache : aucun appel réseau."""
+        inputs, provenances = self._basket_inputs(list(dict.fromkeys(tickers))[:MAX_BASKET])
+        last = self.cache.last_refreshed_at(UNIVERSE_KEY)
+        provenances.append(Provenance(sources=["yahoo:cotation"], as_of=last, stale=not self._fresh(last)))
+        dates = [p.as_of for p in provenances if p.as_of is not None]
+        return BasketFacts(
+            basket_id=basket_id, mode=mode, criteria=criteria or [],
+            analysis=analyze(inputs, today=self.clock().date()),
+            missing_history=[i.stock.ticker for i in inputs if len(i.history) < 2],
+            provenance=Provenance(sources=sorted({s for p in provenances for s in p.sources}),
+                                  as_of=min(dates, default=None), stale=any(p.stale for p in provenances)),
+        )
+
+    def basket_candidates(self, params: BasketParams) -> list[str]:
+        """Candidates d'un panier par critères (aucun appel réseau) : les 15 plus grandes capitalisations qui
+        passent les critères, hors valeurs imposées et exclues."""
+        rows = screener_rows(self.universe, self.cache.read_universe(), self.cache.read_all_snapshots(),
+                             self.cache.read_all_details())
+        verdicts = {}
+        if params.solid_fundamentals:
+            details = self.cache.read_all_details()
+            for r in rows:
+                record = details.get(r.ticker)
+                fcf = record.details.free_cashflow if record else None
+                verdicts[r.ticker] = verdict(fundamental_tests(fundamentals_of(r, fcf)))
+        return [s.ticker for s in filter_candidates(rows, params, verdicts)]
+
+    def propose_basket(self, params: BasketParams, candidates: list[str], basket_id: str) -> BasketFacts | None:
+        """Panier par critères : sélection gloutonne sur les historiques en cache des candidates et des valeurs
+        imposées, puis analyse. None si aucune valeur n'est retenue."""
+        include = [t for t in params.include if t in self._constituents]
+        rows = self.stock_rows(candidates + include)
+        returns: dict[tuple[str, str], dict] = {}
+
+        def series_returns(ticker: str, method: str) -> dict:
+            if (ticker, method) not in returns:
+                found = self.long_series(ticker)
+                returns[ticker, method] = log_returns(found[1] if found else [], method)
+            return returns[ticker, method]
+
+        def correlation(a: str, b: str) -> float | None:
+            method = correlation_method([rows[a].market, rows[b].market])
+            window = WEEKLY_WINDOW if method == "weekly" else DAILY_WINDOW
+            return pair_correlation(series_returns(a, method), series_returns(b, method), window)[0]
+
+        chosen = select_basket([rows[t] for t in candidates if t in rows], include, params.count,
+                               params.correlation, correlation)
+        if not chosen:
+            return None
+        return self.build_basket(chosen, basket_id, "criteria", basket_criteria(params))

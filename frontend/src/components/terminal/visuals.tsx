@@ -356,9 +356,54 @@ function cellTone(v: ResolvedVisual, value: number | null): string {
   return (value >= ref) === (v.spec.sense === 'higher_is_better') ? 'up' : 'down'
 }
 
+/** Teinte maximale d'une case (|ρ| = 1), comme celle de la sensibilité du DCF. */
+const MAX_TINT = 28
+
+/**
+ * Matrice de corrélation : pas de sens favorable, donc des couleurs d'identité (`--series-1` pour ρ > 0,
+ * `--series-2` pour ρ < 0) teintées selon |ρ|, la valeur en chiffres tabulaires et un filet Texte 1 sur la diagonale.
+ */
+function DivergingHeatmap({ m, label }: { m: NonNullable<ResolvedVisual['matrix']>; label: string }) {
+  const rows = m.rowLabels ?? []
+  const columns = m.columnLabels ?? []
+  const left = 84
+  const top = 28
+  const cellW = (W - left - M.right) / Math.max(columns.length, 1)
+  const cellH = 30
+  const H = top + rows.length * cellH + 8
+  const fill = (value: number | null) => (value == null ? undefined
+    : `color-mix(in srgb, var(${value >= 0 ? '--series-1' : '--series-2'}) ${Math.round(Math.min(Math.abs(value), 1) * MAX_TINT)}%, var(--panel))`)
+  return (
+    <figure className="term-chart term-visual-chart">
+      <svg viewBox={`0 0 ${W} ${H}`} className="term-chart-svg term-visual-heatmap" role="img" aria-label={label}>
+        <g className="grid">
+          {columns.map((c, j) => (
+            <text key={c} x={left + cellW * j + cellW / 2} y={top - 10} textAnchor="middle">{c}</text>
+          ))}
+          {rows.map((r, i) => (
+            <text key={r} x={left - 10} y={top + cellH * i + cellH / 2} dy="0.32em" textAnchor="end">{r}</text>
+          ))}
+        </g>
+        {m.values.map((row, i) => row.map((value, j) => (
+          <g key={`${i}-${j}`}>
+            <rect className={`cell${value == null ? ' empty' : ''}${i === j ? ' diagonal' : ''}`} style={{ fill: fill(value) }}
+              x={left + cellW * j + 1} y={top + cellH * i + 1} width={cellW - 2} height={cellH - 2} rx={2}>
+              <title>{`${rows[i]} / ${columns[j]} : ${value == null ? ABSENT : formatNumber(value, 2)}`}</title>
+            </rect>
+            <text className="cell-value" x={left + cellW * j + cellW / 2} y={top + cellH * i + cellH / 2} dy="0.32em"
+              textAnchor="middle">{value == null ? ABSENT : formatNumber(value, 2)}</text>
+          </g>
+        )))}
+      </svg>
+      {m.caption && <figcaption className="micro">{m.caption}</figcaption>}
+    </figure>
+  )
+}
+
 function HeatmapVisual({ v, label }: { v: ResolvedVisual; label: string }) {
   const m = v.matrix
   if (!m) return null
+  if (m.scale === 'diverging') return <DivergingHeatmap m={m} label={label} />
   const left = 96
   const top = 40
   const cellW = (W - left - M.right) / m.columns.length
@@ -432,6 +477,13 @@ function dataTable(v: ResolvedVisual): Table {
     case 'heatmap': {
       const m = v.matrix
       if (!m) return { headers: [], rows: [] }
+      if (m.scale === 'diverging') {
+        const labels = m.rowLabels ?? []
+        return {
+          headers: ['', ...(m.columnLabels ?? [])],
+          rows: m.values.map((row, i) => [labels[i] ?? '', ...row.map((x) => formatNumber(x, 2) ?? ABSENT)]),
+        }
+      }
       return {
         headers: [`${m.rowLabel} \\ ${m.columnLabel}`, ...m.columns.map((c) => formatNumber(c, 2) ?? '')],
         rows: m.values.map((row, i) => [formatNumber(m.rows[i], 1) ?? '', ...row.map((x) => format('number', x))]),
@@ -476,7 +528,9 @@ function visualLabel(card: AgentVisualCard): string {
     case 'line': return `${kind} : ${v.series.map((s) => s.label).join(', ')}`
     case 'scatter': return `${kind} : ${v.points.length} valeurs, ${v.columns[0]} en abscisse, ${v.columns[1]} en ordonnée`
     case 'waterfall': return `${kind} : ${v.steps.map((s) => `${s.label} ${format('money', s.value, v.currency)}`).join(', ')}`
-    case 'heatmap': return `${kind} : ${v.matrix?.rowLabel} × ${v.matrix?.columnLabel}`
+    case 'heatmap': return v.matrix?.scale === 'diverging'
+      ? `${kind} : corrélations deux à deux de ${(v.matrix.rowLabels ?? []).join(', ')}`
+      : `${kind} : ${v.matrix?.rowLabel} × ${v.matrix?.columnLabel}`
     default: return `${kind} : ${v.columns.join(', ')} pour ${v.rows.length} lignes`
   }
 }

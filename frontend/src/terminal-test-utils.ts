@@ -1,6 +1,6 @@
 /** Outils de test du Terminal : flux SSE rejoué et cartes du catalogue GenUI. */
 import type {
-  AgentVisualCard, DropScreenCard, FundamentalsTableCard, KpiStripCard, MacroContextCard, MentorCritiqueCard, ResolvedVisual,
+  AgentVisualCard, BasketCard, BasketRow, DropScreenCard, FundamentalsTableCard, KpiStripCard, MacroContextCard, MentorCritiqueCard, ResolvedVisual,
   TerminalEvent, TerminalStatus, ThesisSynthesisCard, VisualSpec,
 } from './terminalTypes'
 
@@ -134,6 +134,46 @@ export function dropScreenCard(overrides: Partial<DropScreenCard> = {}): DropScr
       { ...row, ticker: 'AMD', name: 'Advanced Micro Devices', perf: -31.4, inBasket: true },
       { ...row, ticker: 'NVDA', name: 'NVIDIA Corporation', perf: -24.0, inBasket: false },
     ],
+    ...overrides,
+  }
+}
+
+/** Ligne de panier complète, champs absents à `null` comme le JSON du backend. */
+export function basketRow(overrides: Partial<BasketRow> = {}): BasketRow {
+  return {
+    ticker: 'ASML.AS', name: 'ASML Holding', market: 'europe', sector: 'Technology', currency: 'EUR',
+    marketCapEur: 2.58e11, vol30: 31.4, vol90: 29.8, vol252: 34.1, verdict: 'solid',
+    tests: [
+      { id: 'revenue_growth', label: 'Croissance du chiffre d’affaires positive', status: 'pass' },
+      { id: 'debt_to_equity', label: 'Dette / fonds propres < 1,5', status: 'unknown' },
+    ],
+    dividendYield: 0.9, nextEarningsDate: '2027-01-21',
+    position: {
+      allTimeHigh: 1021.8, allTimeHighDate: '2024-07-11', fromAllTimeHigh: -3.2, maxDrawdown1y: -28.4,
+      maxDrawdown5y: -54.6, historyStart: null, range52w: 92.0, flags: ['near_high'],
+    },
+    ...overrides,
+  }
+}
+
+export function basketCard(overrides: Partial<BasketCard> = {}): BasketCard {
+  return {
+    type: 'BasketCard', id: 'basket-asml-as-sap-de', title: 'Panier de 2 valeurs', priority: 1, density: 'expanded',
+    pinned: false, epistemicKind: 'facts', provenance: FACTS, subjects: ['ASML.AS', 'SAP.DE'], basketId: 'basket-asml-as-sap-de',
+    mode: 'named', criteria: [],
+    aggregates: {
+      count: 2, currencies: ['EUR'], multiCurrency: false, meanVol252: 31.0, basketVol252: 27.5, meanCorrelation: 0.62,
+      leastCorrelated: { a: 'ASML.AS', b: 'SAP.DE', correlation: 0.62 }, mostCorrelated: { a: 'ASML.AS', b: 'SAP.DE', correlation: 0.62 },
+      meanDividendYield: 0.0, nextEarnings: { ticker: 'SAP.DE', date: '2027-01-15' }, solidCount: 1, fragileCount: 1,
+    },
+    rows: [
+      basketRow(),
+      basketRow({ ticker: 'SAP.DE', name: 'SAP SE', marketCapEur: 2.21e11, vol30: 24.0, vol90: null, vol252: null,
+        verdict: 'fragile', dividendYield: 0, nextEarningsDate: '2027-01-15',
+        position: { allTimeHigh: null, allTimeHighDate: null, fromAllTimeHigh: null, maxDrawdown1y: null, maxDrawdown5y: null,
+          historyStart: null, range52w: null, flags: [] } }),
+    ],
+    missingHistory: ['SAP.DE'],
     ...overrides,
   }
 }

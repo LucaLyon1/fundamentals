@@ -124,3 +124,56 @@ def test_dcf_views_are_opinions():
     out = resolve(heat, VisualFacts(dcf=[result]))
     assert out.matrix.values[2][2] == pytest.approx(32) and out.matrix.reference == 25.0
     assert resolve(heat, VisualFacts()) is None
+
+
+# --- Panier construit (spec basket-analytics) ---------------------------------------------------
+
+def correlation(n: int, known: bool = True) -> dict:
+    tickers = [f"T{i}" for i in range(n)]
+    matrix = [[1.0 if i == j else (0.5 if known else None) for j in range(n)] for i in range(n)]
+    if known and n > 2:
+        matrix[0][2] = matrix[2][0] = None  # paire sans assez de rendements communs
+    return {"tickers": tickers, "matrix": matrix, "method": "weekly", "window": "2 ans", "observations": 80}
+
+
+def test_basket_fields_are_accepted():
+    # Scénario « Métriques d'un panier construit ».
+    spec = parse_spec({"kind": "bar", "title": "Volatilités", "dataset": "basket",
+                       "series": [{"field": "vol30"}, {"field": "vol90"}, {"field": "vol252"}]})
+    rows = [{"ticker": "ASML.AS", "vol30": 30.0, "vol90": 28.0, "vol252": 33.0},
+            {"ticker": "SAP.DE", "vol30": 22.0, "vol90": None, "vol252": None}]
+    out = resolve(spec, VisualFacts(basket=rows))
+    assert out.columns == ["Vol. 30 j", "Vol. 90 j", "Vol. 1 an"] and out.rows[1].values == [22.0, None, None]
+    assert "champ inconnu" in refused({"kind": "bar", "title": "V", "dataset": "stocks", "series": [{"field": "vol252"}]})
+
+
+def test_screening_basket_has_no_basket_metrics():
+    # Le panier d'un screening n'a pas les métriques d'un panier construit : le visuel n'est pas produit.
+    spec = parse_spec({"kind": "bar", "title": "Drawdowns", "dataset": "basket",
+                       "series": [{"field": "fromAllTimeHigh"}, {"field": "maxDrawdown5y"}]})
+    assert resolve(spec, VisualFacts(basket=stocks(5))) is None
+
+
+def test_correlation_is_heatmap_only():
+    # Scénario « Matrice de corrélation ».
+    assert "bar" in refused({"kind": "bar", "title": "C", "dataset": "correlation", "series": [{"field": "x"}]})
+    assert "encodage" in refused({"kind": "heatmap", "title": "C", "dataset": "correlation", "x": {"field": "ticker"}})
+    assert "vue" in refused({"kind": "heatmap", "title": "C", "dataset": "correlation", "view": "sensitivity"})
+
+
+def test_correlation_matrix_of_ten_is_not_truncated():
+    # Scénario « Panier de dix valeurs ».
+    spec = parse_spec({"kind": "heatmap", "title": "Corrélations du panier", "dataset": "correlation"})
+    out = resolve(spec, VisualFacts(basket_id="basket-1", correlation=correlation(10)))
+    m = out.matrix
+    assert len(m.values) == 10 and all(len(r) == 10 for r in m.values) and out.total is None
+    assert m.row_labels == m.column_labels == [f"T{i}" for i in range(10)]
+    assert m.values[0][2] is None and m.values[0][1] == 0.5  # paire inconnue gardée
+    assert m.scale == "diverging" and m.caption == "Rendements hebdomadaires · 2 ans"
+    assert epistemic_kind(spec) == "facts"
+
+
+def test_empty_correlation_matrix_gives_no_visual():
+    spec = parse_spec({"kind": "heatmap", "title": "Corrélations du panier", "dataset": "correlation"})
+    assert resolve(spec, VisualFacts(correlation=correlation(3, known=False))) is None
+    assert resolve(spec, VisualFacts()) is None

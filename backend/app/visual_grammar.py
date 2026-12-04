@@ -17,7 +17,8 @@ from app.technicals import rsi_series, sma
 from app.valuation import DcfResult
 
 Kind = Literal["line", "bar", "scatter", "waterfall", "heatmap", "table"]
-Dataset = Literal["stocks", "peers", "basket", "history", "rsi", "technicals", "breadth", "macro", "financials", "dcf"]
+Dataset = Literal["stocks", "peers", "basket", "history", "rsi", "technicals", "breadth", "macro", "financials", "dcf",
+                  "correlation"]
 Sense = Literal["higher_is_better", "lower_is_better"]
 
 MAX_SERIES = 5
@@ -29,6 +30,7 @@ MAX_TABLE_COLUMNS = 8
 MAX_TITLE = 80
 MAX_LABEL = 40
 MAX_REFERENCES = 4
+MAX_HEATMAP = 10  # lignes et colonnes d'une carte de chaleur
 FORBIDDEN = re.compile(r"[<>{}]")
 
 STOCK_FIELDS = (
@@ -37,6 +39,8 @@ STOCK_FIELDS = (
     "peg", "upsidePct", "analystCount", "revenueGrowth", "earningsGrowth", "grossMargin", "operatingMargin",
     "profitMargin", "returnOnEquity", "debtToEquity", "beta",
 )
+# Métriques d'un panier construit (spec basket-analytics) ; `null` pour le panier d'un screening.
+BASKET_FIELDS = STOCK_FIELDS + ("vol90", "vol252", "fromAllTimeHigh", "maxDrawdown1y", "maxDrawdown5y", "range52w")
 FINANCIAL_FIELDS = (
     "Total Revenue", "Gross Profit", "Operating Income", "Net Income", "Diluted EPS", "Total Assets",
     "Cash And Cash Equivalents", "Total Debt", "Stockholders Equity", "Operating Cash Flow", "Capital Expenditure",
@@ -55,7 +59,8 @@ class DatasetDef:
 
 STOCKS = DatasetDef("ticker", STOCK_FIELDS, frozenset({"scatter", "bar", "table"}), text=("name", "sector"))
 DATASETS: dict[str, DatasetDef] = {
-    "stocks": STOCKS, "peers": STOCKS, "basket": STOCKS,
+    "stocks": STOCKS, "peers": STOCKS,
+    "basket": DatasetDef("ticker", BASKET_FIELDS, STOCKS.kinds, text=STOCKS.text),
     "history": DatasetDef("date", ("close", "rebased", "sma20", "sma50", "sma200"), frozenset({"line"})),
     "rsi": DatasetDef("date", ("rsi14",), frozenset({"line"})),
     "technicals": DatasetDef("ticker", ("vsSma20", "vsSma50", "vsSma200", "rsi14", "macdHist", "range52w",
@@ -67,6 +72,7 @@ DATASETS: dict[str, DatasetDef] = {
     "financials": DatasetDef("period", FINANCIAL_FIELDS, frozenset({"bar", "table"})),
     "dcf": DatasetDef("year", ("revenue", "freeCashFlow", "presentValue"), frozenset({"waterfall", "bar", "heatmap"}),
                       views=("bridge", "projections", "sensitivity")),
+    "correlation": DatasetDef("ticker", (), frozenset({"heatmap"})),  # matrice d'un panier construit
 }
 DCF_VIEW_KIND = {"bridge": "waterfall", "projections": "bar", "sensitivity": "heatmap"}
 
@@ -81,7 +87,9 @@ FIELD_LABELS = {
     "profitMargin": "Marge nette", "returnOnEquity": "ROE", "debtToEquity": "Dette / fonds propres", "beta": "Bêta",
     "close": "Cours", "rebased": "Base 100", "sma20": "MM20", "sma50": "MM50", "sma200": "MM200", "rsi14": "RSI 14",
     "vsSma20": "vs MM20", "vsSma50": "vs MM50", "vsSma200": "vs MM200", "macdHist": "Histogramme MACD",
-    "range52w": "Range 52 s.", "fromWindowHigh": "Écart au plus haut", "aboveMa200": "> MM200",
+    "range52w": "Range 52 s.", "vol90": "Vol. 90 j", "vol252": "Vol. 1 an",
+    "fromAllTimeHigh": "Écart au plus haut historique", "maxDrawdown1y": "Drawdown max. 1 an",
+    "maxDrawdown5y": "Drawdown max. 5 ans", "fromWindowHigh": "Écart au plus haut", "aboveMa200": "> MM200",
     "count": "Valeurs", "last": "Dernier", "change1d": "1 j", "change1w": "1 sem.", "change1m": "1 mois",
     "changeYtd": "Depuis janvier", "change1y": "1 an", "revenue": "Chiffre d'affaires",
     "freeCashFlow": "Free cash flow", "presentValue": "Valeur actualisée", "name": "Nom", "sector": "Secteur",
@@ -240,6 +248,9 @@ class VisualFacts:
     macro: list[dict] = field(default_factory=list)
     financials: list = field(default_factory=list)  # [FinancialStatements]
     dcf: list[DcfResult] = field(default_factory=list)
+    # Panier construit : identifiant, et matrice `{tickers, matrix, method, window, observations}` (JSON camelCase).
+    basket_id: str | None = None
+    correlation: dict = field(default_factory=dict)
     provenance: dict[str, Provenance] = field(default_factory=dict)  # par jeu de données
 
 
@@ -268,10 +279,14 @@ class ResolvedStep(ApiModel):
 class ResolvedMatrix(ApiModel):
     row_label: str
     column_label: str
-    rows: list[float]
-    columns: list[float]
+    rows: list[float] = []  # en-têtes numériques (DCF)
+    columns: list[float] = []
+    row_labels: list[str] = []  # en-têtes texte (tickers d'une corrélation)
+    column_labels: list[str] = []
     values: list[list[float | None]]
     reference: float | None = None  # valeur de comparaison (dernière clôture), pour la connotation
+    scale: Literal["reference", "diverging"] = "reference"  # diverging : teinte selon le signe et |valeur|
+    caption: str | None = None  # méthode et fenêtre, en micro
 
 
 class ResolvedReference(ApiModel):
@@ -353,6 +368,8 @@ def resolve(spec: VisualSpec, facts: VisualFacts) -> ResolvedVisual | None:
         return _resolve_dcf(spec, facts, out)
     if spec.dataset in ("history", "rsi"):
         return _resolve_lines(spec, facts, out)
+    if spec.dataset == "correlation":
+        return _resolve_correlation(facts, out)
     d = DATASETS[spec.dataset]
     rows = _rows(spec, facts)
     if spec.kind == "scatter":
@@ -457,10 +474,26 @@ def _resolve_dcf(spec: VisualSpec, facts: VisualFacts, out: ResolvedVisual) -> R
     return out
 
 
+CORRELATION_METHODS = {"daily": "Rendements quotidiens", "weekly": "Rendements hebdomadaires"}
+
+
+def _resolve_correlation(facts: VisualFacts, out: ResolvedVisual) -> ResolvedVisual | None:
+    """La matrice du panier construit, dans l'ordre du panier ; None si aucune paire n'est connue."""
+    c = facts.correlation
+    tickers = c.get("tickers", [])[:MAX_HEATMAP]
+    values = [row[:MAX_HEATMAP] for row in c.get("matrix", [])[:MAX_HEATMAP]]
+    if not any(v is not None for i, row in enumerate(values) for j, v in enumerate(row) if i != j):
+        return None
+    caption = f"{CORRELATION_METHODS[c['method']]} · {c['window']}"
+    out.matrix = ResolvedMatrix(row_label="Valeur", column_label="Valeur", row_labels=tickers, column_labels=tickers,
+                                values=values, scale="diverging", caption=caption)
+    return out
+
+
 GRAMMAR_RULES = """Règles de la grammaire :
 - `kind` : line (x = date implicite, 1 à 5 `series`), bar (catégories implicites, 1 à 5 `series`), scatter (`x` et
-  `y` numériques, `quadrants` facultatifs), table (1 à 7 colonnes dans `series`), waterfall et heatmap (DCF seulement,
-  sans encodage).
+  `y` numériques, `quadrants` facultatifs), table (1 à 7 colonnes dans `series`), waterfall (DCF seulement) et heatmap (DCF
+  ou correlation seulement), sans encodage.
 - Un encodage est `{"field": "<champ>", "label": "<libellé facultatif>"}`, avec un champ du jeu de données choisi.
 - `references` (4 au plus) : `{"axis": "y", "value": 70, "label": "Suracheté"}`, une zone avec `to`, ou
   `{"level": "supports" | "resistances", "label": "..."}` sur le jeu history.
@@ -489,6 +522,6 @@ def available_datasets(facts: VisualFacts) -> list[str]:
     present = {
         "stocks": facts.stocks, "peers": facts.peers, "basket": facts.basket, "history": facts.history,
         "rsi": facts.history, "technicals": facts.technicals, "breadth": facts.breadth, "macro": facts.macro,
-        "financials": facts.financials, "dcf": facts.dcf,
+        "financials": facts.financials, "dcf": facts.dcf, "correlation": facts.correlation,
     }
     return [name for name, value in present.items() if value]

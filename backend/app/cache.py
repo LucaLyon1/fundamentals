@@ -21,7 +21,7 @@ from typing import Any
 
 from app.models import (
     EconomySeriesOut, FxOut, MarketNewsItemOut, MarketSeriesOut, NewsRecord, RevisionsRecord, StockDetailsRecord, StockSnapshot,
-    UniverseQuote,
+    UniverseQuote, ValuationSeriesOut,
 )
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "cache.sqlite3"
@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS terminal_views (
 
 UNIVERSE_KEY = "universe"  # clé de fraîcheur de l'univers dans `market_refresh`
 MACRO_KEY = "macro"  # clé de fraîcheur des données macro dans `market_refresh`
+MACRO_KINDS = {MarketSeriesOut: "market", EconomySeriesOut: "economy", ValuationSeriesOut: "valuation"}
 MARKET_NEWS_KEY = "market_news"  # clé de fraîcheur des actualités marché dans `market_refresh`
 
 
@@ -274,9 +275,9 @@ class Cache:
 
     # --- Séries macro --------------------------------------------------------------
 
-    def write_macro_series(self, series: MarketSeriesOut | EconomySeriesOut) -> None:
+    def write_macro_series(self, series: MarketSeriesOut | EconomySeriesOut | ValuationSeriesOut) -> None:
         """Une transaction par série : chacune est visible dès qu'elle est écrite (affichage progressif)."""
-        kind = "market" if isinstance(series, MarketSeriesOut) else "economy"
+        kind = MACRO_KINDS[type(series)]
         with closing(self._connect()) as conn, conn:
             conn.execute(
                 "INSERT INTO macro_series (id, kind, payload, as_of) VALUES (?, ?, ?, ?) "
@@ -284,13 +285,18 @@ class Cache:
                 (series.id, kind, series.model_dump_json(), series.as_of.isoformat() if series.as_of else None),
             )
 
-    def read_macro(self) -> tuple[dict[str, MarketSeriesOut], dict[str, EconomySeriesOut]]:
-        """Séries de marché et indicateurs économiques en cache, par identifiant."""
+    def read_macro(self) -> tuple[dict[str, MarketSeriesOut], dict[str, EconomySeriesOut],
+                                  dict[str, ValuationSeriesOut]]:
+        """Séries de marché, indicateurs économiques et indicateurs de valorisation en cache, par identifiant.
+        Une ligne d'un autre type est ignorée."""
         with closing(self._connect()) as conn:
             rows = conn.execute("SELECT id, kind, payload FROM macro_series").fetchall()
-        markets = {i: MarketSeriesOut.model_validate_json(p) for i, kind, p in rows if kind == "market"}
-        economy = {i: EconomySeriesOut.model_validate_json(p) for i, kind, p in rows if kind == "economy"}
-        return markets, economy
+        out: dict[str, dict] = {kind: {} for kind in MACRO_KINDS.values()}
+        models = {kind: model for model, kind in MACRO_KINDS.items()}
+        for i, kind, payload in rows:
+            if kind in models:
+                out[kind][i] = models[kind].model_validate_json(payload)
+        return out["market"], out["economy"], out["valuation"]
 
     # --- Actualités marché (spec market-news) -----------------------------------
 

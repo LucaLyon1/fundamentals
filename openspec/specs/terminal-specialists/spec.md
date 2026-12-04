@@ -33,11 +33,11 @@ Le Market Strategist SHALL être un stratégiste actions à vision descendante :
 - **THEN** le Market Strategist n'est pas activé
 
 ### Requirement: Routine du Market Strategist
-Le Market Strategist SHALL recevoir l'instantané macro, la largeur de marché et, s'il y en a, les valeurs étudiées et les actualités. Il suit cette routine : régime (croissance, inflation, taux directeurs, pente 10 ans − 2 ans) ; appétit pour le risque (VIX, spreads high yield, indices sur 1 mois) ; rotation entre marchés et secteurs ; effet sur les valeurs étudiées. Il rend un régime nommé, une position sur les actifs risqués, 1 à 4 inclinaisons, des points et des risques.
+Le Market Strategist SHALL recevoir l'instantané macro, la largeur de marché et, s'il y en a, les valeurs étudiées et les actualités. Il suit cette routine : régime (croissance, inflation, taux directeurs, pente 10 ans − 2 ans) ; appétit pour le risque (VIX, spreads high yield, indices sur 1 mois) ; rotation entre marchés et secteurs ; effet sur les valeurs étudiées. Il rend une position sur les actifs risqués et des points qui nomment le régime, puis l'inclinaison la plus nette avec sa raison tirée des faits.
 
-#### Scenario: Inclinaisons motivées
+#### Scenario: Inclinaison motivée
 - **WHEN** le Market Strategist rend son analyse
-- **THEN** chaque inclinaison nomme une cible (marché, région ou secteur), une position (`overweight`, `neutral`, `underweight`) et une raison tirée des faits
+- **THEN** un de ses points nomme une cible (marché, région ou secteur) à surpondérer ou sous-pondérer, avec une raison tirée des faits
 
 ### Requirement: Identité et profil du Financial Analyst
 Le Financial Analyst SHALL être un analyste financier : il juge une société sur ses comptes, sa valorisation face à ses pairs et le consensus. Son profil de routage SHALL le faire appeler pour une question de valorisation, de croissance, de marges, de bilan, de free cash flow, de consensus, d'états financiers, de comparaison de sociétés ou de sélection de valeurs sur leurs fondamentaux.
@@ -47,11 +47,11 @@ Le Financial Analyst SHALL être un analyste financier : il juge une société s
 - **THEN** le Financial Analyst est activé
 
 ### Requirement: Routine du Financial Analyst
-Le Financial Analyst SHALL recevoir les valeurs étudiées, leurs pairs, les états financiers récupérés, les actualités et, pour un screening, ses résultats. Routine : valorisation face à la médiane des pairs (P/E, P/E prévisionnel, PEG, cours / valeur comptable) ; croissance et marges ; bilan et free cash flow ; consensus et upside ; catalyseurs. Il rend un verdict de valorisation par valeur (`discount`, `inline`, `premium`), des catalyseurs, des points et des risques.
+Le Financial Analyst SHALL recevoir les valeurs étudiées, leurs pairs, les états financiers récupérés, les actualités et, pour un screening, ses résultats. Routine : valorisation face à la médiane des pairs (P/E, P/E prévisionnel, PEG, cours / valeur comptable) ; croissance et marges ; bilan et free cash flow ; consensus et upside ; catalyseurs. Ses points donnent le verdict de valorisation face aux pairs (décote, en ligne, prime) avec sa raison, puis l'essentiel sur la croissance, le bilan ou un catalyseur.
 
 #### Scenario: Verdict de valorisation
 - **WHEN** le Financial Analyst analyse une valeur dont le P/E est très supérieur à la médiane de ses pairs
-- **THEN** sa carte affiche pour cette valeur un verdict « Prime » et un point qui cite les deux P/E tirés des faits
+- **THEN** un point de sa carte donne la prime et cite les deux P/E tirés des faits
 
 ### Requirement: Identité et profil du Technical Analyst
 Le Technical Analyst SHALL être un analyste technique, à titre expérimental, qui lit uniquement les clôtures quotidiennes. Son profil de routage SHALL le faire appeler pour une question de tendance, de graphique, de moyennes mobiles, de momentum, de surachat ou de survente, de supports et résistances, de niveaux d'entrée ou d'invalidation, ou de timing.
@@ -61,7 +61,7 @@ Le Technical Analyst SHALL être un analyste technique, à titre expérimental, 
 - **THEN** le Technical Analyst est activé et l'intention est `technical_analysis`
 
 ### Requirement: Routine du Technical Analyst
-Le Technical Analyst SHALL recevoir les indicateurs techniques des valeurs étudiées. Il suit cette routine : tendance ; position face aux moyennes mobiles et dernier croisement 50/200 ; momentum (RSI, MACD) ; supports et résistances ; extension (range 52 semaines, écart au plus haut). Il rend, par valeur, une tendance, des niveaux clés et un niveau d'invalidation, tous pris dans les faits, puis des points et des risques.
+Le Technical Analyst SHALL recevoir les indicateurs techniques des valeurs étudiées. Il suit cette routine : tendance ; position face aux moyennes mobiles et dernier croisement 50/200 ; momentum (RSI, MACD) ; supports et résistances ; extension (range 52 semaines, écart au plus haut). Ses points donnent la tendance, le niveau clé et le niveau d'invalidation, tous pris dans les faits ; avec plusieurs valeurs, une puce par valeur.
 
 #### Scenario: Niveaux tirés des faits
 - **WHEN** le Technical Analyst cite un support à 58,20 EUR pour TotalEnergies
@@ -121,13 +121,10 @@ La `MarketBreadthCard` SHALL afficher une ligne par marché, puis une par secteu
 - **THEN** la `TechnicalSnapshotCard` compte exactement deux lignes, NVDA puis AMD
 
 ### Requirement: Cartes d'opinion des spécialistes
-Chaque spécialiste SHALL produire une `ThesisSynthesisCard` badgée « Opinion IA · <nom> », avec titre, position, points, risques et ses rubriques :
-- Market Strategist : « Régime » et « Inclinaisons » ;
-- Financial Analyst : « Valorisation » (verdict par valeur) et « Catalyseurs » ;
-- Technical Analyst : « Tendance », « Niveaux clés » et « Invalidation ».
+Chaque spécialiste SHALL produire une `ThesisSynthesisCard` succincte badgée « Opinion IA · <nom> » : un titre en une phrase, une position, 3 points au plus et 1 à 2 risques, chaque puce de 15 mots au plus, accompagnés d'un seul visuel. Seule exception : au screening, le Financial Analyst donne un point par valeur retenue. La seule rubrique est « DCF », pour nommer des hypothèses de DCF refusées.
 
 Le badge du Technical Analyst porte la mention « Expérimental ».
 
 #### Scenario: Carte du Technical Analyst
 - **WHEN** le Technical Analyst a rendu son analyse
-- **THEN** sa carte affiche le badge « Opinion IA · Technical Analyst · Expérimental » et les rubriques Tendance, Niveaux clés et Invalidation
+- **THEN** sa carte affiche le badge « Opinion IA · Technical Analyst · Expérimental », 3 points au plus et 2 risques au plus, sans rubrique

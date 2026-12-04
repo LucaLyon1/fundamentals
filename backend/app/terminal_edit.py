@@ -4,11 +4,13 @@ Le modèle léger traduit la demande en `CanvasEdit` ; ce module l'applique sans
 ou garder des lignes, ajouter des valeurs (lues par les outils), afficher ou masquer des colonnes du catalogue,
 trier, supprimer la carte. La carte garde son identifiant : le frontend la remplace sur place.
 """
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel
 
+from app.basket import MAX_BASKET, MIN_BASKET
 from app.models import ScreenerStock
 from app.terminal_ui import (
     MAX_TABLE_ROWS, METRIC_FIELDS, DropScreenRowOut, FundamentalsRow, StockMetrics, TerminalCard, dump_card,
@@ -33,6 +35,7 @@ class CanvasEdit(BaseModel):
 ROWS: dict[str, tuple[str, str]] = {
     "FundamentalsTableCard": ("rows", "ticker"),
     "DropScreenCard": ("rows", "ticker"),
+    "BasketCard": ("rows", "ticker"),
     "RiskProfileCard": ("rows", "ticker"),
     "PriceChartCard": ("series", "ticker"),
     "KpiStripCard": ("items", "label"),
@@ -103,12 +106,67 @@ def _sort_value(row: Any, column: str) -> Any:
     return getattr(row, METRIC_FIELDS[column])
 
 
-def apply_edit(card: TerminalCard, edit: CanvasEdit, stock_rows) -> EditResult:
-    """Applique une modification. `stock_rows(tickers)` lit les lignes fusionnées des valeurs (outil déterministe)."""
+def basket_tickers(current: list[str], edit: CanvasEdit, known: set[str]) -> tuple[list[str], list[str], list[str]]:
+    """Nouvelle liste d'un panier, ses changements et ses refus. Une valeur ajoutée prend la place d'une valeur
+    retirée (« remplace X par Y »), dans l'ordre ; les autres s'ajoutent en fin, 10 au plus."""
+    changes, notes = [], []
+    by_upper = {t.upper(): t for t in current}
+    removed: list[str] = []
+    if edit.keep_rows:
+        kept = {by_upper[k.upper()] for k in edit.keep_rows if k.upper() in by_upper}
+        removed += [t for t in current if t not in kept] if kept else []
+    removed += [by_upper[k.upper()] for k in edit.remove_rows if k.upper() in by_upper and by_upper[k.upper()] not in removed]
+    missing = [k for k in edit.remove_rows + edit.keep_rows if k.upper() not in by_upper]
+    if missing:
+        notes.append(f"{_quote(missing)} absent du panier")
+    slots = [None if t in removed else t for t in current]
+    added, unknown = [], []
+    for name in edit.add_rows:
+        ticker = next((k for k in known if k.upper() == name.upper()), None)
+        if ticker is None:
+            unknown.append(name)
+            continue
+        if ticker in slots or ticker in added:
+            continue
+        if None in slots:
+            slots[slots.index(None)] = ticker
+        elif len(slots) < MAX_BASKET:
+            slots.append(ticker)
+        else:
+            notes.append(f"{MAX_BASKET} valeurs au plus : {ticker} non ajoutée")
+            continue
+        added.append(ticker)
+    tickers = [t for t in slots if t is not None]
+    if removed:
+        changes.append(f"{_quote(removed)} retiré{'s' if len(removed) > 1 else ''}")
+    if added:
+        changes.append(f"{_quote(added)} ajouté{'s' if len(added) > 1 else ''}")
+    if unknown:
+        notes.append(f"{_quote(unknown)} introuvable dans l'univers suivi")
+    if edit.add_columns or edit.remove_columns or edit.sort_by:
+        notes.append("les colonnes du panier ne se modifient pas")
+    return tickers, changes, notes
+
+
+def apply_edit(card: TerminalCard, edit: CanvasEdit, stock_rows,
+               rebuild_basket: Callable[[list[str]], TerminalCard] | None = None) -> EditResult:
+    """Applique une modification. `stock_rows(tickers)` lit les lignes fusionnées des valeurs (outil déterministe) ;
+    `rebuild_basket(tickers)` recalcule un panier (identifiant conservé) depuis le cache."""
     result = EditResult(card.id, card.title, card)
     if edit.remove_card:
         result.card = None
         result.changes.append("carte retirée")
+        return result
+    if card.type == "BasketCard":
+        current = [r.ticker for r in card.rows]
+        known = set(stock_rows(current + edit.add_rows)) if edit.add_rows else set(current)
+        tickers, result.changes, result.notes = basket_tickers(current, edit, known)
+        if result.changes:
+            if len(tickers) < MIN_BASKET:
+                result.card = None
+                result.changes.append("panier de moins de deux valeurs, donc retiré")
+            else:
+                result.card = rebuild_basket(tickers)
         return result
     data = dump_card(card)
     stock_table = card.type in STOCK_TABLES

@@ -136,3 +136,47 @@ def test_saved_view_with_legacy_agent_cards_still_loads():
                                           "cards": [dump_card(mentor), dump_card(economist)]})
     assert [c.type for c in view.cards] == ["MentorCritiqueCard", "ThesisSynthesisCard"]
     assert view.cards[1].agent == "economist" and view.cards[1].sections == []
+
+
+# --- Panier construit (spec basket-analytics) ---------------------------------------------------
+
+def basket(verdict="solid"):
+    from app.basket import BasketAggregates, BasketRow, FundamentalTest, Position
+    rows = [BasketRow(ticker=t, name=t, market="europe", currency="EUR", market_cap_eur=cap, vol30=22.0,
+                      verdict=verdict, tests=[FundamentalTest(id="free_cashflow", label="FCF positif", status="pass")],
+                      position=Position(flags=["near_high"]))
+            for t, cap in (("ASML.AS", 2.5e11), ("SAP.DE", 2.2e11))]
+    aggregates = BasketAggregates(count=2, currencies=["EUR"], multi_currency=False, mean_vol252=None,
+                                  basket_vol252=None, mean_correlation=None, least_correlated=None,
+                                  most_correlated=None, mean_dividend_yield=None, next_earnings=None,
+                                  solid_count=2, fragile_count=0)
+    return {"type": "BasketCard", "id": "basket-1", "title": "Panier", "provenance": PROV.model_dump(by_alias=True),
+            "basketId": "basket-1", "mode": "named", "aggregates": aggregates.model_dump(by_alias=True),
+            "rows": [r.model_dump(by_alias=True) | {"verdict": verdict} for r in rows]}
+
+
+def test_basket_card_validates_with_market_cap():
+    card = validate_card(basket())
+    assert card.type == "BasketCard" and card.epistemic_kind == "facts"
+    data = dump_card(card)
+    assert data["rows"][0]["marketCapEur"] == 2.5e11 and data["rows"][0]["verdict"] == "solid"
+    assert validate_card(data) == card
+
+
+def test_basket_card_rejects_unknown_verdict():
+    # Scénario « Panier invalide ».
+    with pytest.raises(ValidationError):
+        validate_card(basket(verdict="excellent"))
+
+
+def test_basket_card_comes_before_fundamentals_table():
+    # Scénario « Panier et fondamentaux ».
+    jev = ReplayJevClient({"include_*": 0.9, "priority_fundamentals-msft": 3, "priority_basket-1": 0})
+    cards = candidates() + [validate_card(basket())]
+    chosen = asyncio.run(JevUISelector(jev).select("Panier", "basket", cards))
+    assert [c.id for c in chosen][:2] == ["basket-1", "fundamentals-msft"]
+
+
+def test_saved_view_with_basket_card_loads():
+    view = TerminalViewIn.model_validate({"title": "Panier", "cards": [basket()]})
+    assert view.cards[0].type == "BasketCard" and [r.ticker for r in view.cards[0].rows] == ["ASML.AS", "SAP.DE"]

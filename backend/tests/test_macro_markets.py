@@ -22,18 +22,18 @@ def daily(start: date, values: list[float]) -> list[tuple[date, float]]:
 # --- Catalogue ----------------------------------------------------------------
 
 def test_catalog_sizes_and_unique_ids():
-    assert len(MARKET_SERIES) == 26 and len(ECONOMY_SERIES) == 10
+    assert len(MARKET_SERIES) == 30 and len(ECONOMY_SERIES) == 14
     ids = [d.id for d in MARKET_SERIES] + [d.id for d in ECONOMY_SERIES]
     assert len(ids) == len(set(ids))
     assert sum(d.source == "yahoo" for d in MARKET_SERIES) == 23
-    assert sum(d.source == "fred" for d in MARKET_SERIES) + len(ECONOMY_SERIES) == 13
+    assert sum(d.source == "fred" for d in MARKET_SERIES) + len(ECONOMY_SERIES) == 21
 
 
 def test_group_order():
     assert list(MARKET_GROUPS) == ["equities", "rates", "fx", "commodities", "risk"]
     assert list(MARKET_GROUPS.values()) == ["Indices actions", "Taux américains", "Devises et crypto",
                                             "Matières premières", "Risque"]
-    assert list(ECONOMY_GROUPS.values()) == ["Croissance et emploi", "Inflation", "Politique monétaire"]
+    assert list(ECONOMY_GROUPS.values()) == ["Croissance et emploi", "Inflation", "Politique monétaire", "Liquidité"]
     # Les séries d'un groupe sont contiguës, dans l'ordre des groupes.
     assert [d.group for d in MARKET_SERIES] == sorted((d.group for d in MARKET_SERIES), key=list(MARKET_GROUPS).index)
     assert [d.group for d in ECONOMY_SERIES] == sorted((d.group for d in ECONOMY_SERIES),
@@ -42,13 +42,18 @@ def test_group_order():
 
 def test_series_order_per_spec():
     assert labels("equities") == ["S&P 500", "Nasdaq 100", "Euro Stoxx 50", "CAC 40", "DAX", "FTSE 100", "Nikkei 225"]
-    assert labels("rates") == ["3 mois", "2 ans", "5 ans", "10 ans", "30 ans", "Pente 10 ans – 2 ans"]
-    assert [d.source for d in MARKET_SERIES if d.group == "rates"] == ["yahoo", "fred", "yahoo", "yahoo", "yahoo", "fred"]
+    assert labels("rates") == ["3 mois", "2 ans", "5 ans", "10 ans", "30 ans", "Pente 10 ans – 2 ans",
+                               "Pente 10 ans – 3 mois", "Taux réel 10 ans (TIPS)", "Point mort d'inflation 10 ans"]
+    assert [d.source for d in MARKET_SERIES if d.group == "rates"] == ["yahoo", "fred", "yahoo", "yahoo", "yahoo"] + [
+        "fred"] * 4
     assert labels("fx") == ["Dollar Index", "EUR/USD", "GBP/USD", "USD/JPY", "Bitcoin"]
     assert labels("commodities") == ["Pétrole WTI", "Pétrole Brent", "Gaz naturel", "Or", "Argent", "Cuivre"]
-    assert labels("risk") == ["VIX", "Écart high yield US"]
-    assert [d.source for d in MARKET_SERIES if d.group == "risk"] == ["yahoo", "fred"]
-    assert [d.zone for d in ECONOMY_SERIES] == ["us"] * 7 + ["ea", "us", "ea"]
+    assert labels("risk") == ["VIX", "Écart high yield US", "Écart investment grade US"]
+    assert [d.source for d in MARKET_SERIES if d.group == "risk"] == ["yahoo", "fred", "fred"]
+    assert [d.id for d in ECONOMY_SERIES if d.group == "growth"] == [
+        "us-gdp", "us-payrolls", "us-unemployment", "us-sahm", "us-sentiment"]
+    assert [d.id for d in ECONOMY_SERIES if d.group == "liquidity"] == ["fed-net-liquidity", "us-m2", "us-nfci"]
+    assert [d.zone for d in ECONOMY_SERIES] == ["us"] * 8 + ["ea", "us", "ea"] + ["us"] * 3
 
 
 # --- Dates ----------------------------------------------------------------------
@@ -97,6 +102,15 @@ def test_spread_change_in_basis_points():
     s = market_series(BY_ID["hy-spread"], obs, NOW)
     assert s.last == 3.68
     assert s.change_1d == pytest.approx(-9.0)
+
+
+def test_inverted_10y3m_slope():
+    # Scénario « Pente 10 ans – 3 mois inversée » : le niveau reste en points de % (−0,42 → « −42 pb » à l'écran),
+    # unité `spread`, variation en pb.
+    obs = [(date(2026, 11, 26), -0.40), (date(2026, 11, 27), -0.42)]
+    s = market_series(BY_ID["us10y3m"], obs, NOW)
+    assert (s.unit, s.source, s.last) == ("spread", "fred", -0.42)
+    assert s.change_1d == pytest.approx(-2.0)
 
 
 def test_missing_reference_gives_null():

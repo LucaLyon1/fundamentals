@@ -288,9 +288,9 @@ export interface StockNews {
   refreshing: boolean
 }
 
-/** Variation des votes depuis -1m ou -3m ; le score va de 1 (strong buy) à 5 (strong sell). */
+/** Variation des votes depuis -1m, -2m ou -3m ; le score va de 1 (strong buy) à 5 (strong sell). */
 export interface VoteChange {
-  since: '-1m' | '-3m'
+  since: '-1m' | '-2m' | '-3m'
   buy: number
   hold: number
   sell: number

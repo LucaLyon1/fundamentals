@@ -90,6 +90,29 @@ describe('visuels des spécialistes', () => {
     expect(screen.getByText(/Dernière clôture/)).toHaveTextContent('25,00 EUR')
   })
 
+  it('corrélations d’un panier : libellés texte, teinte selon le signe, « — » pour une paire inconnue, méthode en micro', () => {
+    renderVisual({
+      spec: visualSpec({ kind: 'heatmap', title: 'Corrélations du panier', dataset: 'correlation', x: null, y: null,
+        quadrants: null }),
+      points: [], quadrantX: null, quadrantY: null, columns: [],
+      matrix: { rowLabel: 'Valeur', columnLabel: 'Valeur', rows: [], columns: [], rowLabels: ['ASML.AS', 'SAP.DE', '7203.T'],
+        columnLabels: ['ASML.AS', 'SAP.DE', '7203.T'], values: [[1, 0.62, null], [0.62, 1, -0.25], [null, -0.25, 1]],
+        reference: null, scale: 'diverging', caption: 'Rendements hebdomadaires · 2 ans' },
+    }, 'Corrélations du panier')
+    const chart = screen.getByRole('img', { name: 'Carte de chaleur « Corrélations du panier » : corrélations deux à deux de ASML.AS, SAP.DE, 7203.T' })
+    const cells = chart.querySelectorAll<SVGRectElement>('rect.cell')
+    expect(cells).toHaveLength(9)
+    expect(chart.querySelectorAll('rect.diagonal')).toHaveLength(3)
+    expect(within(chart).getAllByText('SAP.DE')).toHaveLength(2)
+    expect(cells[1].style.fill).toContain('--series-1')
+    expect(cells[1].style.fill).toContain('17%')
+    expect(cells[5].style.fill).toContain('--series-2')
+    expect(cells[2]).toHaveClass('empty')
+    expect(chart.querySelectorAll('text.cell-value')[2]).toHaveTextContent('—')
+    expect(chart.querySelectorAll('text.cell-value')[1]).toHaveTextContent('0,62')
+    expect(screen.getByText('Rendements hebdomadaires · 2 ans')).toHaveClass('micro')
+  })
+
   it('ligne : une courbe par série, légende à partir de deux séries, repères RSI', () => {
     const dates = Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`)
     renderVisual({

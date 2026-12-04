@@ -253,6 +253,85 @@ export interface DropScreenCard extends CardBase {
   rows: DropScreenRow[]
 }
 
+// --- Panier construit (spec basket-analytics) ----------------------------------------------
+
+/** Verdict de fondamentaux : « Solides », « Mixtes », « Fragiles » ou « Inconnus ». */
+export type BasketVerdict = 'solid' | 'mixed' | 'fragile' | 'unknown'
+
+export interface FundamentalTest {
+  id: string
+  label: string
+  status: 'pass' | 'fail' | 'unknown'
+}
+
+/** Position technique sur l'historique complet de la valeur. */
+export interface BasketPosition {
+  allTimeHigh: number | null
+  allTimeHighDate: string | null
+  /** Écart au plus haut historique, en %, ≤ 0. */
+  fromAllTimeHigh: number | null
+  maxDrawdown1y: number | null
+  maxDrawdown5y: number | null
+  /** Début de l'historique disponible, si plus court que la fenêtre. */
+  historyStart: string | null
+  /** 0 au plus bas 52 semaines, 100 au plus haut. */
+  range52w: number | null
+  flags: ('near_high' | 'deep_drop')[]
+}
+
+export interface BasketRow {
+  ticker: string
+  name: string
+  market: string
+  sector: string | null
+  currency: string | null
+  marketCapEur: number | null
+  vol30: number | null
+  vol90: number | null
+  vol252: number | null
+  verdict: BasketVerdict
+  tests: FundamentalTest[]
+  dividendYield: number | null
+  nextEarningsDate: string | null
+  position: BasketPosition
+}
+
+export interface CorrelatedPair {
+  a: string
+  b: string
+  correlation: number
+}
+
+export interface BasketAggregates {
+  count: number
+  currencies: string[]
+  multiCurrency: boolean
+  meanVol252: number | null
+  /** Volatilité 1 an du panier équipondéré. */
+  basketVol252: number | null
+  meanCorrelation: number | null
+  leastCorrelated: CorrelatedPair | null
+  mostCorrelated: CorrelatedPair | null
+  meanDividendYield: number | null
+  nextEarnings: { ticker: string; date: string } | null
+  solidCount: number
+  fragileCount: number
+}
+
+export interface BasketCard extends CardBase {
+  type: 'BasketCard'
+  epistemicKind: 'facts'
+  basketId: string
+  mode: 'named' | 'criteria'
+  /** Critères en clair ; vide pour un panier de valeurs citées. */
+  criteria: string[]
+  aggregates: BasketAggregates
+  /** Dans l'ordre du panier. */
+  rows: BasketRow[]
+  /** Valeurs dont l'historique n'a pas pu être lu. */
+  missingHistory: string[]
+}
+
 // --- Cartes d'opinion ------------------------------------------------------------------
 
 /** Rubrique propre à un spécialiste : « Régime », « Valorisation », « Niveaux clés »… */
@@ -291,6 +370,7 @@ export interface MentorCritiqueCard extends CardBase {
 export type VisualKind = 'line' | 'bar' | 'scatter' | 'waterfall' | 'heatmap' | 'table'
 export type VisualDataset =
   | 'stocks' | 'peers' | 'basket' | 'history' | 'rsi' | 'technicals' | 'breadth' | 'macro' | 'financials' | 'dcf'
+  | 'correlation'
 export type TemplateStatus = 'builtin' | 'kept' | 'draft'
 
 export interface VisualEncoding {
@@ -334,11 +414,19 @@ export interface ResolvedVisual {
   matrix: {
     rowLabel: string
     columnLabel: string
+    /** En-têtes numériques (DCF). */
     rows: number[]
     columns: number[]
+    /** En-têtes texte (tickers d'une corrélation) ; absents des vues plus anciennes. */
+    rowLabels?: string[]
+    columnLabels?: string[]
     values: (number | null)[][]
     /** Valeur de comparaison (dernière clôture), pour la connotation. */
     reference: number | null
+    /** `diverging` : teinte selon le signe et la valeur absolue ; absent des vues plus anciennes (`reference`). */
+    scale?: 'reference' | 'diverging'
+    /** Méthode et fenêtre, en micro (« Rendements quotidiens · 1 an »). */
+    caption?: string | null
   } | null
   references: ResolvedReference[]
   quadrantX: number | null
@@ -360,6 +448,8 @@ export interface AgentVisualCard extends CardBase {
   templateId: string
   templateStatus: TemplateStatus
   visual: ResolvedVisual
+  /** Panier construit lu par le visuel : il suit les modifications du panier. */
+  basketId?: string | null
 }
 
 export interface VisualTemplate {
@@ -376,14 +466,14 @@ export interface VisualTemplate {
 export type TerminalCard =
   | KpiStripCard | FundamentalsTableCard | PriceChartCard | ConsensusCard | FinancialStatementsCard
   | MacroContextCard | MarketBreadthCard | RiskProfileCard | TechnicalSnapshotCard | NewsImpactCard | DropScreenCard
-  | ThesisSynthesisCard | MentorCritiqueCard | AgentVisualCard
+  | BasketCard | ThesisSynthesisCard | MentorCritiqueCard | AgentVisualCard
 
 export type CardType = TerminalCard['type']
 
 export const CARD_TYPES: readonly CardType[] = [
   'KpiStripCard', 'FundamentalsTableCard', 'PriceChartCard', 'ConsensusCard', 'FinancialStatementsCard',
   'MacroContextCard', 'MarketBreadthCard', 'RiskProfileCard', 'TechnicalSnapshotCard', 'NewsImpactCard',
-  'DropScreenCard', 'ThesisSynthesisCard', 'MentorCritiqueCard', 'AgentVisualCard',
+  'DropScreenCard', 'BasketCard', 'ThesisSynthesisCard', 'MentorCritiqueCard', 'AgentVisualCard',
 ]
 
 export function isKnownCard(card: { type: string }): card is TerminalCard {
@@ -393,7 +483,7 @@ export function isKnownCard(card: { type: string }): card is TerminalCard {
 // --- Flux SSE -----------------------------------------------------------------------------
 
 export type Intent =
-  | 'stock_analysis' | 'comparison' | 'technical_analysis' | 'macro' | 'news' | 'drop_screen' | 'canvas_edit' | 'general'
+  | 'stock_analysis' | 'comparison' | 'technical_analysis' | 'macro' | 'news' | 'basket' | 'drop_screen' | 'canvas_edit' | 'general'
 
 export type TerminalEvent =
   | { type: 'routing'; stage: 'started' }

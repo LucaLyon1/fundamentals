@@ -35,6 +35,7 @@ def _builtin(id_: str, agent: str, purpose: str, spec: dict) -> VisualTemplate:
     return VisualTemplate(id=id_, agent=agent, status="builtin", title=s.title, purpose=purpose, spec=s)
 
 
+BASKET_CORRELATION = "fa-basket-correlation"  # premier visuel du Financial Analyst pour un panier construit
 QUADRANT_SECTORS = ["Rebond", "Leaders", "Retardataires", "Essoufflement"]  # haut-gauche → bas-droite
 
 BUILTIN_TEMPLATES: tuple[VisualTemplate, ...] = (
@@ -67,6 +68,15 @@ BUILTIN_TEMPLATES: tuple[VisualTemplate, ...] = (
              "financial statements questions.",
              {"kind": "bar", "title": "Chiffre d'affaires et free cash flow", "dataset": "financials",
               "series": [{"field": "Total Revenue"}, {"field": "Free Cash Flow"}]}),
+    _builtin(BASKET_CORRELATION, "financial_analyst",
+             "Pairwise return correlations of a custom basket of underlyings: dispersion and worst-of risk. For "
+             "basket or structured product questions.",
+             {"kind": "heatmap", "title": "Corrélations du panier", "dataset": "correlation"}),
+    _builtin("fa-basket-volatility", "financial_analyst",
+             "30-day, 90-day and 1-year realized volatility of each stock of a custom basket. For basket volatility "
+             "level, autocall or structured product pricing questions.",
+             {"kind": "bar", "title": "Volatilités du panier", "dataset": "basket",
+              "series": [{"field": "vol30"}, {"field": "vol90"}, {"field": "vol252"}]}),
     _builtin("ms-growth-value", "market_strategist",
              "Scatter of revenue growth against forward P/E for the stocks discussed, split into four quadrants. "
              "For comparing three or more stocks or a basket on growth versus valuation.",
@@ -104,6 +114,12 @@ BUILTIN_TEMPLATES: tuple[VisualTemplate, ...] = (
              "extension across several stocks.",
              {"kind": "bar", "title": "Écarts aux moyennes", "dataset": "technicals",
               "series": [{"field": "vsSma20"}, {"field": "vsSma50"}, {"field": "vsSma200"}],
+              "sense": "higher_is_better"}),
+    _builtin("ta-basket-drawdowns", "technical_analyst",
+             "Distance to the all-time high and maximum drawdowns over 1 and 5 years of each stock of a custom "
+             "basket. For basket entry level, barrier or downside risk questions.",
+             {"kind": "bar", "title": "Plus haut historique et drawdowns", "dataset": "basket",
+              "series": [{"field": "fromAllTimeHigh"}, {"field": "maxDrawdown1y"}, {"field": "maxDrawdown5y"}],
               "sense": "higher_is_better"}),
 )
 BUILTIN_BY_ID = {t.id: t for t in BUILTIN_TEMPLATES}

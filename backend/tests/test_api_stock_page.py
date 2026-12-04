@@ -99,7 +99,7 @@ def test_revisions_block(tmp_path, base_quote):
     assert set(revisions) == {"votes", "actions", "eps", "fetchedAt", "refreshing"}
     assert revisions["actions"] is None and revisions["eps"] is None and revisions["refreshing"] is True
     # Les votes sont calculés sur le consensusTrend en cache, sans attendre la récupération.
-    assert [v["since"] for v in revisions["votes"]] == ["-1m", "-3m"]
+    assert [v["since"] for v in revisions["votes"]] == ["-1m", "-2m", "-3m"]
     assert set(revisions["votes"][0]) == {"since", "buy", "hold", "sell", "scoreFrom", "scoreTo", "scoreChange"}
     source.release.set()
     wait(lambda: not client.get("/api/stocks/AAPL").json()["revisions"]["refreshing"])

@@ -22,56 +22,28 @@ AgentName = Literal["market_strategist", "financial_analyst", "technical_analyst
 Stance = Literal["bullish", "neutral", "bearish"]
 
 
-class Tilt(BaseModel):
-    target: str  # marché, région ou secteur
-    position: Literal["overweight", "neutral", "underweight"]
-    reason: str
-
-
-class StrategistOutput(BaseModel):
-    """Vue descendante du Market Strategist."""
-    headline: str
-    stance: Stance  # effet du contexte pour les actifs risqués
-    regime: str
-    tilts: list[Tilt]
-    points: list[str]
-    risks: list[str]
-
-
-class Valuation(BaseModel):
-    ticker: str
-    verdict: Literal["discount", "inline", "premium"]  # face à la médiane des pairs
-    reason: str
-
-
-class AnalystOutput(BaseModel):
-    """Lecture financière du Financial Analyst."""
+class Opinion(BaseModel):
+    """Sortie succincte commune : un titre, une position, quelques points et un ou deux risques."""
     headline: str
     stance: Stance
-    valuations: list[Valuation]
-    catalysts: list[str]
     points: list[str]
     risks: list[str]
+
+
+class StrategistOutput(Opinion):
+    """Vue descendante du Market Strategist ; `stance` : effet du contexte pour les actifs risqués."""
+
+
+class AnalystOutput(Opinion):
+    """Lecture financière du Financial Analyst."""
     # Screening seulement : tickers du panier retenu, pris dans FAITS.screen.rows. Vide sinon.
     basket: list[str] = []
     # Hypothèses de DCF, une par valeur de FAITS.dcfInputs ; l'outil Python fait les calculs (spec valuation-models).
     dcf: list[DcfAssumptions] = []
 
 
-class TechnicalView(BaseModel):
-    ticker: str
-    trend: str
-    levels: list[str]  # supports et résistances, pris dans les faits
-    invalidation: str
-
-
-class TechnicalOutput(BaseModel):
+class TechnicalOutput(Opinion):
     """Lecture du graphique par le Technical Analyst."""
-    headline: str
-    stance: Stance
-    views: list[TechnicalView]
-    points: list[str]
-    risks: list[str]
 
 
 COMMON_RULES = """Règles impératives :
@@ -81,25 +53,37 @@ COMMON_RULES = """Règles impératives :
   pourcentage ou un multiple (« 107,7 % », « P/E de 28,4 »), deux pour un cours (« 512,40 USD »).
 - Si `provenance.stale` vaut true, signale que la donnée peut être périmée.
 - Tu donnes une analyse, jamais un ordre d'achat ou de vente ni une recommandation personnalisée.
-- Réponds en français, avec des puces courtes (25 mots au plus chacune), sans markdown.
+- Sois succinct : `headline` en une phrase courte, 3 points au plus et 1 à 2 risques, chaque puce de 15 mots au
+  plus, sans répéter les chiffres que les cartes affichent déjà. Un visuel accompagne ta réponse : pas de paragraphe.
+- Réponds en français, sans markdown.
 - Termes financiers d'usage conservés : P/E, EPS, PEG, upside, drawdown.
 - Tu fais partie d'une équipe (bloc ÉQUIPE) : ne traite que ta part de la demande. Ce qui relève d'un autre
   spécialiste du tour est traité par lui : ne dis jamais que tu ne peux pas le faire, et ne le contredis pas sur
   son terrain. Seul au tour, traite toute la demande dans les limites de ton rôle.
-- Si FAITS contient `basket`, ce sont les valeurs retenues par le Financial Analyst : commente-les de ton point de
-  vue, sans proposer un autre panier."""
+- Si FAITS contient `basket` sans `basketMetrics`, ce sont les valeurs retenues par le Financial Analyst : commente-les
+  de ton point de vue, sans proposer un autre panier.
+- Si FAITS contient `basketMetrics`, c'est un panier construit à la demande de l'utilisateur (lignes dans `basket`,
+  agrégats dans `basketMetrics`, matrice dans `correlation`) : commente-le de ton point de vue, sans en proposer
+  un autre."""
 
 
 SCREEN_RULES = """Si FAITS contient `screen` : ce sont des valeurs en baisse que des critères déterministes
 (`screen.criteria`) gardent parce que leurs fondamentaux visibles restent solides. Compose un panier d'exactement
 `screen.count` valeurs (toutes les candidates s'il y en a moins) dont la baisse paraît la moins justifiée
-économiquement, en variant les secteurs si possible, et donne leurs tickers dans `basket`. Un point par valeur
-retenue : « TICKER : baisse, ce qui reste solide, pourquoi la baisse ne semble pas justifiée ». Pour juger, compare
+économiquement, en variant les secteurs si possible, et donne leurs tickers dans `basket`. Ici seulement, un point
+par valeur retenue : « TICKER : pourquoi la baisse ne semble pas justifiée », 15 mots au plus. Pour juger, compare
 `perf` à `sectorMedian` et `marketMedian` (une baisse alignée sur son secteur ou son marché a sans doute une cause
 sectorielle ou macro), lis `news`, et compare `forwardPe` à `pe` (un P/E prévisionnel plus élevé signale des
 bénéfices attendus en baisse). Un upside supérieur à 100 % suggère des objectifs de cours non mis à jour. Cite dans
 `risks` les valeurs écartées pour une cause visible, et rappelle que l'absence d'actualité dans FAITS ne prouve pas
 l'absence de cause. Si `screen.rows` est vide, dis-le et propose d'assouplir un critère."""
+
+BASKET_RULES = """Si FAITS contient `basketMetrics` : c'est un panier de sous-jacents pour un produit structuré. Juge
+sa cohérence : dispersion des volatilités (`vol30`, `vol90`, `vol252`) et volatilité du panier face à la moyenne,
+risque worst-of (valeur la plus volatile, la plus fragile ou la plus loin de son plus haut, paire la moins
+corrélée), solidité des fondamentaux (`verdict` et détail des `tests`), drawdowns et écart au plus haut historique
+(`position`), et publications proches (`nextEarnings`). Nomme dans `risks` chaque valeur au verdict `fragile`.
+Laisse `basket` vide : le panier est déjà composé."""
 
 DCF_RULES = """Si FAITS contient `dcfInputs` : pour chaque valeur, donne dans `dcf` tes hypothèses de DCF à 5 ans, en % :
 `revenue_growth` (5 taux annuels de croissance du chiffre d'affaires), `fcf_margin` (marge de free cash flow), `wacc`
@@ -146,11 +130,11 @@ AGENTS: dict[str, AgentSpec] = {
             "la moyenne 200 jours, P/E prévisionnel et volatilité médians).",
             "Effet sur les valeurs étudiées (FAITS.stocks) et sur les actualités (FAITS.news), s'il y en a.",
         ),
-        output_rules="`regime` nomme le régime en quelques mots. `stance` résume l'effet du contexte pour les "
-                     "actifs risqués. 1 à 4 `tilts` : une cible (marché, région ou secteur), une position "
-                     "(overweight, neutral, underweight) et une raison tirée de FAITS. 3 à 6 points, 1 à 4 risques.",
+        output_rules="`stance` résume l'effet du contexte pour les actifs risqués. Points : le régime nommé, puis "
+                     "l'inclinaison la plus nette (marché, région ou secteur à surpondérer ou sous-pondérer) avec "
+                     "sa raison tirée de FAITS.",
         output=StrategistOutput,
-        facts=("macro", "breadth", "stocks", "news", "basket"),
+        facts=("macro", "breadth", "stocks", "news", "basket", "basketMetrics", "correlation"),
     ),
     "financial_analyst": AgentSpec(
         name="financial_analyst",
@@ -169,11 +153,12 @@ AGENTS: dict[str, AgentSpec] = {
             "Consensus et upside : score, nombre d'analystes, objectif de cours.",
             "Catalyseurs dans les actualités (FAITS.news).",
         ),
-        output_rules="Un élément de `valuations` par valeur étudiée : verdict discount, inline ou premium face aux "
-                     "pairs, avec la raison chiffrée tirée de FAITS. 0 à 4 `catalysts`. `stance` résume ta lecture "
-                     "financière. 3 à 6 points, 1 à 4 risques.\n\n" + SCREEN_RULES + "\n\n" + DCF_RULES,
+        output_rules="`stance` résume ta lecture financière. Points : le verdict de valorisation face aux pairs "
+                     "(décote, en ligne ou prime) avec sa raison tirée de FAITS, puis l'essentiel sur la croissance, "
+                     "le bilan ou un catalyseur.\n\n" + SCREEN_RULES + "\n\n" + BASKET_RULES + "\n\n" + DCF_RULES,
         output=AnalystOutput,
-        facts=("stocks", "peers", "financials", "news", "screen", "dcfInputs", "dcfExcluded"),
+        facts=("stocks", "peers", "financials", "news", "screen", "dcfInputs", "dcfExcluded", "basket",
+               "basketMetrics", "correlation"),
     ),
     "technical_analyst": AgentSpec(
         name="technical_analyst",
@@ -192,12 +177,11 @@ AGENTS: dict[str, AgentSpec] = {
             "Niveaux : supports et résistances de FAITS.technicals.",
             "Extension : position dans le range 52 semaines et écart au plus haut de la fenêtre.",
         ),
-        output_rules="Un élément de `views` par valeur : `trend` en clair, `levels` (supports et résistances cités "
-                     "avec leur cours, pris dans FAITS), `invalidation` (un niveau de FAITS dont le franchissement "
-                     "contredirait la lecture). Aucun niveau absent de FAITS. `stance` résume la lecture technique. "
-                     "2 à 5 points, 1 à 3 risques.",
+        output_rules="`stance` résume la lecture technique. Points : la tendance, le niveau clé (support ou "
+                     "résistance avec son cours) et le niveau d'invalidation, tous pris dans FAITS ; plusieurs "
+                     "valeurs : une puce par valeur. Aucun niveau absent de FAITS.",
         output=TechnicalOutput,
-        facts=("technicals", "stocks", "basket"),
+        facts=("technicals", "stocks", "basket", "basketMetrics", "correlation"),
     ),
 }
 

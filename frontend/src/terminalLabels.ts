@@ -29,6 +29,7 @@ const EXPERIMENTAL_AGENTS: readonly AgentName[] = ['technical_analyst']
 export const INTENT_LABELS: Record<Intent, string> = {
   stock_analysis: 'Analyse de valeur',
   comparison: 'Comparaison',
+  basket: 'Panier',
   technical_analysis: 'Analyse technique',
   macro: 'Macro',
   news: 'Actualités',
@@ -47,8 +48,7 @@ export const PERIOD_LABELS: Record<PriceChartCard['period'], string> = { '6mo': 
 export const SUGGESTIONS = [
   'Compare NVDA et AMD compte tenu des taux US actuels',
   'Résume l’inflation US et la pente des taux',
-  'Analyse ASML : valorisation, consensus et risques',
-  'Où sont les supports de TotalEnergies ?',
+  'Donne moi un portefeuille de 5 valeurs qui ont baissé, alors que les fondamentaux sont bons',
 ]
 
 const SOURCE_LABELS: Record<string, string> = {

@@ -16,8 +16,7 @@ FACTS = {
     "financials": None,
     "news": [],
 }
-ANALYST = {"headline": "Croissance forte", "stance": "bullish", "valuations": [], "catalysts": [],
-           "points": ["Marges élevées"], "risks": ["Valorisation"]}
+ANALYST = {"headline": "Croissance forte", "stance": "bullish", "points": ["Marges élevées"], "risks": ["Valorisation"]}
 
 
 def test_registry_covers_the_three_specialists():
@@ -70,7 +69,16 @@ def test_basket_reaches_the_other_specialists():
         return set(json.loads(agent_prompt(AGENTS[name], "?", [], facts).split("FAITS :\n", 1)[1]))
 
     assert "basket" in keys("market_strategist") and "basket" in keys("technical_analyst")
-    assert "basket" not in keys("financial_analyst")  # il le compose lui-même
+
+
+def test_built_basket_reaches_every_specialist():
+    # Scénario « Financial Analyst non choisi par le moteur » : panier, agrégats et matrice pour chacun. (Au
+    # screening, le Financial Analyst passe avant que le panier existe : il ne le reçoit pas.)
+    facts = {**FACTS, "basket": [{"ticker": "ASML.AS"}], "basketMetrics": {"count": 2}, "correlation": {"tickers": []}}
+    for name in AGENTS:
+        keys = set(json.loads(agent_prompt(AGENTS[name], "?", [], facts).split("FAITS :\n", 1)[1]))
+        assert {"basket", "basketMetrics", "correlation"} <= keys, name
+    assert "Nomme dans `risks` chaque valeur au verdict `fragile`" in AGENTS["financial_analyst"].system
 
 
 def test_history_is_included():
