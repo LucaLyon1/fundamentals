@@ -59,7 +59,7 @@
 ## 4. Intégration
 
 - [x] 4.1 Mettre à jour la ligne Macro de `PLAN.md`, puis exécuter `openspec validate redesign-macro-dashboard --strict`, `pytest`, `npm run lint`, `npm test` et `npm run build`. Vérifier que tout passe.
-- [ ] 4.2 Essai réel avec `.\start.ps1` sur `/macro`. Vérifier :
+- [x] 4.2 Essai réel avec `.\start.ps1` sur `/macro`. Vérifier :
   - que les valeurs des cartes correspondent à celles de `GET /api/macro`, et que leur ton suit les seuils de la spec ;
   - que le CAPE et l'indicateur de Buffett sont cohérents avec les valeurs publiées (fichier de Shiller, FRED) ;
   - que la courbe des taux d'il y a 1 an est cohérente avec les variations sur 1 an ;
