@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { formatEconomyChange, formatEconomyValue, formatMarketChange, formatMarketLevel, formatPeriod } from './macroFormat'
+import type { MarketSeries } from './api'
+import {
+  formatEconomyChange, formatEconomyValue, formatMarketChange, formatMarketLevel, formatPercentile, formatPeriod,
+  formatValuation, pastCurve,
+} from './macroFormat'
 
 /** Espaces typographiques de format.ts : fine entre deux chiffres, insécable avant l'unité. */
 const fr = (text: string) => text.replace(/(?<=\d) (?=\d)/g, ' ').replace(/ /g, ' ')
@@ -8,6 +12,8 @@ const monthly = { frequency: 'monthly', unit: 'percent' } as const
 const policy = { frequency: 'policy', unit: 'percent' } as const
 const payrolls = { frequency: 'monthly', unit: 'thousands' } as const
 const sentiment = { frequency: 'monthly', unit: 'points' } as const
+const liquidity = { frequency: 'weekly', unit: 'billions' } as const
+const nfci = { frequency: 'weekly', unit: 'index' } as const
 
 describe('niveaux des séries de marché', () => {
   it('cours : 4 décimales sous 10, 2 au-delà', () => {
@@ -68,5 +74,68 @@ describe('indicateurs économiques', () => {
     expect(formatPeriod(policy, '2026-10-29')).toBe('depuis le 29 oct 26')
     expect(formatPeriod(policy, '2026-09-01')).toBe('depuis le 1 sep 26')
     expect(formatPeriod(monthly, null)).toBe('—')
+  })
+})
+
+describe('nouveaux indicateurs', () => {
+  it('liquidité nette en milliards de dollars', () => {
+    // Scénario « Tuile de la liquidité nette ».
+    expect(formatEconomyValue(liquidity, 5774.1)).toBe(fr('5 774 Md$'))
+    expect(formatEconomyChange(liquidity, 24.1)).toBe(fr('+24 Md$'))
+  })
+
+  it('NFCI : indice à 2 décimales, écart signé sans unité', () => {
+    // Scénario « NFCI ».
+    expect(formatEconomyValue(nfci, -0.407)).toBe('−0,41')
+    expect(formatEconomyChange(nfci, 0.014)).toBe('+0,01')
+  })
+
+  it('règle de Sahm : 2 décimales sous 10', () => {
+    expect(formatEconomyValue(sentiment, 0.37)).toBe('0,37')
+    expect(formatEconomyChange({ ...sentiment, last: 0.37 }, 0.07)).toBe(fr('+0,07 pt'))
+  })
+
+  it('période hebdomadaire : la date de l’observation', () => {
+    expect(formatPeriod(nfci, '2026-11-27')).toBe('27 nov 26')
+  })
+})
+
+describe('valorisation', () => {
+  it('décimales de l’API et unité', () => {
+    // Scénario « Formats ».
+    expect(formatValuation({ unit: 'ratio', decimals: 1 }, 39.374)).toBe('39,4')
+    expect(formatValuation({ unit: 'ratio', decimals: 2 }, 2.124)).toBe('2,12')
+    expect(formatValuation({ unit: 'percent', decimals: 1 }, 1.128)).toBe(fr('1,1 %'))
+    expect(formatValuation({ unit: 'percent', decimals: 1 }, 252.43)).toBe(fr('252,4 %'))
+    expect(formatValuation({ unit: 'ratio', decimals: 3 }, 0.3241)).toBe('0,324')
+    expect(formatValuation({ unit: 'ratio', decimals: 1 }, null)).toBe('—')
+  })
+
+  it('centile', () => {
+    expect(formatPercentile(97)).toBe('97e centile')
+    expect(formatPercentile(1)).toBe('1er centile')
+    expect(formatPercentile(null)).toBe('—')
+  })
+})
+
+describe('courbe des taux passée', () => {
+  const rate = (id: string, last: number | null, change1m: number | null, change1y: number | null) =>
+    ({ id, last, change1m, change1y }) as MarketSeries
+
+  it('niveau actuel moins la variation, convertie de pb en %', () => {
+    // Scénario « Taux à 10 ans il y a un an » : 4,92 % et +91 pb → 4,01 %.
+    const series = [rate('us3m', 3.9, -10, -40), rate('us2y', 3.5, 5, -20), rate('us5y', 3.8, 2, 30),
+      rate('us10y', 4.92, -3, 91), rate('us30y', 5.1, null, 70)]
+    const year = pastCurve(series, 'change1y')
+    expect(year[3]).toBeCloseTo(4.01, 10)
+    expect(year[0]).toBeCloseTo(4.3, 10)
+    // Scénario « Variation inconnue » : pas de point à 30 ans il y a 1 mois.
+    const month = pastCurve(series, 'change1m')
+    expect(month[4]).toBeNull()
+    expect(month[3]).toBeCloseTo(4.95, 10)
+  })
+
+  it('maturité absente ou sans niveau : pas de point', () => {
+    expect(pastCurve([rate('us10y', null, 1, 1)], 'change1y')).toEqual([null, null, null, null, null])
   })
 })

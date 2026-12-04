@@ -84,3 +84,23 @@ export function betaTone(v: number | null): Tone | null {
   if (v < BETA_BANDS.veryBad) return 'bad'
   return 'very-bad'
 }
+
+/** Crans « plus haut = plus défavorable » : bornes basses des crans favorable, neutre, défavorable, très défavorable. */
+function higherIsWorse(v: number | null, [good, neutral, bad, veryBad]: readonly number[]): Tone | null {
+  if (v == null) return null
+  if (v < good) return 'very-good'
+  if (v < neutral) return 'good'
+  if (v < bad) return 'neutral'
+  if (v < veryBad) return 'bad'
+  return 'very-bad'
+}
+
+/** Onglet Macro, valorisation : centile historique (plus haut = plus cher). Très favorable sous 10, très défavorable
+ * dès 90. */
+export const VALUATION_PERCENTILE_BANDS = [10, 25, 75, 90] as const
+/** Onglet Macro, stress : VIX en points (calme sous 15, stress dès 30) ; écart high yield en % comme dans l'API
+ * (3,5 = 350 pb ; tension dès 500 pb). */
+export const STRESS_BANDS: Record<string, readonly number[]> = { vix: [12, 15, 20, 30], 'hy-spread': [2.5, 3.5, 5, 7] }
+
+export const valuationTone = (percentile: number | null) => higherIsWorse(percentile, VALUATION_PERCENTILE_BANDS)
+export const stressTone = (id: string, v: number | null) => (STRESS_BANDS[id] ? higherIsWorse(v, STRESS_BANDS[id]) : null)

@@ -164,6 +164,15 @@ Nouveau modèle `ValuationSeriesOut` et groupe `ValuationGroupOut` ; `MacroOut` 
 
 `macroFormat.ts` gagne : `billions` (« 5 774 Md$ », écart « +24 Md$ »), `index` (deux décimales, écart signé), le centile (« 97e centile »), et les décimales de valorisation par indicateur, envoyées par l'API pour ne pas dupliquer le catalogue.
 
+### 12. Révision du 2026-12-04 : sept cartes plein écran
+
+Après essai, la page en 49 tuiles était trop chargée. L'onglet ne garde que ce qui avait été demandé : CAPE de Shiller, indicateur de Buffett, Q de Tobin, S&P 500 / M2, courbe des taux, VIX et écart high yield. Cette décision remplace les décisions 1, 2 et 4 pour l'affichage, et réduit la décision 3 :
+- **Grille** : 4 colonnes × 2 rangées sur la hauteur de l'écran (`100dvh` moins l'en-tête) ; valorisation sur la première rangée, courbe des taux (2 colonnes), VIX et écart high yield sur la seconde. Sous 1 100 px, 2 colonnes à hauteur libre ; sous 640 px, une seule.
+- **Cartes** : chiffre à 34 px ; la courbe prend toute la hauteur libre, avec une aire en dégradé. Marché : variation du jour, puis « 1 an » en pied ; la date seulement si la série est `stale`. Valorisation : estimation sur une ligne réservée, jauge en dégradé vert → rouge, centile ; la médiane n'est plus écrite, elle reste en tirets sur la courbe.
+- **Ton** : chaque carte prend un cran de connotation (centile pour la valorisation, niveau de stress pour le VIX et l'écart high yield), qui colore chiffre, courbe et liseré ; le neutre est le bleu d'identité.
+- **`MacroChart`** ne garde que le mode catégories (courbe des taux) et remplit sa carte : les modes date et marches, les repères et les graphiques d'inflation et de taux directeurs sont retirés, avec la tuile économique.
+- **Données** : le backend ne change pas. Les 49 séries restent servies par `GET /api/macro`, pour le Terminal.
+
 ## Risks / Trade-offs
 
 - [Le site de Shiller change de structure ou d'hébergeur] → La source est isolée dans un module ; un format inattendu ne fait échouer que les trois indicateurs Shiller, en `stale`, et le journal donne le motif.

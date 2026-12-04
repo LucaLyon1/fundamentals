@@ -437,16 +437,42 @@ export interface EconomySeries {
   label: string
   zone: 'us' | 'ea'
   source: 'fred'
-  frequency: 'monthly' | 'quarterly' | 'policy'
-  unit: 'percent' | 'thousands' | 'points'
+  frequency: 'monthly' | 'quarterly' | 'weekly' | 'policy'
+  /** billions : liquidité nette, en milliards de dollars ; index : NFCI. */
+  unit: 'percent' | 'thousands' | 'points' | 'billions' | 'index'
   last: number | null
-  /** 1er jour du mois ou du trimestre ; pour un taux directeur, date du dernier changement. */
+  /** 1er jour du mois ou du trimestre ; date de l'observation (hebdomadaire) ; pour un taux directeur, date du
+   * dernier changement. */
   period: string | null
   previous: number | null
   previousPeriod: string | null
-  /** En points de %, milliers ou points ; en pb pour un taux directeur. */
+  /** En points de %, milliers, points ou milliards de dollars ; en pb pour un taux directeur. */
   change: number | null
   yearAgo: number | null
+  history: MacroPoint[]
+  dataStatus: DataStatus
+  asOf: string | null
+}
+
+export interface ValuationSeries {
+  id: string
+  label: string
+  sources: ('fred' | 'shiller')[]
+  unit: 'ratio' | 'percent'
+  frequency: 'monthly' | 'quarterly'
+  /** Décimales d'affichage, propres à l'indicateur (CAPE 1, Tobin 2, S&P 500 / M2 3). */
+  decimals: number
+  last: number | null
+  /** 1er jour du mois ou du trimestre. */
+  period: string | null
+  median: number | null
+  /** Part, en %, des valeurs antérieures strictement inférieures à la dernière. */
+  percentile: number | null
+  /** Première période de l'historique. */
+  since: string | null
+  /** Buffett et Tobin : valeur officielle recalée sur le S&P 500, datée de sa clôture. */
+  estimate: { value: number; date: string } | null
+  /** Tout l'historique. */
   history: MacroPoint[]
   dataStatus: DataStatus
   asOf: string | null
@@ -464,6 +490,7 @@ export interface MacroStatus {
 }
 
 export interface Macro extends MacroStatus {
+  valuation: MacroGroup<ValuationSeries>[]
   markets: MacroGroup<MarketSeries>[]
   economy: MacroGroup<EconomySeries>[]
 }

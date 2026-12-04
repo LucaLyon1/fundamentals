@@ -257,108 +257,10 @@ export const SCREENER_HELP: Record<MetricId | 'name' | 'market' | 'sector' | 'co
 
 const YAHOO = 'Source : Yahoo Finance, clôture de la dernière séance terminée.'
 const FRED = 'Source : FRED (Réserve fédérale de Saint-Louis).'
-const FUTURE = `Contrat à terme de première échéance : au changement d’échéance, l’écart entre deux contrats fausse un peu les variations longues. ${YAHOO}`
-const TREASURY = 'Rendement des emprunts d’État américains à cette échéance, en %. Variations en points de base (1 pb = 0,01 point de %).'
-const INDEX = 'Pondéré par la capitalisation flottante, en points, hors dividendes.'
+const SHILLER = 'Source : Robert Shiller (shillerdata.com).'
 
 /** Infobulle de chaque série macro : pourquoi les analystes la suivent ; calcul et source. */
 export const MACRO_HELP: Record<string, Help> = {
-  sp500: {
-    why: 'Indice des 500 plus grandes sociétés américaines : le baromètre du marché actions mondial.',
-    choices: `${INDEX} ${YAHOO}`,
-  },
-  nasdaq100: {
-    why: 'Les 100 plus grandes sociétés non financières du Nasdaq, dominées par la technologie : il amplifie l’appétit pour la croissance.',
-    choices: `${INDEX} ${YAHOO}`,
-  },
-  eurostoxx50: {
-    why: 'Les 50 premières capitalisations de la zone euro : la référence des actions européennes.',
-    choices: `${INDEX} ${YAHOO}`,
-  },
-  cac40: {
-    why: 'Les 40 principales valeurs de la Bourse de Paris, très exposées au luxe, à l’énergie et à l’industrie.',
-    choices: `${INDEX} ${YAHOO}`,
-  },
-  dax: {
-    why: 'Les 40 principales valeurs allemandes, sensibles au cycle industriel et aux exportations.',
-    choices: `Indice de rendement : les dividendes sont réinvestis, à la différence des autres indices du tableau. ${YAHOO}`,
-  },
-  ftse100: {
-    why: 'Les 100 premières capitalisations de Londres, riches en matières premières, énergie et banques, et très internationales.',
-    choices: `${INDEX} ${YAHOO}`,
-  },
-  nikkei225: {
-    why: 'Référence de la Bourse de Tokyo, très liée au yen : une baisse du yen soutient les exportateurs japonais.',
-    choices: `Pondéré par les cours, et non par la capitalisation. ${YAHOO}`,
-  },
-  us3m: {
-    why: 'Le taux à 3 mois suit de près les anticipations de taux directeur de la Fed.',
-    choices: `${TREASURY} Taux d’escompte des bons du Trésor à 13 semaines. ${YAHOO}`,
-  },
-  us2y: {
-    why: 'Le taux à 2 ans est le plus sensible aux anticipations de politique monétaire des deux prochaines années.',
-    choices: `${TREASURY} Rendement à maturité constante publié par la Fed, avec un jour de décalage. ${FRED}`,
-  },
-  us5y: {
-    why: 'Échéance intermédiaire, entre politique monétaire et anticipations de croissance et d’inflation.',
-    choices: `${TREASURY} ${YAHOO}`,
-  },
-  us10y: {
-    why: 'Référence du crédit immobilier et de l’actualisation des bénéfices : sa hausse pèse sur les valorisations, surtout celles des valeurs de croissance.',
-    choices: `${TREASURY} ${YAHOO}`,
-  },
-  us30y: {
-    why: 'Le taux long reflète l’inflation attendue à long terme et la prime exigée pour détenir de la dette américaine.',
-    choices: `${TREASURY} ${YAHOO}`,
-  },
-  us2s10s: {
-    why: 'Une pente négative (courbe inversée) a souvent précédé les récessions américaines ; sa remontée signale un changement de cycle.',
-    choices: `Écart entre les taux à 10 ans et à 2 ans, en points de base. ${FRED}`,
-  },
-  dxy: {
-    why: 'Le dollar face à six grandes devises. Un dollar fort durcit les conditions financières mondiales et pèse sur les matières premières.',
-    choices: `Moyenne pondérée, à 58 % face à l’euro. ${YAHOO}`,
-  },
-  eurusd: {
-    why: 'Prix de l’euro en dollars, la paire la plus échangée : il reflète l’écart de croissance et de taux entre les deux rives de l’Atlantique.',
-    choices: 'Dollars pour 1 €. Cotation continue : la dernière journée terminée à Londres. Source : Yahoo Finance.',
-  },
-  gbpusd: {
-    why: 'Prix de la livre en dollars : il pèse sur les résultats, convertis en livres, des sociétés très internationales du FTSE 100.',
-    choices: 'Dollars pour 1 £. Cotation continue : la dernière journée terminée à Londres. Source : Yahoo Finance.',
-  },
-  usdjpy: {
-    why: 'Prix du dollar en yens. Le yen sert de valeur refuge et de monnaie de financement : ses mouvements brusques secouent les marchés.',
-    choices: 'Yens pour 1 $ : une hausse signifie un yen plus faible. Cotation continue : la dernière journée terminée à Londres. Source : Yahoo Finance.',
-  },
-  bitcoin: {
-    why: 'Actif très spéculatif, souvent lu comme un thermomètre de l’appétit pour le risque et de la liquidité.',
-    choices: 'En dollars. Cotation 7 jours sur 7 : la dernière journée UTC terminée. Source : Yahoo Finance.',
-  },
-  wti: {
-    why: 'Pétrole américain de référence : il pèse sur l’inflation, les marges des industriels et les valeurs pétrolières.',
-    choices: `Dollars par baril. ${FUTURE}`,
-  },
-  brent: {
-    why: 'Pétrole de la mer du Nord, référence mondiale du prix du brut, sensible aux tensions géopolitiques.',
-    choices: `Dollars par baril. ${FUTURE}`,
-  },
-  natgas: {
-    why: 'Gaz naturel américain (Henry Hub) : coût de l’énergie pour l’industrie et l’électricité, très dépendant de la météo.',
-    choices: `Dollars par million de BTU. ${FUTURE}`,
-  },
-  gold: {
-    why: 'Valeur refuge par excellence : il monte avec l’inquiétude, la baisse des taux réels ou la faiblesse du dollar.',
-    choices: `Dollars par once. ${FUTURE}`,
-  },
-  silver: {
-    why: 'À la fois métal précieux et métal industriel (électronique, solaire) : plus volatil que l’or.',
-    choices: `Dollars par once. ${FUTURE}`,
-  },
-  copper: {
-    why: 'Surnommé « Dr Copper » : sa demande suit l’activité industrielle mondiale, surtout chinoise.',
-    choices: `Dollars par livre (poids). ${FUTURE}`,
-  },
   vix: {
     why: 'L’« indice de la peur » : la volatilité attendue du S&P 500 sur 30 jours, tirée du prix des options. Au-delà de 30, le marché est en stress.',
     choices: `En points de volatilité annualisée. Variations en %, non colorées : sa hausse n’est ni bonne ni mauvaise en soi. ${YAHOO}`,
@@ -367,71 +269,20 @@ export const MACRO_HELP: Record<string, Help> = {
     why: 'Prime exigée sur les obligations d’entreprises à haut rendement : son élargissement signale une crainte de défauts et précède souvent les baisses d’actions.',
     choices: `Écart ajusté des options de l’indice ICE BofA US High Yield face aux emprunts d’État, en points de base. ${FRED}`,
   },
-  'us-gdp': {
-    why: 'La mesure la plus large de l’activité : deux trimestres négatifs d’affilée sont une définition courante de la récession.',
-    choices: `Croissance du PIB réel sur le trimestre, en rythme annualisé, corrigée des variations saisonnières. Valeurs révisées. ${FRED}`,
+  cape: {
+    why: 'Le PER sur 10 ans de Robert Shiller : il lisse le cycle des bénéfices. Élevé, il a précédé des rendements faibles sur la décennie suivante, sans dater les retournements.',
+    choices: `Cours du S&P 500 rapporté à la moyenne des bénéfices réels des 10 dernières années, mensuel, depuis 1881. Le centile compare la dernière valeur à tout l’historique. ${SHILLER}`,
   },
-  'us-payrolls': {
-    why: 'Le rapport sur l’emploi (« NFP ») est la statistique mensuelle qui fait le plus bouger les marchés : il guide la Fed.',
-    choices: `Variation mensuelle de l’emploi salarié non agricole, en milliers, calculée sur la série publiée. Valeurs révisées. ${FRED}`,
+  buffett: {
+    why: 'L’indicateur préféré de Warren Buffett : la valeur du marché actions rapportée à la taille de l’économie.',
+    choices: `Actions des sociétés non financières américaines (comptes financiers de la Fed) rapportées au PIB nominal, en %, trimestriel. Publié avec 3 à 6 mois de retard : l’estimation à date le recale sur l’évolution du S&P 500 depuis la fin du trimestre. ${FRED}`,
   },
-  'us-unemployment': {
-    why: 'Le plein emploi est, avec l’inflation, l’un des deux mandats de la Fed : une hausse rapide du chômage annonce souvent une récession.',
-    choices: `Taux de chômage au sens du BIT, en %, corrigé des variations saisonnières. ${FRED}`,
+  'tobin-q': {
+    why: 'Ce que le marché paie pour les actifs des entreprises : au-dessus de 1, il valorise leurs actifs plus cher que leur valeur de remplacement.',
+    choices: `Actions des sociétés non financières américaines rapportées à leur actif net, trimestriel. Publié avec retard : l’estimation à date le recale sur l’évolution du S&P 500 depuis la fin du trimestre. ${FRED}`,
   },
-  'us-sentiment': {
-    why: 'La consommation fait près de 70 % du PIB américain : le moral des ménages en donne un signal avancé.',
-    choices: `Indice de confiance de l’université du Michigan (base 100 en 1966), en points. ${FRED}`,
+  'sp500-m2': {
+    why: 'Le prix des actions rapporté à la quantité de monnaie : il dit si la hausse vient de la création monétaire ou d’une valorisation plus chère.',
+    choices: `Cours mensuel moyen du S&P 500 (fichier de Robert Shiller) divisé par M2 en milliards de dollars (FRED), depuis 1959.`,
   },
-  'us-cpi': {
-    why: 'L’inflation des prix à la consommation oriente les taux d’intérêt, et donc la valorisation des actions.',
-    choices: `Glissement sur 1 an de l’indice CPI, en % : l’indice du mois rapporté à celui du même mois un an plus tôt. Vide si ce mois-là n’a pas été publié. ${FRED}`,
-  },
-  'us-core-cpi': {
-    why: 'L’inflation hors alimentation et énergie, moins volatile : la tendance de fond que surveille la Fed.',
-    choices: `Glissement sur 1 an de l’indice CPI hors alimentation et énergie, en %. Vide si le mois de référence n’a pas été publié. ${FRED}`,
-  },
-  'us-core-pce': {
-    why: 'La mesure d’inflation préférée de la Fed, qui vise 2 % : c’est elle qui guide ses décisions.',
-    choices: `Glissement sur 1 an de l’indice des prix PCE hors alimentation et énergie, en %. ${FRED}`,
-  },
-  'ea-hicp': {
-    why: 'L’inflation de la zone euro : la BCE vise 2 % à moyen terme.',
-    choices: `Glissement sur 1 an de l’indice des prix à la consommation harmonisé (HICP) de la zone euro, en %. ${FRED}`,
-  },
-  'fed-funds': {
-    why: 'Le taux directeur américain, ancre de tous les taux du monde : chaque décision de la Fed déplace l’ensemble des marchés.',
-    choices: `Borne haute de la fourchette cible des Fed funds, en %. La période est la date du dernier changement ; l’écart est en points de base. ${FRED}`,
-  },
-  'ecb-deposit': {
-    why: 'Le taux directeur effectif de la zone euro : il guide le coût du crédit et le cours de l’euro.',
-    choices: `Taux de la facilité de dépôt de la BCE, en %. La période est la date du dernier changement ; l’écart est en points de base. ${FRED}`,
-  },
-}
-
-export type MacroColumnId =
-  | 'series' | 'last' | 'date' | 'change1d' | 'change1w' | 'change1m' | 'changeYtd' | 'change1y' | 'trend1y'
-  | 'indicator' | 'zone' | 'value' | 'period' | 'previous' | 'change' | 'yearAgo' | 'trend2y'
-
-const CHANGE_UNITS = 'En % pour les cours, les indices et le VIX ; en points de base (pb) pour les taux et les écarts de taux. Seules les variations de cours sont colorées.'
-
-/** Infobulles des en-têtes de l'onglet Macro. */
-export const MACRO_COLUMN_HELP: Record<MacroColumnId, Help> = {
-  series: { why: 'Les repères de marché que suivent les analystes.', choices: 'Survolez une série pour son explication et sa source.' },
-  last: { why: 'Le niveau de référence de la série.', choices: 'Dernière clôture d’une séance terminée (Yahoo) ou dernière observation publiée (FRED). Taux en %, écarts de taux en pb.' },
-  date: { why: 'Les places ne ferment pas en même temps : la date dit de quand date chaque niveau.', choices: 'Date de la dernière observation.' },
-  change1d: { why: 'Le mouvement de la dernière séance.', choices: `Contre l’observation précédente. ${CHANGE_UNITS} Fond teinté à partir de ±3 %.` },
-  change1w: { why: 'La tendance de la semaine.', choices: `Contre la dernière observation datée au plus tard 7 jours avant. ${CHANGE_UNITS}` },
-  change1m: { why: 'La tendance du mois.', choices: `Contre la dernière observation datée au plus tard 1 mois avant. ${CHANGE_UNITS}` },
-  changeYtd: { why: 'La performance depuis le 1er janvier, repère courant des gérants.', choices: `Contre la dernière observation de l’année précédente. ${CHANGE_UNITS}` },
-  change1y: { why: 'La tendance de fond, sans effet de saison.', choices: `Contre la dernière observation datée au plus tard 1 an avant. ${CHANGE_UNITS}` },
-  trend1y: { why: 'La forme de la tendance, d’un coup d’œil.', choices: 'Observations quotidiennes de la dernière année, sans axe : chaque courbe a sa propre échelle.' },
-  indicator: { why: 'Les statistiques qui orientent les banques centrales et les marchés.', choices: 'Survolez un indicateur pour son explication et son calcul.' },
-  zone: { why: 'États-Unis ou zone euro.', choices: 'Zone couverte par la statistique.' },
-  value: { why: 'Le dernier chiffre publié.', choices: 'Valeur de la dernière période publiée, après révisions éventuelles.' },
-  period: { why: 'Les statistiques paraissent avec retard : la période dit de quel mois ou trimestre parle le chiffre.', choices: 'Mois (« oct 26 ») ou trimestre (« T3 26 ») ; pour un taux directeur, date du dernier changement.' },
-  previous: { why: 'Pour juger de l’accélération ou du ralentissement.', choices: 'Valeur de la période précédente, révisée : elle peut différer du chiffre publié à l’époque. Pour un taux directeur, le niveau d’avant le dernier changement.' },
-  change: { why: 'Le sens du dernier mouvement.', choices: 'Dernier moins précédent : en points de % (pt), en milliers (k) ou en points ; en points de base (pb) pour un taux directeur. Non coloré.' },
-  yearAgo: { why: 'Le recul sur un an, sans effet de saison.', choices: 'Valeur de la même période un an plus tôt (12 mois ou 4 trimestres) ; pour un taux directeur, le niveau en vigueur un an avant.' },
-  trend2y: { why: 'La dynamique sur deux ans, d’un coup d’œil.', choices: 'Valeurs des 24 derniers mois (8 trimestres ; fin de mois pour un taux directeur), sans axe.' },
 }

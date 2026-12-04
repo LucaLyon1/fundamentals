@@ -3,22 +3,22 @@
 ## ADDED Requirements
 
 ### Requirement: Tableau de bord de l'onglet Macro
-L'onglet Macro SHALL afficher une section « Valorisation », puis une section « Marchés », puis une section « Économie », chacune sous forme de panneaux. Chaque groupe est un panneau titré, dans l'ordre des groupes. Chaque série ou indicateur y est une tuile, dans l'ordre de son groupe. Aucune série n'est affichée en ligne de tableau.
+L'onglet Macro SHALL afficher sept cartes, sur une grille qui occupe la hauteur de l'écran, dans cet ordre : CAPE de Shiller, indicateur de Buffett, Q de Tobin, S&P 500 / M2, courbe des taux américains, VIX et écart high yield US. Il n'affiche aucune autre série des données macro, ni titre de section ou de groupe, et aucune série en ligne de tableau. Les autres séries restent servies par l'API, pour le Terminal.
 
 #### Scenario: Ouverture de l'onglet
 - **WHEN** l'utilisateur ouvre `/macro` avec des données fraîches
-- **THEN** la section Valorisation affiche un panneau (Valorisation des actions) de 5 tuiles, la section Marchés cinq panneaux (Indices actions, Taux américains, Devises et crypto, Matières premières, Risque) avec 30 tuiles, puis la section Économie quatre panneaux (Croissance et emploi, Inflation, Politique monétaire, Liquidité) avec 14 tuiles
+- **THEN** l'onglet affiche les sept cartes dans l'ordre, puis la mention des sources, et rien d'autre que le bouton « Interpréter le régime macro »
 
-#### Scenario: Ordre des tuiles
-- **WHEN** le panneau « Devises et crypto » est affiché
-- **THEN** ses tuiles sont, dans l'ordre, Dollar Index, EUR/USD, GBP/USD, USD/JPY et Bitcoin
+#### Scenario: Écran de bureau
+- **WHEN** l'onglet est affiché sur un écran de 1 440 × 900 px
+- **THEN** les sept cartes tiennent sur l'écran, sans défilement : les quatre cartes de valorisation sur la première rangée, la courbe des taux (deux colonnes), le VIX et l'écart high yield sur la seconde
 
 ### Requirement: Indicateurs de valorisation
-La section Valorisation SHALL présenter cinq indicateurs du marché américain, dans cet ordre : CAPE de Shiller (mensuel), Excess CAPE Yield (mensuel, en %), indicateur de Buffett (trimestriel, en %), Q de Tobin (trimestriel) et S&P 500 / M2 (mensuel). Le CAPE et l'Excess CAPE Yield sont lus tels quels dans le fichier de Robert Shiller : cours rapporté à la moyenne des bénéfices réels sur 10 ans, et inverse du CAPE diminué du taux réel à 10 ans.
+Les données macro SHALL comprendre cinq indicateurs de valorisation du marché américain, dans cet ordre : CAPE de Shiller (mensuel), Excess CAPE Yield (mensuel, en %), indicateur de Buffett (trimestriel, en %), Q de Tobin (trimestriel) et S&P 500 / M2 (mensuel). Le CAPE et l'Excess CAPE Yield sont lus tels quels dans le fichier de Robert Shiller : cours rapporté à la moyenne des bénéfices réels sur 10 ans, et inverse du CAPE diminué du taux réel à 10 ans.
 
 #### Scenario: Ordre des indicateurs
-- **WHEN** la section Valorisation est affichée
-- **THEN** ses tuiles sont, dans l'ordre, CAPE de Shiller, Excess CAPE Yield, Indicateur de Buffett, Q de Tobin et S&P 500 / M2
+- **WHEN** un client lit `valuation` dans `GET /api/macro`
+- **THEN** ses indicateurs sont, dans l'ordre, CAPE de Shiller, Excess CAPE Yield, Indicateur de Buffett, Q de Tobin et S&P 500 / M2
 
 ### Requirement: Rapports de valorisation
 Les rapports SHALL être calculés sur les périodes où leurs deux termes sont connus :
@@ -35,11 +35,11 @@ Les rapports SHALL être calculés sur les périodes où leurs deux termes sont 
 - **THEN** la dernière valeur de l'indicateur de Buffett est celle du 2e trimestre 2026
 
 ### Requirement: Centile et médiane historiques
-Chaque indicateur de valorisation SHALL porter tout son historique, depuis sa première période connue, sa médiane sur cet historique et le centile de sa dernière valeur : la part, en %, arrondie à l'unité, des valeurs antérieures strictement inférieures à la dernière. La tuile indique la première année de l'historique.
+Chaque indicateur de valorisation SHALL porter tout son historique, depuis sa première période connue, sa médiane sur cet historique et le centile de sa dernière valeur : la part, en %, arrondie à l'unité, des valeurs antérieures strictement inférieures à la dernière. La carte indique la première année de l'historique.
 
 #### Scenario: CAPE très élevé
 - **WHEN** le CAPE de novembre 2026 vaut 39,4 et que 97 % des valeurs mensuelles depuis janvier 1881 lui sont inférieures
-- **THEN** la tuile affiche « 39,4 », « nov 26 », le centile « 97e centile depuis 1881 » et la médiane historique
+- **THEN** la carte affiche « 39,4 », « nov 26 », le centile « 97e centile depuis 1881 » et la médiane historique en repère sur sa courbe
 
 #### Scenario: Plus haut historique
 - **WHEN** la dernière valeur dépasse toutes les valeurs antérieures
@@ -50,22 +50,40 @@ L'indicateur de Buffett et le Q de Tobin SHALL porter, en plus de leur dernière
 
 #### Scenario: Marché en hausse depuis la fin du trimestre
 - **WHEN** l'indicateur de Buffett vaut 252,4 % au 2e trimestre 2026, le S&P 500 clôturait à 6 900 le 30/06/2026 et à 7 344,73 le 30/11/2026
-- **THEN** la tuile affiche aussi « ≈ 268,7 % au 30 nov 26 (estimation) »
+- **THEN** la carte affiche aussi « ≈ 268,7 % au 30 nov 26 »
 
 #### Scenario: S&P 500 indisponible
 - **WHEN** le S&P 500 est au statut `unavailable`
-- **THEN** la tuile affiche la valeur officielle, sans estimation
+- **THEN** la carte affiche la valeur officielle, sans estimation
 
-### Requirement: Tuile d'un indicateur de valorisation
-Chaque tuile de valorisation SHALL afficher le libellé avec son infobulle, la dernière valeur en chiffre clé avec sa période, l'estimation à date s'il y en a une, une jauge de 0 à 100 qui place le centile, la médiane historique et la courbe de tout l'historique, médiane en repère. Le centile, la jauge et la courbe ne portent pas de couleur de hausse ou de baisse.
+### Requirement: Carte d'un indicateur de valorisation
+Chaque carte de valorisation SHALL afficher le libellé avec son infobulle, la dernière valeur en chiffre clé avec sa période, l'estimation à date s'il y en a une, une jauge de 0 à 100 qui place le centile sur un dégradé du vert (bon marché) au rouge (cher), le centile avec la première année de l'historique, et la courbe de tout l'historique, médiane en repère. Son ton suit l'exigence « Ton des cartes macro ».
 
 #### Scenario: Formats
-- **WHEN** les cinq tuiles de valorisation sont affichées
-- **THEN** le CAPE a une décimale (« 39,4 »), le Q de Tobin deux (« 2,12 »), l'Excess CAPE Yield et Buffett sont en % avec une décimale (« 1,1 % », « 252,4 % »), et S&P 500 / M2 a trois décimales (« 0,324 »)
+- **WHEN** les quatre cartes de valorisation sont affichées
+- **THEN** le CAPE a une décimale (« 39,4 »), le Q de Tobin deux (« 2,12 »), Buffett est en % avec une décimale (« 252,4 % »), et S&P 500 / M2 a trois décimales (« 0,324 »)
 
-#### Scenario: Tuile du Q de Tobin
+#### Scenario: Carte du Q de Tobin
 - **WHEN** le Q de Tobin vaut 2,12 au 2e trimestre 2026, au 99e centile depuis 1945, avec une médiane de 0,71
-- **THEN** sa tuile affiche « 2,12 », « T2 26 », « 99e centile depuis 1945 », « Médiane 0,71 » et sa courbe depuis 1945, sans couleur
+- **THEN** sa carte affiche « 2,12 », « T2 26 », « 99e centile depuis 1945 » et sa courbe depuis 1945 avec la médiane en tirets, au ton très défavorable
+
+### Requirement: Ton des cartes macro
+Chaque carte de valorisation, du VIX et de l'écart high yield SHALL porter un ton, sur cinq crans (très favorable, favorable, neutre, défavorable, très défavorable), qui colore son chiffre, sa courbe et un liseré en haut de la carte. Les tons favorables et défavorables prennent les couleurs de connotation de DESIGN.md ; le neutre prend le bleu d'identité. Une carte sans valeur n'a pas de ton.
+
+#### Scenario: Valorisation très chère
+- **WHEN** le CAPE est au 98e centile
+- **THEN** son chiffre, sa courbe et son liseré sont au ton très défavorable
+
+#### Scenario: Marché calme
+- **WHEN** le VIX vaut 18,46 et l'écart high yield 348 pb
+- **THEN** la carte du VIX est au ton neutre et celle de l'écart high yield au ton favorable
+
+### Requirement: Crans du ton des cartes macro
+Les crans favorable, neutre, défavorable et très défavorable SHALL commencer : pour la valorisation, aux centiles 10, 25, 75 et 90 (plus haut = plus cher) ; pour le VIX, à 12, 15, 20 et 30 points ; pour l'écart high yield, à 250, 350, 500 et 700 pb. En dessous du premier seuil, le ton est très favorable.
+
+#### Scenario: Seuils du VIX
+- **WHEN** le VIX vaut 11, 14, 18,46, 25 puis 35
+- **THEN** sa carte est au ton très favorable, favorable, neutre, défavorable puis très défavorable
 
 ### Requirement: Indicateur de valorisation dans l'API
 Chaque indicateur de `valuation` SHALL porter, en plus des champs communs, sa fréquence, sa période, sa médiane, son centile, la première période de son historique et son estimation à date : `{ value, date }`, ou `null`.
@@ -100,7 +118,7 @@ La liquidité nette de la Fed SHALL valoir, à chaque date du bilan hebdomadaire
 - **THEN** la liquidité nette du 02/12/2026 vaut 5 774,1 milliards de dollars
 
 ### Requirement: Courbe des taux américains
-Le panneau « Taux américains » SHALL tracer la courbe des taux à 3 mois, 2, 5, 10 et 30 ans, avec les maturités en abscisse dans cet ordre. Il trace trois courbes : aujourd'hui (le niveau de chaque taux), il y a 1 mois et il y a 1 an. Le niveau passé d'un taux est son niveau actuel diminué de sa variation sur la période, convertie de pb en %. Une maturité sans niveau ou sans variation n'a pas de point sur la courbe concernée.
+La carte « Courbe des taux américains » SHALL tracer, sur toute sa surface, la courbe des taux à 3 mois, 2, 5, 10 et 30 ans, avec les maturités en abscisse dans cet ordre. Il trace trois courbes : aujourd'hui (le niveau de chaque taux), il y a 1 mois et il y a 1 an. Le niveau passé d'un taux est son niveau actuel diminué de sa variation sur la période, convertie de pb en %. Une maturité sans niveau ou sans variation n'a pas de point sur la courbe concernée.
 
 #### Scenario: Taux à 10 ans il y a un an
 - **WHEN** le taux à 10 ans vaut 4,92 % et sa variation sur 1 an vaut +91 pb
@@ -110,107 +128,84 @@ Le panneau « Taux américains » SHALL tracer la courbe des taux à 3 mois, 2, 
 - **WHEN** la variation sur 1 mois du taux à 30 ans vaut `null`
 - **THEN** la courbe d'il y a 1 mois n'a pas de point à 30 ans, et les deux autres courbes en ont un
 
-### Requirement: Tuile d'une série de marché
-Chaque tuile de marché SHALL afficher le libellé de la série, son niveau en chiffre clé et sa variation sur 1 jour à côté. Elle affiche aussi sa petite courbe sur 1 an, puis ses variations sur 1 semaine, 1 mois, YTD et 1 an, chacune précédée de sa période, et la date du niveau. Formats, unités et couleurs sont ceux des exigences existantes.
+### Requirement: Carte d'une série de marché
+Les cartes du VIX et de l'écart high yield SHALL afficher le libellé de la série avec son infobulle, son niveau en chiffre clé et sa variation sur 1 jour à côté, sa courbe sur 1 an, puis sa variation sur 1 an, précédée de « 1 an ». La date du niveau n'est affichée que pour une série au statut `stale`. Formats et unités sont ceux des exigences existantes ; le ton suit l'exigence « Ton des cartes macro ».
 
-#### Scenario: Tuile du S&P 500
-- **WHEN** le S&P 500 clôture à 7 344,73 le 30/11/2026, en hausse de 0,4 % sur un jour
-- **THEN** sa tuile affiche « S&P 500 », « 7 344,73 », la variation « ▲ +0,4 % » en vert, sa courbe sur 1 an, les quatre autres variations avec leurs périodes (« 1 sem. », « 1 mois », « YTD », « 1 an ») et la date « 30 nov 26 »
+#### Scenario: Carte du VIX
+- **WHEN** le VIX clôture à 18,46, en hausse de 7 % sur un jour et de 14,8 % sur un an
+- **THEN** sa carte affiche « VIX », « 18,46 », « +7,0 % » sans couleur de hausse ni de baisse, sa courbe sur 1 an et « 1 an +14,8 % », sans date
 
-#### Scenario: Tuile d'un taux
-- **WHEN** le taux à 10 ans vaut 4,92 % et a baissé de 3 pb sur un jour
-- **THEN** sa tuile affiche « 4,92 % » et « −3 pb », sans couleur de hausse ni de baisse
+#### Scenario: Carte de l'écart high yield
+- **WHEN** l'écart high yield vaut 3,48 points de pourcentage et a baissé de 3 pb sur un jour
+- **THEN** sa carte affiche « 348 pb » et « −3 pb »
 
-### Requirement: Tuile d'un indicateur économique
-Chaque tuile économique SHALL afficher le libellé et la zone de l'indicateur, sa dernière valeur en chiffre clé avec sa période, l'écart avec la publication précédente et la valeur précédente, la valeur d'il y a un an et sa petite courbe sur 2 ans. Les formats sont ceux des exigences existantes.
-
-#### Scenario: Tuile du chômage
-- **WHEN** le chômage américain vaut 4,1 % en octobre 2026, 4,2 % en septembre 2026 et 4,0 % en octobre 2025
-- **THEN** sa tuile affiche « Taux de chômage », « États-Unis », « 4,1 % », « oct 26 », l'écart « −0,1 pt » face à 4,2 %, « 4,0 % » il y a un an, et sa courbe sur 2 ans
-
-#### Scenario: Tuile d'un taux directeur
-- **WHEN** la borne haute des Fed funds est passée de 4,25 % à 4,00 % le 29/10/2026
-- **THEN** sa tuile affiche « 4,00 % », « depuis le 29 oct 26 » et l'écart « −25 pb » face à 4,25 %
-
-#### Scenario: Tuile de la liquidité nette
-- **WHEN** la liquidité nette vaut 5 774,1 milliards de dollars au 02/12/2026 et 5 750,0 au 25/11/2026
-- **THEN** sa tuile affiche « 5 774 Md$ », « 2 déc 26 » et l'écart « +24 Md$ »
-
-### Requirement: Graphique de l'inflation
-Le panneau « Inflation » SHALL tracer, sur une même échelle, l'historique sur 2 ans des quatre indicateurs d'inflation (CPI, CPI sous-jacent, PCE sous-jacent, HICP), une courbe par indicateur, avec une ligne de repère à 2 %, libellée « Cible 2 % ». Un indicateur sans historique n'est pas tracé, et le graphique le signale.
-
-#### Scenario: Quatre courbes et la cible
-- **WHEN** le panneau Inflation est affiché avec des données fraîches
-- **THEN** il trace quatre courbes mensuelles sur 2 ans, nommées par une légende, et une ligne de repère à 2 %
-
-#### Scenario: HICP indisponible
-- **WHEN** le HICP est au statut `unavailable`
-- **THEN** le graphique trace trois courbes et indique « Non représenté : HICP »
-
-### Requirement: Graphique des taux directeurs
-Le panneau « Politique monétaire » SHALL tracer, sur une même échelle, l'historique sur 2 ans du taux des Fed funds et du taux de dépôt de la BCE, en marches : chaque niveau reste horizontal jusqu'au changement suivant.
-
-#### Scenario: Baisse de la Fed
-- **WHEN** la borne haute des Fed funds est passée de 4,25 % à 4,00 % en octobre 2026
-- **THEN** la courbe des Fed funds reste à 4,25 % jusqu'à septembre 2026, puis descend verticalement à 4,00 %
-
-### Requirement: Lecture des graphiques macro
-Chaque graphique de l'onglet Macro SHALL nommer ses courbes par une légende. Au survol, ou au clavier avec les flèches, il se cale sur la date ou la maturité la plus proche et affiche une infobulle qui la nomme, avec la valeur de chaque courbe. Il propose aussi « Voir les données », qui déplie le tableau de ses valeurs et devient « Masquer les données ». Les courbes ne portent pas de couleur de hausse ou de baisse.
+### Requirement: Lecture de la courbe des taux
+La courbe des taux SHALL nommer ses courbes par une légende, aux couleurs d'identité (bleu, violet, orange), celle d'il y a 1 an en tirets. Au survol, ou au clavier avec les flèches, Début et Fin, elle se cale sur la maturité la plus proche et affiche une infobulle qui la nomme, avec la valeur de chaque courbe ; Échap la ferme. Elle propose aussi « Voir les données », qui déplie le tableau de ses valeurs et devient « Masquer les données ».
 
 #### Scenario: Données de la courbe des taux
 - **WHEN** l'utilisateur clique sur « Voir les données » sous la courbe des taux
 - **THEN** un tableau s'affiche, une ligne par maturité, avec les colonnes Aujourd'hui, Il y a 1 mois et Il y a 1 an, et le bouton devient « Masquer les données »
 
-#### Scenario: Infobulle d'une date
-- **WHEN** l'utilisateur survole le graphique de l'inflation à hauteur d'octobre 2026, où le CPI vaut 3,7 %
-- **THEN** l'infobulle affiche « oct 26 », puis « CPI 3,7 % » et la valeur des trois autres indicateurs à cette date
-
 #### Scenario: Navigation au clavier
-- **WHEN** le graphique de l'inflation a le focus et que l'utilisateur appuie sur la flèche gauche
-- **THEN** le réticule passe au mois précédent, et l'infobulle en affiche les valeurs
+- **WHEN** la courbe des taux a le focus et que l'utilisateur appuie sur la flèche gauche
+- **THEN** le réticule passe du 30 ans au 10 ans, et l'infobulle affiche « 10 ans » puis la valeur de chaque courbe
+
+### Requirement: Variations sans couleur des cartes macro
+Les variations du VIX et de l'écart high yield SHALL rester sans couleur de hausse ni de baisse : leur hausse n'est ni bonne ni mauvaise en soi. Elles gardent leur signe. Le niveau de la série, lui, porte le ton de sa carte.
+
+#### Scenario: Hausse du VIX
+- **WHEN** le VIX progresse de 7 % sur un jour
+- **THEN** sa variation s'affiche « +7,0 % », sans couleur de hausse ni de baisse
+
+### Requirement: Infobulles des cartes macro
+Chaque carte de série de l'onglet Macro SHALL porter, sur son libellé, une infobulle atteignable au clavier, qui explique pourquoi les analystes suivent la série, comment elle est calculée et quelle est sa source.
+
+#### Scenario: Infobulle du CAPE
+- **WHEN** l'utilisateur survole ou focalise le libellé du CAPE de Shiller
+- **THEN** l'infobulle explique que le CAPE lisse le cycle des bénéfices sur 10 ans, comment il est calculé, et que la source est Robert Shiller
 
 ## MODIFIED Requirements
 
 ### Requirement: Séries de marché
-L'onglet Macro SHALL présenter 30 séries de marché en cinq groupes, dans cet ordre : « Indices actions », « Taux américains », « Devises et crypto », « Matières premières » et « Risque ». Dans chaque groupe, les séries suivent l'ordre fixé par les scénarios ci-dessous. Chaque série porte sa source : Yahoo Finance ou FRED (Réserve fédérale de Saint-Louis).
+Les données macro SHALL comprendre 30 séries de marché en cinq groupes, dans cet ordre : « Indices actions », « Taux américains », « Devises et crypto », « Matières premières » et « Risque ». Dans chaque groupe, les séries suivent l'ordre fixé par les scénarios ci-dessous. Chaque série porte sa source : Yahoo Finance ou FRED (Réserve fédérale de Saint-Louis).
 
 #### Scenario: Indices actions
-- **WHEN** l'onglet Macro est affiché
+- **WHEN** un client lit `GET /api/macro`
 - **THEN** le groupe « Indices actions » liste S&P 500, Nasdaq 100, Euro Stoxx 50, CAC 40, DAX, FTSE 100 et Nikkei 225, tous de source Yahoo Finance
 
 #### Scenario: Taux américains
-- **WHEN** l'onglet Macro est affiché
+- **WHEN** un client lit `GET /api/macro`
 - **THEN** le groupe « Taux américains » liste les taux à 3 mois, 2 ans, 5 ans, 10 ans et 30 ans, la pente 10 ans – 2 ans, la pente 10 ans – 3 mois, le taux réel à 10 ans (TIPS) et le point mort d'inflation à 10 ans ; le taux à 2 ans, les deux pentes, le taux réel et le point mort viennent de FRED, les autres de Yahoo Finance
 
 #### Scenario: Devises et crypto
-- **WHEN** l'onglet Macro est affiché
+- **WHEN** un client lit `GET /api/macro`
 - **THEN** le groupe « Devises et crypto » liste Dollar Index, EUR/USD, GBP/USD, USD/JPY et Bitcoin (en dollars), tous de source Yahoo Finance
 
 #### Scenario: Matières premières
-- **WHEN** l'onglet Macro est affiché
+- **WHEN** un client lit `GET /api/macro`
 - **THEN** le groupe « Matières premières » liste pétrole WTI, pétrole Brent, gaz naturel, or, argent et cuivre, tous de source Yahoo Finance (contrats à terme de première échéance)
 
 #### Scenario: Risque
-- **WHEN** l'onglet Macro est affiché
+- **WHEN** un client lit `GET /api/macro`
 - **THEN** le groupe « Risque » liste le VIX, de source Yahoo Finance, puis l'écart de crédit high yield américain et l'écart de crédit investment grade américain, de source FRED
 
 ### Requirement: Indicateurs économiques
-L'onglet Macro SHALL présenter 14 indicateurs économiques de source FRED, en quatre groupes, dans cet ordre : « Croissance et emploi », « Inflation », « Politique monétaire » et « Liquidité ». Chaque indicateur porte sa zone : États-Unis ou zone euro.
+Les données macro SHALL comprendre 14 indicateurs économiques de source FRED, en quatre groupes, dans cet ordre : « Croissance et emploi », « Inflation », « Politique monétaire » et « Liquidité ». Chaque indicateur porte sa zone : États-Unis ou zone euro.
 
 #### Scenario: Croissance et emploi
-- **WHEN** l'onglet Macro est affiché
+- **WHEN** un client lit `GET /api/macro`
 - **THEN** le groupe « Croissance et emploi » liste, pour les États-Unis : PIB réel (trimestriel, en rythme annualisé), créations d'emplois non agricoles (mensuelles), taux de chômage, règle de Sahm (mensuelle, en temps réel) et confiance des consommateurs de l'université du Michigan
 
 #### Scenario: Inflation
-- **WHEN** l'onglet Macro est affiché
+- **WHEN** un client lit `GET /api/macro`
 - **THEN** le groupe « Inflation » liste CPI, CPI sous-jacent et PCE sous-jacent pour les États-Unis, puis HICP pour la zone euro, chacun en glissement sur 1 an
 
 #### Scenario: Politique monétaire
-- **WHEN** l'onglet Macro est affiché
+- **WHEN** un client lit `GET /api/macro`
 - **THEN** le groupe « Politique monétaire » liste le taux des Fed funds (borne haute de la fourchette cible), pour les États-Unis, puis le taux de la facilité de dépôt de la BCE, pour la zone euro
 
 #### Scenario: Liquidité
-- **WHEN** l'onglet Macro est affiché
+- **WHEN** un client lit `GET /api/macro`
 - **THEN** le groupe « Liquidité » liste, pour les États-Unis : la liquidité nette de la Fed (hebdomadaire), M2 en glissement sur 1 an (mensuel) et l'indice des conditions financières de la Fed de Chicago, NFCI (hebdomadaire)
 
 ### Requirement: Unités des séries de marché
@@ -259,7 +254,7 @@ Chaque indicateur mensuel ou trimestriel SHALL porter sa dernière valeur et sa 
 - **THEN** sa période s'affiche « T3 26 », la période précédente est le 2e trimestre 2026, et la valeur d'il y a un an celle du 3e trimestre 2025
 
 ### Requirement: Courbes
-Chaque série de marché SHALL porter son historique sur 1 an, jusqu'à son dernier niveau. Chaque indicateur économique porte ses valeurs calculées sur les 2 dernières années (24 mois, 8 trimestres, les observations hebdomadaires de 2 ans, ou le niveau de fin de mois pour un taux directeur). Chaque indicateur de valorisation porte tout son historique. L'onglet trace chaque historique en une petite courbe, sans axe.
+Chaque série de marché SHALL porter son historique sur 1 an, jusqu'à son dernier niveau. Chaque indicateur économique porte ses valeurs calculées sur les 2 dernières années (24 mois, 8 trimestres, les observations hebdomadaires de 2 ans, ou le niveau de fin de mois pour un taux directeur). Chaque indicateur de valorisation porte tout son historique. L'onglet trace l'historique de chaque carte en une courbe sans axe, sur la hauteur libre de la carte.
 
 #### Scenario: Courbe du chômage
 - **WHEN** le chômage américain est connu jusqu'en octobre 2026
@@ -306,25 +301,33 @@ La commande `python -m app.cli refresh macro` SHALL rafraîchir immédiatement l
 - **THEN** la commande affiche « macro : 49 séries réussies, 0 en échec » et se termine avec le code 0
 
 ### Requirement: Séries sans données
-Une série au statut `unavailable` SHALL afficher « — » à la place de chaque valeur de sa tuile, sans courbe ni jauge. Pendant un rafraîchissement, les valeurs, la courbe et la jauge de sa tuile s'affichent en chargement. Une série au statut `stale` affiche ses valeurs précédentes, avec leur date.
+Une série au statut `unavailable` SHALL afficher « — » à la place de chaque valeur de sa carte, sans courbe ni jauge ni ton. Pendant un rafraîchissement, les valeurs, la courbe et la jauge de sa carte s'affichent en chargement. Une série au statut `stale` affiche ses valeurs précédentes, avec leur date.
 
 #### Scenario: Premier chargement
 - **WHEN** l'onglet Macro est ouvert pendant le premier rafraîchissement, et que seules les séries Yahoo sont déjà récupérées
-- **THEN** les tuiles des séries Yahoo affichent leurs valeurs, et celles des séries FRED et Shiller des valeurs en chargement
+- **THEN** la carte du VIX affiche ses valeurs, et celles des séries FRED et Shiller des valeurs en chargement
 
 #### Scenario: Série indisponible hors rafraîchissement
-- **WHEN** le CPI est au statut `unavailable` et qu'aucun rafraîchissement n'est en cours
-- **THEN** sa tuile affiche « — » pour sa valeur, sa période, son écart et sa valeur d'il y a un an, sans courbe
+- **WHEN** le VIX est au statut `unavailable` et qu'aucun rafraîchissement n'est en cours
+- **THEN** sa carte affiche « — » pour son niveau, sa variation sur 1 jour et sa variation sur 1 an, sans courbe
 
 ### Requirement: Mention des sources
-L'onglet Macro SHALL afficher sous son dernier panneau la mention « Sources : Yahoo Finance, FRED (Réserve fédérale de Saint-Louis) et Robert Shiller (shillerdata.com). Données de clôture, rafraîchies une fois par jour. »
+L'onglet Macro SHALL afficher sous ses cartes la mention « Sources : Yahoo Finance, FRED (Réserve fédérale de Saint-Louis) et Robert Shiller (shillerdata.com). Données de clôture, rafraîchies une fois par jour. »
 
 #### Scenario: Pied de l'onglet
 - **WHEN** l'onglet Macro est affiché
-- **THEN** la mention des sources apparaît sous le dernier panneau
+- **THEN** la mention des sources apparaît sous les cartes
 
 ## REMOVED Requirements
 
 ### Requirement: Tableaux de l'onglet Macro
-**Reason**: Les deux tableaux sont remplacés par un tableau de bord en panneaux et en tuiles, plus lisible d'un coup d'œil.
-**Migration**: Voir les exigences « Tableau de bord de l'onglet Macro », « Tuile d'une série de marché », « Tuile d'un indicateur économique » et « Tuile d'un indicateur de valorisation ». Les tuiles reprennent toutes les valeurs des anciennes colonnes.
+**Reason**: Les deux tableaux sont remplacés par un tableau de bord de sept cartes plein écran, lisible d’un coup d’œil.
+**Migration**: Voir les exigences « Tableau de bord de l'onglet Macro », « Carte d'une série de marché » et « Carte d'un indicateur de valorisation ». L'onglet n'affiche plus que sept cartes ; toutes les séries restent servies par `GET /api/macro`, et donc au Terminal.
+
+### Requirement: Couleurs des variations macro
+**Reason**: L'onglet n'affiche plus les cours (indices, devises, matières premières) ; seules les variations du VIX et de l'écart high yield restent, sans couleur.
+**Migration**: Voir « Variations sans couleur des cartes macro » et « Ton des cartes macro ».
+
+### Requirement: Infobulles des séries macro
+**Reason**: L'onglet n'affiche plus que sept cartes ; l'infobulle porte sur le libellé de chaque carte de série.
+**Migration**: Voir « Infobulles des cartes macro ».

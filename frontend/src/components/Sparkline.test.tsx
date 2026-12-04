@@ -9,6 +9,8 @@ describe('Sparkline', () => {
     render(<Sparkline points={points([1, 3, 2, 5])} label="Tendance sur 1 an : de 1 à 5" />)
     const svg = screen.getByRole('img', { name: 'Tendance sur 1 an : de 1 à 5' })
     expect(svg.querySelector('path')!.getAttribute('d')!.match(/[ML]/g)).toHaveLength(4)
+    expect(svg).toHaveAttribute('width', '96')
+    expect(svg).toHaveAttribute('height', '24')
     const dot = svg.querySelector('circle')!
     // Dernier point, la valeur la plus haute : à droite, en haut du cadre.
     expect(Number(dot.getAttribute('cx'))).toBeCloseTo(93)
@@ -23,5 +25,29 @@ describe('Sparkline', () => {
   it('moins de 2 points : rien n’est tracé', () => {
     const { container } = render(<Sparkline points={points([1])} label="x" />)
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('taille paramétrable', () => {
+    render(<Sparkline points={points([1, 2])} label="x" width={200} height={40} />)
+    const svg = screen.getByRole('img')
+    expect(svg).toHaveAttribute('width', '200')
+    expect(svg).toHaveAttribute('viewBox', '0 0 200 40')
+  })
+
+  it('mode fluide : largeur du conteneur, point final qui reste un disque', () => {
+    render(<Sparkline points={points([1, 3, 2, 5])} label="fluide" height={32} fluid />)
+    const svg = screen.getByRole('img')
+    expect(svg).toHaveAttribute('width', '100%')
+    expect(svg).toHaveAttribute('preserveAspectRatio', 'none')
+    // Pas de cercle, qui deviendrait une ellipse : un segment de longueur nulle à bout rond.
+    expect(svg.querySelector('circle')).toBeNull()
+    expect(svg.querySelector('.sparkline-end')!.getAttribute('d')).toMatch(/h0$/)
+  })
+
+  it('repère de médiane en tirets, compris dans l’échelle', () => {
+    render(<Sparkline points={points([10, 12])} label="cape" reference={4} />)
+    const ref = screen.getByRole('img').querySelector('line.sparkline-ref')!
+    // La médiane, sous toutes les valeurs, est en bas du cadre.
+    expect(Number(ref.getAttribute('y1'))).toBeCloseTo(21)
   })
 })

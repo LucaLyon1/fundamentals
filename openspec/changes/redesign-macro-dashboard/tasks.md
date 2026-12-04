@@ -12,9 +12,9 @@
 
 ## 2. Briques de calcul et de tracé (frontend)
 
-- [ ] 2.1 Ajouter `pastCurve(series, 'change1m' | 'change1y')` dans `macroFormat.ts` : niveau passé de chaque maturité (`last − change / 100`), `null` si l'un des deux manque ; et les formats `billions`, `index`, centile et valorisation (design, décision 11). Mettre à jour les types de `api.ts` (`valuation`, nouvelles unités et fréquences). Vérifier par `macroFormat.test.ts` : 10 ans à 4,92 % et +91 pb sur 1 an donnent 4,01 % ; une variation `null` ne donne pas de point ; « 5 774 Md$ », « +24 Md$ », « 97e centile ».
-- [ ] 2.2 Rendre la taille de `Sparkline` paramétrable (`width`, `height`, valeurs actuelles par défaut), avec un mode qui prend la largeur du conteneur sans déformer le point final, et un repère horizontal optionnel (médiane). Vérifier par `Sparkline.test.tsx` : le rendu par défaut est inchangé, le mode fluide garde un point final circulaire, le repère est tracé en tirets.
-- [ ] 2.3 Créer `MacroChart` (design, décisions 3 et 4) :
+- [x] 2.1 Ajouter `pastCurve(series, 'change1m' | 'change1y')` dans `macroFormat.ts` : niveau passé de chaque maturité (`last − change / 100`), `null` si l'un des deux manque ; et les formats `billions`, `index`, centile et valorisation (design, décision 11). Mettre à jour les types de `api.ts` (`valuation`, nouvelles unités et fréquences). Vérifier par `macroFormat.test.ts` : 10 ans à 4,92 % et +91 pb sur 1 an donnent 4,01 % ; une variation `null` ne donne pas de point ; « 5 774 Md$ », « +24 Md$ », « 97e centile ».
+- [x] 2.2 Rendre la taille de `Sparkline` paramétrable (`width`, `height`, valeurs actuelles par défaut), avec un mode qui prend la largeur du conteneur sans déformer le point final, et un repère horizontal optionnel (médiane). Vérifier par `Sparkline.test.tsx` : le rendu par défaut est inchangé, le mode fluide garde un point final circulaire, le repère est tracé en tirets.
+- [x] 2.3 Créer `MacroChart` (design, décisions 3 et 4) :
   - abscisses `time` (union des dates, trous alignés) ou `category` ;
   - mode `step` et repères ;
   - réticule au survol et aux flèches, Début et Fin ;
@@ -26,12 +26,12 @@
 
 ## 3. Tuiles et panneaux (frontend)
 
-- [ ] 3.1 Créer la tuile de marché (design, décision 2) : libellé avec l'infobulle actuelle, niveau, variation sur 1 jour, courbe sur 1 an, quatre variations avec leurs périodes, date. Vérifier par test : la tuile du S&P 500 affiche « 7 344,73 », « 30 nov 26 » et sa courbe. La hausse du WTI s'affiche en vert avec « ▲ ». Les variations d'un taux, en pb, et celles du VIX restent sans couleur. Le fond de mouvement fort ne porte que sur la variation sur 1 jour.
-- [ ] 3.2 Créer la tuile économique : libellé et zone, valeur et période, écart et valeur précédente, valeur d'il y a un an, courbe sur 2 ans. Vérifier par test les scénarios « Tuile du chômage », « Tuile d'un taux directeur » (« depuis le 29 oct 26 », « −25 pb ») et « Tuile de la liquidité nette », le PIB en « T3 26 » et les créations d'emplois en « +165 k ».
-- [ ] 3.3 Créer la tuile de valorisation (design, décision 2) : valeur et période, estimation à date, jauge de centile, médiane, courbe de tout l'historique avec la médiane. Vérifier par test les scénarios « Tuile du Q de Tobin », « CAPE très élevé » et « Marché en hausse depuis la fin du trimestre », et l'absence de couleur de hausse ou de baisse.
-- [ ] 3.4 Gérer les états des tuiles : `unavailable` pendant un rafraîchissement (squelettes, jauge comprise), `unavailable` hors rafraîchissement (« — », sans courbe ni jauge), `stale` (valeurs et date). Vérifier par test les deux scénarios de « Séries sans données ».
-- [ ] 3.5 Ajouter les infobulles des 13 nouvelles séries dans `MACRO_HELP` : pourquoi on les suit, comment les lire (seuil de 0,5 de la règle de Sahm, NFCI négatif = conditions souples, estimation de Buffett et Tobin), calcul et source. Vérifier par test que chaque série de la fixture a une infobulle.
-- [ ] 3.6 Réécrire `MacroPage.tsx` en sections et en panneaux, selon la grille de la décision 1 :
+- [x] 3.1 Créer la tuile de marché (design, décision 2) : libellé avec l'infobulle actuelle, niveau, variation sur 1 jour, courbe sur 1 an, quatre variations avec leurs périodes, date. Vérifier par test : la tuile du S&P 500 affiche « 7 344,73 », « 30 nov 26 » et sa courbe. La hausse du WTI s'affiche en vert avec « ▲ ». Les variations d'un taux, en pb, et celles du VIX restent sans couleur. Le fond de mouvement fort ne porte que sur la variation sur 1 jour.
+- [x] 3.2 Créer la tuile économique : libellé et zone, valeur et période, écart et valeur précédente, valeur d'il y a un an, courbe sur 2 ans. Vérifier par test les scénarios « Tuile du chômage », « Tuile d'un taux directeur » (« depuis le 29 oct 26 », « −25 pb ») et « Tuile de la liquidité nette », le PIB en « T3 26 » et les créations d'emplois en « +165 k ».
+- [x] 3.3 Créer la tuile de valorisation (design, décision 2) : valeur et période, estimation à date, jauge de centile, médiane, courbe de tout l'historique avec la médiane. Vérifier par test les scénarios « Tuile du Q de Tobin », « CAPE très élevé » et « Marché en hausse depuis la fin du trimestre », et l'absence de couleur de hausse ou de baisse.
+- [x] 3.4 Gérer les états des tuiles : `unavailable` pendant un rafraîchissement (squelettes, jauge comprise), `unavailable` hors rafraîchissement (« — », sans courbe ni jauge), `stale` (valeurs et date). Vérifier par test les deux scénarios de « Séries sans données ».
+- [x] 3.5 Ajouter les infobulles des 13 nouvelles séries dans `MACRO_HELP` : pourquoi on les suit, comment les lire (seuil de 0,5 de la règle de Sahm, NFCI négatif = conditions souples, estimation de Buffett et Tobin), calcul et source. Vérifier par test que chaque série de la fixture a une infobulle.
+- [x] 3.6 Réécrire `MacroPage.tsx` en sections et en panneaux, selon la grille de la décision 1 :
   - section Valorisation en tête ;
   - courbe des taux dans « Taux américains » (aujourd'hui, 1 mois, 1 an, avec la note en micro) ;
   - graphique de l'inflation avec « Cible 2 % » ;
@@ -44,7 +44,7 @@
   - le HICP indisponible donne « Non représenté : HICP » ;
   - la mention des sources est sous le dernier panneau ;
   - les infobulles des séries s'ouvrent au focus.
-- [ ] 3.7 Adapter `app.css` :
+- [x] 3.7 Adapter `app.css` :
   - grille de 12 colonnes et largeurs des panneaux ;
   - grille des tuiles en `minmax(160px, 1fr)` ;
   - chiffre de tuile à 22 px ;
@@ -53,17 +53,18 @@
   - points de rupture à 1 100 et 640 px.
 
   Retirer les règles `macro-table` devenues inutiles. Vérifier `npm run lint` et `npm run build`, puis contrôler à l'œil, avec `.\start.ps1`, la page à 1 440, 1 000 et 600 px.
-- [ ] 3.8 Mettre à jour la section Macro de `DESIGN.md` : grille des panneaux, anatomie des trois tuiles, jauge de centile, chiffre de tuile (22 px), styles des trois graphiques, états. Vérifier que les jetons cités existent dans `tokens.css`.
+- [x] 3.8 Mettre à jour la section Macro de `DESIGN.md` : grille des panneaux, anatomie des trois tuiles, jauge de centile, chiffre de tuile (22 px), styles des trois graphiques, états. Vérifier que les jetons cités existent dans `tokens.css`.
+- [x] 3.9 Réduire l'onglet aux sept cartes demandées, sur toute la hauteur de l'écran, avec un ton par carte (design, décision 12). Mettre à jour la spec, `DESIGN.md`, les tests (`MacroPage`, `MacroTiles`, `MacroChart`) et `MACRO_HELP` (aide des seules cartes affichées). Vérifier `npm test`, `npm run lint`, `npm run build` et le rendu à 1 440 × 900, 1 000 et 600 px.
 
 ## 4. Intégration
 
-- [ ] 4.1 Mettre à jour la ligne Macro de `PLAN.md`, puis exécuter `openspec validate redesign-macro-dashboard --strict`, `pytest`, `npm run lint`, `npm test` et `npm run build`. Vérifier que tout passe.
+- [x] 4.1 Mettre à jour la ligne Macro de `PLAN.md`, puis exécuter `openspec validate redesign-macro-dashboard --strict`, `pytest`, `npm run lint`, `npm test` et `npm run build`. Vérifier que tout passe.
 - [ ] 4.2 Essai réel avec `.\start.ps1` sur `/macro`. Vérifier :
-  - que les valeurs des tuiles de marché et d'économie correspondent à celles de l'ancien tableau, avec la même date ;
+  - que les valeurs des cartes correspondent à celles de `GET /api/macro`, et que leur ton suit les seuils de la spec ;
   - que le CAPE et l'indicateur de Buffett sont cohérents avec les valeurs publiées (fichier de Shiller, FRED) ;
   - que la courbe des taux d'il y a 1 an est cohérente avec les variations sur 1 an ;
   - que le réticule répond au clavier ;
-  - que la page se lit sans défilement horizontal à 1 000 px.
+  - que les sept cartes tiennent sans défilement à 1 440 × 900 px, et sans défilement horizontal à 1 000 px.
 
 ## Workflow follow-up
 

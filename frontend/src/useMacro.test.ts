@@ -5,7 +5,7 @@ import { POLL_INTERVAL_MS } from './config'
 import { useMacro } from './useMacro'
 
 function payload(refreshing: boolean, tag = ''): Macro {
-  return { lastRefreshedAt: null, refreshing, markets: [{ id: `equities${tag}`, label: '', series: [] }], economy: [] }
+  return { lastRefreshedAt: null, refreshing, valuation: [], markets: [{ id: `equities${tag}`, label: '', series: [] }], economy: [] }
 }
 
 function jsonResponse(body: unknown): Response {
