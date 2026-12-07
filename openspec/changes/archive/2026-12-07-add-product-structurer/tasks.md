@@ -27,4 +27,4 @@
 
 - [x] 4.1 Mettre à jour `PLAN.md` et `DESIGN.md`.
 - [x] 4.2 Exécuter `openspec validate add-product-structurer --strict`, `pytest`, `npm run lint`, `npm test` et `npm run build`.
-- [ ] 4.3 Essai réel : un Phoenix worst-of sur trois valeurs, une BRC sur une valeur, puis un ajustement de barrière ; coupon au pair plausible face aux volatilités, cartes remplacées sur place.
+- [x] 4.3 Essai réel : un Phoenix worst-of sur trois valeurs, une BRC sur une valeur, puis un ajustement de barrière ; coupon au pair plausible face aux volatilités, cartes remplacées sur place.

@@ -7,7 +7,7 @@ Définit les agents spécialistes du Terminal (Market Strategist, Financial Anal
 ## Requirements
 
 ### Requirement: Registre des spécialistes
-Le Terminal SHALL disposer de trois spécialistes : `market_strategist`, `financial_analyst` et `technical_analyst`. Chacun est activé quand le moteur System One juge son profil de routage pertinent (seuil 0,55). Les spécialistes activés travaillent en parallèle, et l'échec de l'un n'interrompt pas les autres. Si aucun n'est activé, l'intention choisit : `macro` et `news` donnent le Market Strategist, `technical_analysis` le Technical Analyst, les autres le Financial Analyst.
+Le Terminal SHALL disposer de quatre spécialistes : `market_strategist`, `financial_analyst`, `technical_analyst` et `structurer`. Les trois premiers sont activés quand System One juge leur profil pertinent (seuil 0,55), le Structureur par l'intention `structuring` seulement. Ils travaillent en parallèle ; l'échec de l'un n'interrompt pas les autres. Sans spécialiste activé : Market Strategist pour `macro` et `news`, Technical Analyst pour `technical_analysis`, Financial Analyst sinon.
 
 #### Scenario: Trois angles sur une valeur
 - **WHEN** l'utilisateur demande « Que penses-tu d'ASML : contexte semi-conducteurs, valorisation et graphique ? »
@@ -20,6 +20,10 @@ Le Terminal SHALL disposer de trois spécialistes : `market_strategist`, `financ
 #### Scenario: Échec d'un spécialiste
 - **WHEN** le Technical Analyst échoue pendant un tour qui lance aussi le Financial Analyst
 - **THEN** le flux émet `agent_completed` en échec pour le Technical Analyst, et la carte du Financial Analyst est affichée
+
+#### Scenario: Structureur hors structuration
+- **WHEN** l'intention du tour est `basket`
+- **THEN** le Structureur n'est pas lancé
 
 ### Requirement: Identité et profil du Market Strategist
 Le Market Strategist SHALL être un stratégiste actions à vision descendante : il part du régime macroéconomique et de l'appétit pour le risque pour arriver aux régions, aux secteurs, puis aux valeurs. Son profil de routage SHALL le faire appeler pour une question de contexte de marché, de régime macro, de taux, de banques centrales, de rotation entre régions ou secteurs, d'allocation, ou d'effet du marché sur des valeurs ou un panier.
