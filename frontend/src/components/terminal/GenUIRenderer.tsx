@@ -8,6 +8,7 @@ import {
   MentorCritiqueView, NewsImpactView, PriceChartView, RiskProfileView, TechnicalSnapshotView, ThesisSynthesisView,
 } from './cards'
 import { BasketView } from './BasketCard'
+import { BacktestView, PricingGridView, SensitivityView } from './ProductAnalyticsCards'
 import { PayoffView, StressView, TermSheetView } from './ProductCards'
 import { StructureMenu } from './StructureMenu'
 import { MAX_STRUCTURED, useTerminalActions, type RowSelection } from './structuring'
@@ -30,6 +31,9 @@ function body(card: TerminalCard, selection?: RowSelection): ReactNode {
     case 'TermSheetCard': return <TermSheetView card={card} />
     case 'PayoffDiagramCard': return <PayoffView card={card} />
     case 'ScenarioStressCard': return <StressView card={card} />
+    case 'BacktestCard': return <BacktestView card={card} />
+    case 'PricingGridCard': return <PricingGridView card={card} />
+    case 'SensitivityCard': return <SensitivityView card={card} />
     case 'ThesisSynthesisCard': return <ThesisSynthesisView card={card} />
     case 'MentorCritiqueCard': return <MentorCritiqueView card={card} />
     case 'AgentVisualCard': return <AgentVisualView card={card} />
@@ -52,7 +56,7 @@ function ProvenanceLine({ provenance }: { provenance: Provenance }) {
 /** Cartes graphiques et tableaux de valeurs que l'on peut agrandir dans une modale. */
 const ZOOMABLE = new Set<TerminalCard['type']>([
   'PriceChartCard', 'AgentVisualCard', 'FundamentalsTableCard', 'DropScreenCard', 'BasketCard', 'TermSheetCard',
-  'PayoffDiagramCard',
+  'PayoffDiagramCard', 'BacktestCard', 'PricingGridCard',
 ])
 
 /** Modale d'une carte agrandie : le SVG prend la largeur de la fenêtre, libellés compris ; un tableau montre toutes

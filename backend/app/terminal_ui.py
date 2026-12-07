@@ -14,6 +14,7 @@ from typesafe_sdk import Choice, Noul, Score
 
 from app.ai_clients import JevDecisionClient
 from app.basket import MAX_BASKET, MIN_BASKET, BasketAggregates, BasketRow
+from app.product_analytics import Backtest, PricingGrid, Sensitivities
 from app.structurer import Archetype, PayoffPoint, ProductStats, ProductTerms, StressRow
 from app.terminal_tools import RiskFreeRate, Underlying
 from app.visual_grammar import ResolvedVisual
@@ -354,7 +355,33 @@ class ScenarioStressCard(ProductCardBase):
     rows: list[StressRow] = Field(min_length=1, max_length=8)
 
 
-PRODUCT_CARD_TYPES = ("TermSheetCard", "PayoffDiagramCard", "ScenarioStressCard")
+# Avertissement du backtest (spec product-analytics), affiché en Texte 3.
+BACKTEST_DISCLAIMER = ("Performances passées, qui ne préjugent pas des performances futures. Panier d'aujourd'hui : "
+                       "les valeurs disparues n'y figurent pas (biais du survivant). Lancements hebdomadaires qui se "
+                       "chevauchent et ne sont pas indépendants. Coupon d'aujourd'hui appliqué au passé.")
+
+
+class BacktestCard(ProductCardBase):
+    """Le produit relancé chaque semaine sur l'historique réel du panier (spec product-analytics)."""
+    type: Literal["BacktestCard"] = "BacktestCard"
+    disclaimer: Literal[BACKTEST_DISCLAIMER] = BACKTEST_DISCLAIMER
+    backtest: Backtest
+
+
+class PricingGridCard(ProductCardBase):
+    """Coupon (ou participation) au pair et probabilité de perte : barrière (ou plancher) × maturité."""
+    type: Literal["PricingGridCard"] = "PricingGridCard"
+    grid: PricingGrid
+
+
+class SensitivityCard(ProductCardBase):
+    """Sensibilités du coupon au pair à la corrélation, à la volatilité, au dividende et à chaque sous-jacent."""
+    type: Literal["SensitivityCard"] = "SensitivityCard"
+    sensitivities: Sensitivities
+
+
+PRODUCT_CARD_TYPES = ("TermSheetCard", "PayoffDiagramCard", "ScenarioStressCard", "BacktestCard", "PricingGridCard",
+                      "SensitivityCard")
 
 
 # --- Cartes d'opinion -----------------------------------------------------------------
@@ -404,8 +431,8 @@ class MentorCritiqueCard(CardBase):
 TerminalCard = Annotated[
     KpiStripCard | FundamentalsTableCard | PriceChartCard | ConsensusCard | FinancialStatementsCard
     | MacroContextCard | MarketBreadthCard | RiskProfileCard | TechnicalSnapshotCard | NewsImpactCard | DropScreenCard
-    | BasketCard | TermSheetCard | PayoffDiagramCard | ScenarioStressCard | ThesisSynthesisCard | MentorCritiqueCard
-    | AgentVisualCard,
+    | BasketCard | TermSheetCard | PayoffDiagramCard | ScenarioStressCard | BacktestCard | PricingGridCard
+    | SensitivityCard | ThesisSynthesisCard | MentorCritiqueCard | AgentVisualCard,
     Field(discriminator="type"),
 ]
 CARD_ADAPTER: TypeAdapter[TerminalCard] = TypeAdapter(TerminalCard)
@@ -432,6 +459,11 @@ CARD_PURPOSE = {
                      "of early recall, coupon and capital loss, observation schedule",
     "PayoffDiagramCard": "payoff of a structured product at maturity versus the final basket performance",
     "ScenarioStressCard": "stress scenarios of a structured product: volatility, correlation, initial shock, rates",
+    "BacktestCard": "historical backtest of a structured product launched every week on the basket's real prices: "
+                    "recall, loss and return frequencies versus the simulated probabilities",
+    "PricingGridCard": "grid of the fair coupon and loss probability of a structured product by barrier and maturity",
+    "SensitivityCard": "sensitivity of a structured product's fair coupon to correlation, volatility, dividends and "
+                       "each underlying",
     "ThesisSynthesisCard": "AI specialist opinion: market strategist, financial analyst, technical analyst or "
                            "structurer",
     "MentorCritiqueCard": "AI trader mentor critique (legacy saved views only)",
@@ -470,6 +502,8 @@ DENSITY_CRITERIA = {
 
 # Cartes toujours en tête d'un tour, dans cet ordre : la term sheet d'un produit, puis les tableaux de valeurs.
 STOCK_TABLE_ORDER = {"TermSheetCard": 0, "DropScreenCard": 1, "BasketCard": 2, "FundamentalsTableCard": 3}
+# Puis les autres cartes d'un produit, dans cet ordre (spec product-analytics), devant le reste.
+PRODUCT_ORDER = {t: i for i, t in enumerate(PRODUCT_CARD_TYPES[1:])}
 # Cartes toujours retenues pour une intention (spec ai-terminal, spec product-structurer).
 ALWAYS_KEPT = {"basket": {"BasketCard"}, "structuring": {"BasketCard", *PRODUCT_CARD_TYPES}}
 
@@ -516,7 +550,8 @@ class JevUISelector:
                 "density": density if density in DENSITY_CRITERIA else "standard",
             }))
         # Term sheet et tableaux de valeurs passent devant tout le reste, quelle que soit leur priorité.
-        return sorted(out, key=lambda c: (STOCK_TABLE_ORDER.get(c.type, len(STOCK_TABLE_ORDER)), -c.priority))
+        return sorted(out, key=lambda c: (STOCK_TABLE_ORDER.get(c.type, len(STOCK_TABLE_ORDER)),
+                                          PRODUCT_ORDER.get(c.type, len(PRODUCT_ORDER)), -c.priority))
 
 
 # --- Vues sauvegardées ------------------------------------------------------------------

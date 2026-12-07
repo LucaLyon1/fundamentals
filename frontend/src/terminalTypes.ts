@@ -450,6 +450,112 @@ export interface ScenarioStressCard extends ProductCardBase {
   rows: StressRow[]
 }
 
+// --- Analyses du produit (spec product-analytics) ------------------------------------------
+
+/** Coupon au pair pour les mécanismes à coupon, participation au pair pour la note protégée. */
+export type ProductMeasure = 'coupon' | 'participation'
+export type BacktestOutcome = 'called' | 'matured' | 'loss'
+
+export interface BacktestPoint {
+  launch: string
+  /** Total remboursé, coupons compris, en % du nominal. */
+  totalPct: number
+  outcome: BacktestOutcome
+}
+
+export interface BacktestObservation {
+  index: number
+  month: number
+  maturity: boolean
+  /** Rappel à cette date ; à maturité, part des lancements qui y arrivent. */
+  frequency: number | null
+}
+
+export interface BacktestComparison {
+  earlyRecallSimulated: number | null
+  earlyRecallHistorical: number | null
+  lossSimulated: number
+  lossHistorical: number
+  lifeSimulated: number
+  lifeHistorical: number
+}
+
+export interface Backtest {
+  referencePct: number
+  measure: ProductMeasure
+  launches: number
+  firstLaunch: string
+  lastLaunch: string
+  observations: BacktestObservation[]
+  earlyRecallFrequency: number | null
+  maturityFrequency: number
+  lossFrequency: number
+  meanLossPct: number | null
+  worstTotalPct: number
+  worstLaunch: string
+  meanLifeYears: number
+  meanAnnualReturnPct: number
+  comparison: BacktestComparison
+  points: BacktestPoint[]
+}
+
+export interface GridCell {
+  /** Nul sans valeur positive au pair. */
+  fairPct: number | null
+  lossProbability: number
+}
+
+export interface PricingGrid {
+  measure: ProductMeasure
+  rowParam: 'protection_barrier_pct' | 'capital_protection_floor_pct'
+  rows: number[]
+  maturities: number[]
+  /** Une liste par ligne, une cellule par maturité. */
+  cells: GridCell[][]
+  productRow: number
+  productMaturity: number
+}
+
+export interface SensitivityRow {
+  id: 'correlation_down' | 'correlation_up' | 'vol_down' | 'vol_up' | 'dividend_down' | 'dividend_up'
+  label: string
+  fairPct: number | null
+  fairChange: number | null
+  valuePct: number
+  valueChange: number
+}
+
+export interface UnderlyingSensitivity {
+  ticker: string
+  fairChange: number | null
+}
+
+export interface Sensitivities {
+  measure: ProductMeasure
+  referencePct: number
+  centralFairPct: number | null
+  centralValuePct: number
+  rows: SensitivityRow[]
+  /** Triés par écart décroissant en valeur absolue ; vide pour une valeur seule. */
+  underlyings: UnderlyingSensitivity[]
+  driver: string | null
+}
+
+export interface BacktestCard extends ProductCardBase {
+  type: 'BacktestCard'
+  backtest: Backtest
+}
+
+export interface PricingGridCard extends ProductCardBase {
+  type: 'PricingGridCard'
+  grid: PricingGrid
+}
+
+export interface SensitivityCard extends ProductCardBase {
+  type: 'SensitivityCard'
+  sensitivities: Sensitivities
+}
+
 // --- Cartes d'opinion ------------------------------------------------------------------
 
 /** Rubrique propre à un spécialiste : « Régime », « Valorisation », « Niveaux clés »… */
@@ -584,16 +690,16 @@ export interface VisualTemplate {
 export type TerminalCard =
   | KpiStripCard | FundamentalsTableCard | PriceChartCard | ConsensusCard | FinancialStatementsCard
   | MacroContextCard | MarketBreadthCard | RiskProfileCard | TechnicalSnapshotCard | NewsImpactCard | DropScreenCard
-  | BasketCard | TermSheetCard | PayoffDiagramCard | ScenarioStressCard | ThesisSynthesisCard | MentorCritiqueCard
-  | AgentVisualCard
+  | BasketCard | TermSheetCard | PayoffDiagramCard | ScenarioStressCard | BacktestCard | PricingGridCard
+  | SensitivityCard | ThesisSynthesisCard | MentorCritiqueCard | AgentVisualCard
 
 export type CardType = TerminalCard['type']
 
 export const CARD_TYPES: readonly CardType[] = [
   'KpiStripCard', 'FundamentalsTableCard', 'PriceChartCard', 'ConsensusCard', 'FinancialStatementsCard',
   'MacroContextCard', 'MarketBreadthCard', 'RiskProfileCard', 'TechnicalSnapshotCard', 'NewsImpactCard',
-  'DropScreenCard', 'BasketCard', 'TermSheetCard', 'PayoffDiagramCard', 'ScenarioStressCard', 'ThesisSynthesisCard',
-  'MentorCritiqueCard', 'AgentVisualCard',
+  'DropScreenCard', 'BasketCard', 'TermSheetCard', 'PayoffDiagramCard', 'ScenarioStressCard', 'BacktestCard',
+  'PricingGridCard', 'SensitivityCard', 'ThesisSynthesisCard', 'MentorCritiqueCard', 'AgentVisualCard',
 ]
 
 export function isKnownCard(card: { type: string }): card is TerminalCard {

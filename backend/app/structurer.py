@@ -261,16 +261,32 @@ class Paths:
     """Performances du panier simulées : aux observations (trajectoires × observations) et barrière franchie."""
     levels: np.ndarray
     touched: np.ndarray  # minimum de la trajectoire sous la protection (barrière américaine) ; False sinon
+    # Barrière américaine : minimum du panier depuis le départ, à chaque observation (trajectoires × observations).
+    # Les analyses (spec product-analytics) y testent d'autres barrières et des maturités plus courtes.
+    min_levels: np.ndarray | None = None
 
 
 def _aggregate(perf: np.ndarray, mode: BasketMode) -> np.ndarray:
-    if mode == "worst_of":
-        return perf.min(axis=1)
-    if mode == "best_of":
-        return perf.max(axis=1)
+    if mode in ("worst_of", "best_of"):
+        # Colonne par colonne : même résultat que `min(axis=1)`, bien plus rapide sur des lignes de 2 à 10 valeurs.
+        pick = np.minimum if mode == "worst_of" else np.maximum
+        out = perf[:, 0].copy()
+        for i in range(1, perf.shape[1]):
+            pick(out, perf[:, i], out=out)
+        return out
     if mode == "equally_weighted":
         return perf.mean(axis=1)
     return perf[:, 0]
+
+
+def _basket_level(log_perf: np.ndarray, mode: BasketMode) -> np.ndarray:
+    """Niveau du panier depuis les log-performances. Worst-of et best-of : l'exponentielle du minimum (du maximum),
+    identique au bit près au minimum des exponentielles (fonction croissante), sans exponentier tout le panier."""
+    if mode in ("worst_of", "best_of"):
+        return np.exp(_aggregate(log_perf, mode))
+    if mode == "single":
+        return np.exp(log_perf[:, 0])
+    return _aggregate(np.exp(log_perf), mode)
 
 
 def simulate_paths(terms: ProductTerms, market: MarketInputs, *, seed: int = SEED, paths: int = PATHS,
@@ -290,8 +306,9 @@ def simulate_paths(terms: ProductTerms, market: MarketInputs, *, seed: int = SEE
     rng = np.random.default_rng(seed)
     log_perf = np.full((paths, n), math.log(1 + shock))
     barrier = (terms.protection_barrier_pct or 0) / 100
-    running_min = _aggregate(np.exp(log_perf), terms.basket_mode)
+    running_min = _basket_level(log_perf, terms.basket_mode)
     levels = np.empty((paths, len(months)))
+    min_levels = np.empty((paths, len(months))) if american else None
     previous = 0
     for k, month in enumerate(months):
         dt = (month - previous) / 12 / sub
@@ -300,10 +317,12 @@ def simulate_paths(terms: ProductTerms, market: MarketInputs, *, seed: int = SEE
             shocks = rng.standard_normal((paths, n)) @ chol.T
             log_perf += drift_rate * dt + vols * math.sqrt(dt) * shocks
             if american:
-                running_min = np.minimum(running_min, _aggregate(np.exp(log_perf), terms.basket_mode))
-        levels[:, k] = _aggregate(np.exp(log_perf), terms.basket_mode)
+                running_min = np.minimum(running_min, _basket_level(log_perf, terms.basket_mode))
+        levels[:, k] = _basket_level(log_perf, terms.basket_mode)
+        if american:
+            min_levels[:, k] = running_min
     touched = running_min < barrier if american else np.zeros(paths, dtype=bool)
-    return Paths(levels=levels, touched=touched)
+    return Paths(levels=levels, touched=touched, min_levels=min_levels)
 
 
 @dataclass(frozen=True)

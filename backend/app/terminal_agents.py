@@ -205,7 +205,11 @@ AGENTS: dict[str, AgentSpec] = {
             "le coupon au pair `product.stats.fairCouponPct` (ou la participation de la note protégée).",
             "Équilibre rendement / risque : probabilité de perte en capital, perte moyenne, probabilité de rappel "
             "anticipé et durée de vie moyenne (`product.stats`).",
-            "Sensibilités : compare les scénarios de `product.stress` au central ; nomme le plus pénalisant.",
+            "Sensibilités : compare les scénarios de `product.stress` au central ; nomme le plus pénalisant, puis le "
+            "paramètre de marché et le sous-jacent qui font le prix (`product.sensitivities`, son `driver`).",
+            "Historique : compare les fréquences du backtest (`product.backtest.comparison`) aux probabilités "
+            "simulées et relève un écart net en citant les deux chiffres ; si `product.backtest.unavailable`, dis "
+            "pourquoi le backtest manque.",
             "Panier : relie le risque à la valeur la plus volatile ou à la paire la moins corrélée (FAITS.basket, "
             "FAITS.basketMetrics, FAITS.correlation), et au contexte de taux (FAITS.macro) s'il est présent.",
             "Variante : une piste de paramètres à tester (barrière, maturité, mécanisme, sous-jacent), sans en "

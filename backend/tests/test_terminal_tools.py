@@ -1,5 +1,6 @@
 """Outils déterministes et fetch à la demande du Terminal (spec ai-terminal)."""
 import json
+import math
 import threading
 from datetime import date, datetime, timedelta, timezone
 
@@ -394,3 +395,31 @@ def test_dual_listings_are_one_company_in_a_named_basket(tmp_path):
     assert cited("Un Phoenix sur ASML, SAP et LVMH", ["ASML.AS", "SAP.DE"]) == ["ASML.AS", "SAP.DE"]
     assert cited("Panier ASML et SAP", []) == ["ASML", "SAP.DE"]
     assert cited("Panier Boeing et BAE Systems", ["BA", "BA.L"]) == ["BA", "BA.L"]
+
+
+# --- Analyses d'un produit (spec product-analytics) ---------------------------------------------
+
+def test_product_closes_on_common_sessions_without_network(env):
+    tools, cache, refresher, _, yahoo = env
+    refresher.refresh_now("us")
+    days = [f"2020-01-{d:02d}" for d in (2, 3, 6, 7, 8, 9, 10)]
+    cache.write_on_demand("history_long:AAPL:max", "history_long", [[d, 100 + i] for i, d in enumerate(days)], NOW)
+    # MSFT : un jour férié propre (le 7) et une séance de plus (le 13).
+    other = [d for d in days if d != "2020-01-07"] + ["2020-01-13"]
+    cache.write_on_demand("history_long:MSFT:max", "history_long", [[d, 200 + i] for i, d in enumerate(other)], NOW)
+    calls = len(yahoo.calls)
+    dates, closes = tools.product_closes(tools.build_basket(["AAPL", "MSFT"], "basket-1"))
+    assert len(yahoo.calls) == calls
+    assert [d.isoformat() for d in dates] == ["2020-01-02", "2020-01-03", "2020-01-06", "2020-01-08", "2020-01-09",
+                                              "2020-01-10"]
+    assert closes.shape == (6, 2) and closes[3].tolist() == [104, 203]  # le 8 janvier, dans l'ordre du panier
+
+
+def test_product_rates_read_one_series_per_treasury(env, monkeypatch):
+    tools, *_ = env
+    calls = []
+    original = tools.risk_free_rate
+    monkeypatch.setattr(tools, "risk_free_rate", lambda c, m: calls.append(m) or original(c, m))
+    rates = tools.product_rates("USD", list(range(12, 97, 12)))
+    assert sorted(rates) == list(range(12, 97, 12)) and len(calls) == 3  # Trésor 2, 5 et 10 ans
+    assert rates[12] == pytest.approx(math.log(1.03))  # cache macro vide : taux de repli

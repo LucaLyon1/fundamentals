@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from app.basket import MAX_BASKET, MIN_BASKET
 from app.models import ScreenerStock
+from app.product_analytics import SolveParameter
 from app.structurer import ProductParams
 from app.terminal_ui import (
     MAX_TABLE_ROWS, METRIC_FIELDS, PRODUCT_CARD_TYPES, DropScreenRowOut, FundamentalsRow, StockMetrics, TerminalCard, dump_card,
@@ -19,8 +20,15 @@ from app.terminal_ui import (
 )
 
 
-class CanvasEdit(BaseModel):
-    """Modification d'une carte, lue dans la demande par le modèle léger."""
+class ProductSolve(BaseModel):
+    """Demande de résolution (spec product-analytics) : le paramètre à faire varier pour atteindre un coupon annuel
+    cible (une participation cible pour la note protégée). Sans paramètre : la barrière de protection (le plancher)."""
+    parameter: SolveParameter | None = None
+    target_pct: float
+
+
+class CardEdit(BaseModel):
+    """Modification d'une carte, lue dans la demande par le modèle léger (sans les termes d'un produit, lus à part)."""
     card_id: str
     remove_card: bool = False
     remove_rows: list[str] = []  # clés de ligne (tickers, identifiants) à retirer
@@ -30,7 +38,12 @@ class CanvasEdit(BaseModel):
     remove_columns: list[str] = []
     sort_by: str | None = None  # identifiant de colonne
     sort_descending: bool = True
+
+
+class CanvasEdit(CardEdit):
+    """Modification d'une carte, avec, pour un produit structuré affiché, ses termes changés ou une résolution."""
     product: ProductParams | None = None  # paramètres changés d'un produit structuré affiché
+    product_solve: ProductSolve | None = None  # résolution sur un produit affiché
 
 
 # Lignes d'une carte : attribut de la liste, puis clé d'une ligne.

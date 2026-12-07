@@ -178,3 +178,13 @@ def test_payoff_americain_seconde_courbe():
     t = terms(archetype="barrier_reverse_convertible", barrier_observation="american")
     point = next(p for p in payoff(t, coupon=8.0, participation=None) if p.performance == -10)
     assert (point.redemption, point.redemption_touched) == pytest.approx((102, 92))
+
+
+def test_minimum_par_observation_de_la_barriere_americaine():
+    t = terms(1, archetype="barrier_reverse_convertible", barrier_observation="american")
+    sim = simulate_paths(t, SINGLE)
+    assert sim.min_levels.shape == sim.levels.shape
+    assert (np.diff(sim.min_levels, axis=1) <= 0).all()  # minimum cumulé
+    assert (sim.min_levels <= sim.levels + 1e-12).all()
+    assert (sim.touched == (sim.min_levels[:, -1] < 0.6)).all()  # `touched` inchangé
+    assert simulate_paths(terms(archetype="autocall_phoenix"), MARKET).min_levels is None

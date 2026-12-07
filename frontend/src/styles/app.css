@@ -2526,6 +2526,34 @@ th.sorted .sort-button {
 .term-swatch.payoff-swatch { background: var(--text-1); }
 .term-swatch.payoff-swatch-touched { background: var(--down); }
 
+/* Analyses du produit (spec product-analytics). Backtest : frise en nuage de points de 3 px, rappelé en Hausse, échu
+   sans perte en Texte 2, perte en Baisse, nominal en pointillé Filet fort. Grille : carte de chaleur non jugeante en
+   Série 1 (28 % au plus), coupon en Texte 1, perte en micro Texte 3, case du produit cerclée de Texte 1.
+   Sensibilités : écarts de valeur en Hausse ou Baisse, coupon sans couleur ; « fait le prix » en micro Texte 2. */
+.term-backtest-scope { margin: 0; color: var(--text-2); }
+.term-strip-plot { position: relative; }
+.term-chart-svg .strip-dot,
+.term-chart-svg .strip-active { stroke: none; }
+.term-chart-svg .strip-active { stroke: var(--panel); stroke-width: 2; }
+.term-chart-svg .outcome-called { fill: var(--up); }
+.term-chart-svg .outcome-matured { fill: var(--text-2); }
+.term-chart-svg .outcome-loss { fill: var(--down); }
+.term-strip-tooltip { display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
+.term-dot { width: 6px; height: 6px; border-radius: 50%; align-self: center; }
+.term-dot.outcome-called { background: var(--up); }
+.term-dot.outcome-matured { background: var(--text-2); }
+.term-dot.outcome-loss { background: var(--down); }
+.term-backtest-data { max-height: 320px; overflow-y: auto; margin-top: 0; }
+.term-heat td.term-heat-cell { vertical-align: top; }
+.term-heat-value { display: block; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.term-heat-loss { display: block; color: var(--text-3); }
+.term-heat td.is-product { outline: 1px solid var(--text-1); outline-offset: -1px; }
+.term-sensitivity { display: flex; flex-direction: column; gap: 8px; }
+.term-sensitivity > p { margin: 0; color: var(--text-2); }
+.term-sensitivity .is-central th,
+.term-sensitivity .is-central td { font-weight: 600; }
+.term-driver { margin-left: 8px; color: var(--text-2); }
+
 /* Visuels des spécialistes : couleurs d'identité pour les séries, connotation seulement si le modèle déclare un sens. */
 .term-visual { display: flex; flex-direction: column; gap: 10px; }
 .term-visual-kpis {

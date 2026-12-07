@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
+import numpy as np
 from pydantic import Field, field_validator
 
 from app.basket import (
@@ -789,6 +790,31 @@ class TerminalTools:
         reason = f"taux {found[1]} indisponible" if found[1] else f"pas de taux suivi pour la devise {currency or 'inconnue'}"
         return RiskFreeRate(currency=currency, rate=FALLBACK_RATE, label="Taux de repli",
                             note=f"Taux sans risque de repli à {FALLBACK_RATE:g} % : {reason}.")
+
+    def product_rates(self, currency: str | None, months: list[int]) -> dict[int, float]:
+        """Taux sans risque continu de chaque maturité (spec product-analytics), comme `product_market` : une lecture du
+        cache macro par série (Trésor 2, 5 ou 10 ans en USD, une seule ailleurs)."""
+        by_series: dict[str, float] = {}
+        out = {}
+        for m in months:
+            key = min(TREASURIES, key=lambda t: abs(t[0] - m / 12))[1] if currency == "USD" else str(currency)
+            if key not in by_series:
+                by_series[key] = math.log(1 + self.risk_free_rate(currency, m).rate / 100)
+            out[m] = by_series[key]
+        return out
+
+    def product_closes(self, built: BasketFacts) -> tuple[list[date], np.ndarray] | str:
+        """Clôtures quotidiennes des sous-jacents (séances × sous-jacents, dans l'ordre du panier), restreintes aux
+        séances où toutes ont une clôture : historique complet en cache, aucun appel réseau (spec product-analytics).
+        Rend le motif d'un refus."""
+        series = []
+        for r in built.analysis.rows:
+            found = self.long_series(r.ticker)
+            if found is None or not found[1]:
+                return f"historique indisponible pour {r.ticker}"
+            series.append({p.date: p.close for p in found[1] if p.close > 0})
+        common = sorted(set.intersection(*(set(s) for s in series)))
+        return common, np.array([[s[d] for s in series] for d in common], dtype=float).reshape(len(common), len(series))
 
     def product_market(self, built: BasketFacts, maturity_months: int) -> ProductMarket | str:
         """Données de marché d'un produit sur un panier construit (une valeur ou plus), lues dans le cache. Rend le

@@ -39,6 +39,25 @@ def parse_sse(text: str) -> list[dict]:
     return events
 
 
+# Appels de lecture de la demande face à un canvas : canvas, screening et panier, produit structuré.
+READING_CALLS = ["CanvasReading", "ScreenReading", "ProductReading"]
+
+
+def reading_parts(reading: dict) -> dict:
+    """Sorties rejouées des trois lectures, à partir de la lecture fusionnée (`RequestReading`) que décrit un test :
+    la modification d'un produit affiché passe dans la partie produit."""
+    edits = reading.get("edits", [])
+    product_edits = [e for e in edits if e.get("product") or e.get("product_solve")]
+    canvas = {"edits": [e for e in edits if e not in product_edits]}
+    if "needs_new_analysis" in reading:
+        canvas["needs_new_analysis"] = reading["needs_new_analysis"]
+    product = {k: reading[k] for k in ("product_params", "product_solve") if k in reading}
+    if product_edits:
+        product["product_edit"] = product_edits[0]
+    return {"CanvasReading": canvas, "ProductReading": product,
+            "ScreenReading": {k: reading[k] for k in ("wants_screen", "params", "basket_params") if k in reading}}
+
+
 @pytest.fixture
 def make_client(tmp_path, base_quote):
     def build(jev=None, llm=None, settings=None, refresh=True, terminal=True, tickers=None):
@@ -330,7 +349,7 @@ def test_drop_screen_request_screens_the_universe(make_client, monkeypatch):
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: seen.append(params) or _screen(params))
     llm = ReplayLLMClient({
         "AnalystOutput": {**ANALYST, "basket": ["MSFT", "AMD", "INVENTÉ"]}, "StrategistOutput": STRATEGIST,
-        "RequestReading": {"wants_screen": True, "params": {"period": "1m", "minDrop": 15, "markets": ["us"]}},
+        **reading_parts({"wants_screen": True, "params": {"period": "1m", "minDrop": 15, "markets": ["us"]}}),
     })
     # Laya hésite (intention « comparison ») : la lecture du modèle léger décide du screening.
     jev = ReplayJevClient({"intent": "comparison", "needs_market_strategist": 0.8, "include_*": 0.9})
@@ -367,7 +386,7 @@ def test_drop_screen_request_screens_the_universe(make_client, monkeypatch):
 def test_drop_screen_uses_default_parameters(make_client, monkeypatch):
     seen: list[DropScreenParams] = []
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: seen.append(params) or _screen(params))
-    llm = ReplayLLMClient({"AnalystOutput": ANALYST, "RequestReading": {"wants_screen": True}})
+    llm = ReplayLLMClient({"AnalystOutput": ANALYST, **reading_parts({"wants_screen": True})})
     client = make_client(jev=ReplayJevClient({"intent": "general", "include_*": 0.9}), llm=llm)
     events = stream(client, "Actions en baisse sans raison ?")
     assert events[1]["intent"] == "drop_screen" and seen == [DropScreenParams()]
@@ -376,21 +395,21 @@ def test_drop_screen_uses_default_parameters(make_client, monkeypatch):
 
 def test_other_requests_are_not_screened(make_client, monkeypatch):
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: pytest.fail("pas de screening"))
-    llm = ReplayLLMClient({"AnalystOutput": ANALYST, "RequestReading": {"wants_screen": False}})
+    llm = ReplayLLMClient({"AnalystOutput": ANALYST, **reading_parts({"wants_screen": False})})
     client = make_client(jev=ReplayJevClient({"intent": "macro", "include_*": 0.9}), llm=llm)
     events = stream(client, "Quel est l'impact de la hausse des taux sur les marchés ?")
     assert events[1]["intent"] == "macro"
-    assert [name for _, name, _ in llm.calls].count("RequestReading") == 1
+    assert [name for _, name, _ in llm.calls].count("ScreenReading") == 1
 
 
 def test_named_stock_is_analysed_not_screened(make_client, monkeypatch):
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: pytest.fail("pas de screening"))
-    llm = ReplayLLMClient({"AnalystOutput": ANALYST, "RequestReading": {"wants_screen": True}})
+    llm = ReplayLLMClient({"AnalystOutput": ANALYST, **reading_parts({"wants_screen": True})})
     client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "include_*": 0.9}), llm=llm)
     events = stream(client, "Pourquoi NVDA a-t-elle baissé sans raison ?")
     assert events[1]["intent"] == "stock_analysis" and events[1]["tickers"] == ["NVDA"]
     # Une valeur citée : le modèle léger n'est même pas interrogé sur le screening.
-    assert "RequestReading" not in [name for _, name, _ in llm.calls]
+    assert not any(name.endswith("Reading") for _, name, _ in llm.calls)
     assert not any(c["type"] == "DropScreenCard" for c in ready_cards(events))
 
 
@@ -409,7 +428,7 @@ def _canvas_table():
 def test_edit_request_changes_the_table_in_place(make_client):
     reading = {"edits": [{"card_id": "fundamentals-aapl-msft", "remove_rows": ["MSFT"], "add_rows": ["Nvda Corp"],
                           "add_columns": ["beta"]}], "needs_new_analysis": False}
-    llm = ReplayLLMClient({"RequestReading": reading})
+    llm = ReplayLLMClient({**reading_parts(reading)})
     # Laya voudrait élaguer les cartes : un tour de modification n'élague rien.
     client = make_client(jev=ReplayJevClient({"intent": "general", "keep_card_*": 0.1}), llm=llm)
     other = {"id": "macro-context", "type": "MacroContextCard", "title": "Contexte macro", "subjects": ["macro"]}
@@ -423,12 +442,12 @@ def test_edit_request_changes_the_table_in_place(make_client):
     assert [r["ticker"] for r in card["rows"]] == ["AAPL", "NVDA"] and card["columns"][-1] == "beta"
     assert events[3]["text"] == "« Fondamentaux » : MSFT retiré, NVDA ajouté, colonne « Bêta » ajoutée."
     assert events[4]["cardIds"] == ["fundamentals-aapl-msft"]
-    assert [name for _, name, _ in llm.calls] == ["RequestReading"]  # ni agent, ni réponse rédigée
+    assert [name for _, name, _ in llm.calls] == READING_CALLS  # ni agent, ni réponse rédigée
 
 
 def test_edit_and_new_analysis_in_one_request(make_client):
     reading = {"edits": [{"card_id": "fundamentals-aapl-msft", "remove_card": True}], "needs_new_analysis": True}
-    llm = ReplayLLMClient({"RequestReading": reading, "AnalystOutput": ANALYST})
+    llm = ReplayLLMClient({**reading_parts(reading), "AnalystOutput": ANALYST})
     client = make_client(jev=ReplayJevClient({"intent": "stock_analysis", "needs_financial_analyst": 0.9, "include_*": 0.9}),
                          llm=llm)
     events = stream(client, "Supprime ce tableau et analyse AMD", cards=[_canvas_table()])
@@ -441,7 +460,7 @@ def test_drop_screen_shows_exactly_the_requested_count(make_client, monkeypatch)
     # Scénario « Panier de baisses injustifiées » : 2 demandées, le panier en propose 3, 2 sont affichées.
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
     llm = ReplayLLMClient({"AnalystOutput": {**ANALYST, "basket": ["NVDA", "MSFT", "AMD"]},
-                           "RequestReading": {"wants_screen": True, "params": {"count": 2}}})
+                           **reading_parts({"wants_screen": True, "params": {"count": 2}})})
     client = make_client(jev=ReplayJevClient({"intent": "general", "include_*": 0.9}), llm=llm)
     events = stream(client, "2 valeurs qui ont baissé sans raison")
     table = next(c for c in ready_cards(events) if c["type"] == "DropScreenCard")
@@ -453,7 +472,7 @@ def test_drop_screen_without_selection_shows_first_candidates(make_client, monke
     # Scénario « Sélection indisponible ».
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
     llm = ReplayLLMClient({"AnalystOutput": RuntimeError("panne"),
-                           "RequestReading": {"wants_screen": True, "params": {"count": 2}}})
+                           **reading_parts({"wants_screen": True, "params": {"count": 2}})})
     client = make_client(jev=ReplayJevClient({"intent": "general", "include_*": 0.9}), llm=llm)
     table = next(c for c in ready_cards(stream(client, "2 baisses injustifiées")) if c["type"] == "DropScreenCard")
     assert [(r["ticker"], r["inBasket"]) for r in table["rows"]] == [("AMD", False), ("NVDA", False)]
@@ -463,7 +482,7 @@ def test_drop_screen_with_fewer_candidates_than_requested(make_client, monkeypat
     # Scénario « Moins de candidates que demandé » : la réponse le dit.
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
     llm = ReplayLLMClient({"AnalystOutput": {**ANALYST, "basket": ["AMD", "NVDA", "MSFT"]},
-                           "RequestReading": {"wants_screen": True, "params": {"count": 5}}})
+                           **reading_parts({"wants_screen": True, "params": {"count": 5}})})
     client = make_client(jev=ReplayJevClient({"intent": "general", "include_*": 0.9}), llm=llm)
     events = stream(client, "5 valeurs qui ont baissé sans raison")
     table = next(c for c in ready_cards(events) if c["type"] == "DropScreenCard")
@@ -515,7 +534,7 @@ def test_screening_runs_the_analyst_first_and_shares_the_basket(make_client, mon
     # Scénarios « Panier transmis au Strategist » et « Strategist et screening ».
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
     llm = ReplayLLMClient({"AnalystOutput": {**ANALYST, "basket": ["NVDA", "MSFT"]}, "StrategistOutput": STRATEGIST,
-                           "RequestReading": {"wants_screen": True, "params": {"count": 2}}})
+                           **reading_parts({"wants_screen": True, "params": {"count": 2}})})
     jev = ReplayJevClient({"intent": "general", "needs_market_strategist": 0.9, "include_*": 0.9})
     client = make_client(jev=jev, llm=llm)
     events = stream(client, "2 valeurs qui ont baissé sans raison")
@@ -533,7 +552,7 @@ def test_technical_analyst_reads_the_basket_history(make_client, monkeypatch):
     # Scénario « Historique du panier ».
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
     llm = ReplayLLMClient({"AnalystOutput": {**ANALYST, "basket": ["NVDA", "MSFT"]}, "TechnicalOutput": TECHNICAL,
-                           "RequestReading": {"wants_screen": True, "params": {"count": 2}}})
+                           **reading_parts({"wants_screen": True, "params": {"count": 2}})})
     jev = ReplayJevClient({"intent": "general", "needs_technical_analyst": 0.9, "include_*": 0.9})
     events = stream(make_client(jev=jev, llm=llm), "2 valeurs qui ont baissé sans raison")
     technicals = json.loads(_agent_prompt(llm, "TechnicalOutput").split("FAITS :\n", 1)[1])["technicals"]
@@ -545,7 +564,7 @@ def test_technical_analyst_reads_the_basket_history(make_client, monkeypatch):
 def test_failed_analyst_hands_the_first_candidates_to_the_others(make_client, monkeypatch):
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
     llm = ReplayLLMClient({"AnalystOutput": RuntimeError("panne"), "StrategistOutput": STRATEGIST,
-                           "RequestReading": {"wants_screen": True, "params": {"count": 2}}})
+                           **reading_parts({"wants_screen": True, "params": {"count": 2}})})
     jev = ReplayJevClient({"intent": "general", "needs_market_strategist": 0.9, "include_*": 0.9})
     stream(make_client(jev=jev, llm=llm), "2 baisses injustifiées")
     basket = json.loads(_agent_prompt(llm, "StrategistOutput").split("FAITS :\n", 1)[1])["basket"]
@@ -776,7 +795,7 @@ def test_library_removes_kept_templates_only(make_client):
 # --- Panier construit (spec basket-analytics) ---------------------------------------------------
 
 def basket_llm(**params):
-    return ReplayLLMClient({**OUTPUTS, "RequestReading": {"basket_params": params},
+    return ReplayLLMClient({**OUTPUTS, **reading_parts({"basket_params": params}),
                             "TickerExtraction": {"tickers": [], "companies": []}}, reply=["Voici ", "le panier."])
 
 
@@ -875,8 +894,8 @@ def test_basket_without_candidate(make_client):
 def test_drop_screen_keeps_priority_over_basket(make_client, monkeypatch):
     # Scénarios « Panier de baisses injustifiées » et « Screening des baisses » (aucun visuel de panier imposé).
     monkeypatch.setattr(TerminalTools, "screen_drops", lambda self, params: _screen(params))
-    llm = ReplayLLMClient({"AnalystOutput": ANALYST, "RequestReading": {"wants_screen": True,
-                                                                         "basket_params": {"count": 3}}})
+    llm = ReplayLLMClient({"AnalystOutput": ANALYST, **reading_parts({"wants_screen": True,
+                                                                         "basket_params": {"count": 3}})})
     jev = ReplayJevClient({"intent": "basket", "include_*": 0.9})
     events = stream(make_client(jev=jev, llm=llm), "Un panier de valeurs qui ont baissé sans raison")
     cards = ready_cards(events)
@@ -908,7 +927,7 @@ def basket_canvas(make_client, tickers=("NVDA", "AMD", "MSFT")):
 
 
 def edit_client(make_client, edit):
-    llm = ReplayLLMClient({"RequestReading": {"edits": [edit], "needs_new_analysis": False}})
+    llm = ReplayLLMClient({**reading_parts({"edits": [edit], "needs_new_analysis": False})})
     return make_client(jev=ReplayJevClient({"intent": "general"}), llm=llm), llm
 
 
@@ -928,7 +947,7 @@ def test_basket_replacement_recomputes_its_visual(make_client):
     assert cards[visual_id]["visual"]["matrix"]["rowLabels"] == ["NVDA", "AAPL", "MSFT"]
     assert cards[visual_id]["basketId"] == basket_id
     assert "AMD retiré, AAPL ajouté" in events[-2]["text"] and set(events[-1]["cardIds"]) == {basket_id, visual_id}
-    assert [name for _, name, _ in llm.calls] == ["RequestReading"]  # aucun agent
+    assert [name for _, name, _ in llm.calls] == READING_CALLS  # aucun agent
 
 
 def test_basket_reduced_to_one_stock_is_removed_with_its_visuals(make_client):
@@ -946,8 +965,21 @@ def test_basket_addition_beyond_ten_is_refused(make_client):
     events = stream(make_client(jev=jev, llm=basket_llm(include=names[:10]), tickers=names), "Panier")
     basket = next(c for c in ready_cards(events) if c["type"] == "BasketCard")
     canvas = [{"id": basket["id"], "type": "BasketCard", "title": basket["title"], "content": basket}]
-    llm = ReplayLLMClient({"RequestReading": {"edits": [{"card_id": basket["id"], "add_rows": ["TXN"]}],
-                                              "needs_new_analysis": False}})
+    llm = ReplayLLMClient({**reading_parts({"edits": [{"card_id": basket["id"], "add_rows": ["TXN"]}],
+                                              "needs_new_analysis": False})})
     events = stream(make_client(jev=ReplayJevClient({"intent": "general"}), llm=llm, tickers=names),
                     "Ajoute TXN au panier", cards=canvas)
     assert not ready_cards(events) and "10 valeurs au plus : TXN non ajoutée" in events[-2]["text"]
+
+
+def test_reading_schemas_stay_within_the_api_grammar():
+    # Les tests rejouent les lectures sans l'API : ce garde-fou borne la taille de chaque schéma envoyé. Un schéma
+    # unique de 46 propriétés était refusé (« compiled grammar is too large », 7 décembre 2026) ; le plus gros des
+    # trois validés contre l'API en compte 20.
+    from anthropic.lib._parse._transform import transform_schema
+
+    from app.terminal_service import CanvasReading, ProductReading, ScreenReading
+    for model in (CanvasReading, ScreenReading, ProductReading):
+        schema = transform_schema(model)
+        count = len(schema["properties"]) + sum(len(d.get("properties", {})) for d in schema.get("$defs", {}).values())
+        assert count <= 20, (model.__name__, count)

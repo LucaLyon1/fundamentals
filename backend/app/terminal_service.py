@@ -26,11 +26,17 @@ from app.ai_clients import AIConfigError, JevAnswers, JevDecisionClient, LLMProv
 from app.models import ListCriterion, Provenance, ScreenerQuery, ScreenerStock, TerminalStreamRequest
 from app.refresh import utcnow
 from app.terminal_agents import AGENTS, AgentResult, AnalystOutput, Opinion, build_visual, run_agent
-from app.terminal_edit import COLUMN_LABELS, CanvasEdit, EditResult, apply_edit, describe_canvas, edit_reply
+from app.terminal_edit import (
+    COLUMN_LABELS, CanvasEdit, CardEdit, EditResult, ProductSolve, apply_edit, describe_canvas, edit_reply,
+)
 from app.basket import MAX_BASKET, MIN_BASKET, BasketParams
+from app.product_analytics import (
+    Backtest, PricingGrid, Sensitivities, backtest, default_parameter, pricing_grid, sensitivities, solve,
+    solve_refusal,
+)
 from app.structurer import (
-    ARCHETYPE_LABELS, MODE_LABELS, ProductParams, ProductResult, explicit_params, maturity_label, resolve_terms,
-    structure, term_changes,
+    ARCHETYPE_LABELS, BOUNDS, COUPON_ARCHETYPES, FIELD_LABELS, MODE_LABELS, ProductParams, ProductResult,
+    explicit_params, maturity_label, resolve_terms, structure, term_changes, term_value,
 )
 from app.terminal_tools import (
     SECTORS, BasketFacts, DropScreen, DropScreenParams, FinancialStatements, ProductMarket, RiskMetrics, StockFacts,
@@ -42,7 +48,8 @@ from app.visual_library import BASKET_CORRELATION, VisualLibrary, VisualTemplate
 from app.terminal_ui import (
     MAX_CHART_SERIES, USER_PROFILE, AgentVisualCard, BasketCard, BreadthItem, ConsensusCard, DropScreenCard, DropScreenRowOut, FinancialStatementsCard, FundamentalsRow,
     FundamentalsTableCard, JevUISelector, Kpi, KpiStripCard, MacroContextCard, MacroItem, MarketBreadthCard,
-    NewsImpactCard, NewsImpactItem, OpinionSection, PayoffDiagramCard, PriceChartCard, PriceSeries,
+    NewsImpactCard, NewsImpactItem, OpinionSection, PayoffDiagramCard, PriceChartCard, PriceSeries, BacktestCard,
+    PricingGridCard, SensitivityCard,
     PRODUCT_CARD_TYPES, RiskProfileCard, RiskRow, ScenarioStressCard, StatementLine, TechnicalRow,
     TechnicalSnapshotCard, TermSheetCard, TerminalCard, ThesisSynthesisCard, dump_card, validate_card,
 )
@@ -78,19 +85,24 @@ INTENTS = {
 # Spécialiste lancé quand le moteur n'en active aucun ; par défaut, le Financial Analyst.
 FALLBACK_AGENT = {"macro": "market_strategist", "news": "market_strategist", "technical_analysis": "technical_analyst"}
 PERIOD_DAYS = {"6mo": 183, "1y": 366, "2y": 731, "5y": 1827}
-READING_PROMPT = (
-    "You read the user's latest request to a stock-analysis terminal, with the recent conversation and the cards "
-    "shown on its canvas (CANVAS). Fill these fields.\n"
+# Lecture de la demande : trois appels parallèles au modèle léger, un par schéma. Un seul schéma pour tout dépasse la
+# grammaire que l'API accepte pour une sortie structurée stricte (« compiled grammar is too large »).
+READING_HEADER = ("You read the user's latest request to a stock-analysis terminal, with the recent conversation and "
+                  "the cards shown on its canvas (CANVAS). Fill these fields.\n")
+CANVAS_READING_PROMPT = READING_HEADER + (
     "edits: when the request asks to change cards already on the canvas, one entry per card, card_id taken from "
     "CANVAS: remove_rows or keep_rows (row keys from CANVAS), add_rows (tickers or company names to add to a "
     "table of stocks), add_columns or remove_columns (ids from COLUMNS), sort_by (an id from COLUMNS) with "
     "sort_descending, or remove_card. To replace a stock in a table or a basket (BasketCard), put it in remove_rows "
     "and its replacement in add_rows. 'The table' means the only table of stocks on the canvas. Empty when the "
-    "request does not change existing cards. To change the terms of a structured product shown (a card with "
-    "`product` in CANVAS), put only the changed terms in `product`, named as in productParams, on that card's "
-    "card_id.\n"
-    "needs_new_analysis: false when the request only changes existing cards; true when it asks for new "
-    "information, a new analysis, a new question or a screen.\n"
+    "request does not change existing cards. The terms of a structured product shown (a card with `product` in "
+    "CANVAS) are read separately: a request that only changes those terms, or asks which value of a term reaches "
+    "a target coupon on it, gives no entry here.\n"
+    "needs_new_analysis: false when the request only changes cards already on the canvas, including the terms of a "
+    "structured product shown or a question on which value of its terms reaches a target coupon; true when it asks "
+    "for new information, a new analysis, another question or a screen."
+)
+SCREEN_READING_PROMPT = READING_HEADER + (
     "wants_screen: true when the request asks to find "
     "stocks across the market whose price fell although their fundamentals or the economy do not justify it: "
     "oversold or mispriced quality stocks, rebound candidates, a basket of fallen stocks. wants_screen is false "
@@ -101,16 +113,18 @@ READING_PROMPT = (
     "(Japan); otherwise empty. sectors: only if the user restricts the sectors, names taken exactly from this "
     "list: " + ", ".join(SECTORS) + "; otherwise empty. count: the number of stocks the user wants, from 1 to 10, "
     "if stated ('5 valeurs', 'top 3'), otherwise 5.\n"
-    "basket_params: only when the request asks to build, propose or show a basket of stocks (for instance the "
-    "underlyings of a structured product), not a screen of fallen stocks. count: the number of stocks wanted, from "
+    "basket_params: only when the request asks to build, propose or show a new basket of stocks (for instance the "
+    "underlyings of a new structured product), not a screen of fallen stocks nor a change to cards already shown. "
+    "count: the number of stocks wanted, from "
     "2 to 10, otherwise 4. markets and sectors: as for params. vol30Min and vol30Max: bounds on the 30-day "
     "volatility in percent, only if stated. solidFundamentals: true if the user asks for solid fundamentals. "
     "correlation: 'low' for weakly correlated or diversified stocks, 'high' for highly correlated stocks, otherwise "
     "'any'. include: every stock the user names for the basket, in the order cited, as its Yahoo Finance ticker "
     "when you know it (MC.PA for LVMH, SAP.DE for SAP), otherwise as written. exclude: the stocks the user rules "
-    "out, written the same way.\n"
-    "productParams: only when the request asks to design, price or adjust a structured product (not only to judge a "
-    "basket); for a new product on several stocks, fill basket_params too. archetype: autocall_phoenix (autocall, "
+    "out, written the same way."
+)
+PRODUCT_TERMS = (
+    "archetype: autocall_phoenix (autocall, "
     "Phoenix), athena, barrier_reverse_convertible (reverse convertible, BRC) or capital_protected_note "
     "(capital-protected or participation note). basketMode: single for a product on one stock; worst_of, best_of or "
     "equally_weighted if stated. Then only the terms the user states, otherwise null: maturityMonths, "
@@ -119,19 +133,63 @@ READING_PROMPT = (
     "barrierObservation (european: at maturity only; american: continuous or daily), couponRateAnnualPct, "
     "capitalProtectionFloorPct. Barriers in percent of the initial level (60 for 60 %)."
 )
+PRODUCT_READING_PROMPT = READING_HEADER + (
+    "product_edit: when the request changes the terms of a structured product already shown on the canvas (a card "
+    "with `product` in CANVAS) or asks which value of a term reaches a target coupon on it ('quelle barrière me "
+    "donne 8 % ?'), without asking for another product on other stocks: card_id of that card from CANVAS, then "
+    "`product` with only the changed terms (same names as product_params), and/or `product_solve` (see below). "
+    "Otherwise null.\n"
+    "product_params: only when the request asks to design or price a new structured product (not only to judge a "
+    "basket, nor to change the product shown). " + PRODUCT_TERMS + "\n"
+    "product_solve: only for a new product, when the user asks which value of a term reaches a target coupon (or, "
+    "for a capital-protected note, a target participation): 'la maturité la plus courte qui paie 9 %'. In "
+    "product_edit and here: target_pct, the target in percent per year; parameter: protection_barrier_pct, "
+    "coupon_barrier_pct, maturity_months or capital_protection_floor_pct, only if the user names it, otherwise null; "
+    "'la barrière' alone is the protection barrier (protection_barrier_pct), coupon_barrier_pct only when the user "
+    "says coupon barrier ('barrière de coupon')."
+)
+
 
 Event = dict[str, Any]
 
 
+class CanvasReading(BaseModel):
+    """Lecture de la demande, partie canvas : modifications des cartes affichées, besoin d'une nouvelle analyse."""
+    edits: list[CardEdit] = []
+    needs_new_analysis: bool = True
+
+
+class ScreenReading(BaseModel):
+    """Lecture de la demande, partie screening et panier."""
+    wants_screen: bool = False
+    params: DropScreenParams = DropScreenParams()
+    basket_params: BasketParams = BasketParams()
+
+
+class ProductEdit(BaseModel):
+    """Termes changés d'un produit affiché, ou résolution sur ce produit."""
+    card_id: str
+    product: ProductParams | None = None
+    product_solve: ProductSolve | None = None
+
+
+class ProductReading(BaseModel):
+    """Lecture de la demande, partie produit structuré : produit affiché à ajuster, ou nouveau produit."""
+    product_edit: ProductEdit | None = None
+    product_params: ProductParams = ProductParams()
+    product_solve: ProductSolve | None = None
+
+
 class RequestReading(BaseModel):
-    """Lecture de la demande par le modèle léger, face au canvas : modifications de cartes existantes, besoin d'une
-    nouvelle analyse, screening des baisses et ses paramètres."""
+    """Lecture de la demande face au canvas, fusion des trois parties : modifications de cartes existantes, besoin
+    d'une nouvelle analyse, screening des baisses, panier et produit structuré."""
     edits: list[CanvasEdit] = []
     needs_new_analysis: bool = True
     wants_screen: bool = False
     params: DropScreenParams = DropScreenParams()
     basket_params: BasketParams = BasketParams()
     product_params: ProductParams = ProductParams()
+    product_solve: ProductSolve | None = None
 
 
 class TickerExtraction(BaseModel):
@@ -187,6 +245,19 @@ class ProductFacts:
     result: ProductResult
     market: ProductMarket
     notes: list[str]
+    # Analyses (spec product-analytics) : le backtest manque si l'historique est trop court (motif dans la note).
+    grid: PricingGrid | None = None
+    sensitivities: Sensitivities | None = None
+    backtest: Backtest | None = None
+    backtest_note: str | None = None
+
+
+# Maturités dont les analyses lisent le taux sans risque (grille, solveur), en mois.
+ANALYSIS_MONTHS = list(range(int(BOUNDS["maturity_months"][0]), int(BOUNDS["maturity_months"][1]) + 1))
+
+
+def _pct_text(value: float) -> str:
+    return f"{value:.1f} %".replace(".", ",")
 
 
 def product_id_of(basket_id: str) -> str:
@@ -201,15 +272,37 @@ def product_title(p: ProductFacts) -> str:
     return f"{ARCHETYPE_LABELS[terms.archetype]} {scope} · {maturity_label(terms.maturity_months)}"
 
 
+def merge_reading(canvas: CanvasReading, screen: ScreenReading, product: ProductReading) -> RequestReading:
+    """Les trois parties de la lecture en une seule. Un produit affiché à ajuster devient une modification de sa carte
+    (fusionnée avec celle de la partie canvas sur la même carte) ; s'il est la seule modification, aucune nouvelle
+    analyse n'est demandée."""
+    edits = [CanvasEdit(**e.model_dump()) for e in canvas.edits]
+    needs_new_analysis = canvas.needs_new_analysis
+    target = product.product_edit
+    if target is not None and (target.product is not None or target.product_solve is not None):
+        update = {"product": target.product, "product_solve": target.product_solve}
+        same = next((i for i, e in enumerate(edits) if e.card_id == target.card_id), None)
+        if same is None:
+            if not edits:
+                needs_new_analysis = False
+            edits.append(CanvasEdit(card_id=target.card_id, **update))
+        else:
+            edits[same] = edits[same].model_copy(update=update)
+    return RequestReading(edits=edits, needs_new_analysis=needs_new_analysis, wants_screen=screen.wants_screen,
+                          params=screen.params, basket_params=screen.basket_params,
+                          product_params=product.product_params, product_solve=product.product_solve)
+
+
 def product_cards(p: ProductFacts) -> list[TerminalCard]:
-    """Les trois cartes d'un produit : term sheet, payoff à maturité, scénarios de stress."""
+    """Les cartes d'un produit : term sheet, payoff à maturité, scénarios de stress, puis ses analyses (backtest si
+    l'historique suffit, grille, sensibilités)."""
     terms, stats = p.result.terms, p.result.stats
     note = terms.archetype == "capital_protected_note"
     reference = None if note else stats.reference_coupon_pct
     participation = stats.fair_participation_pct if note else None
     common = dict(product_id=p.product_id, basket_id=p.basket_id, params=terms, provenance=p.market.provenance,
                   subjects=[u.ticker for u in p.market.underlyings])
-    return [
+    cards: list[TerminalCard] = [
         TermSheetCard(id=f"{p.product_id}-terms", title=product_title(p), underlyings=p.market.underlyings,
                       rate=p.market.rate, stats=stats, notes=p.notes, **common),
         PayoffDiagramCard(id=f"{p.product_id}-payoff", title="Remboursement à maturité",
@@ -218,6 +311,17 @@ def product_cards(p: ProductFacts) -> list[TerminalCard]:
         ScenarioStressCard(id=f"{p.product_id}-stress", title="Scénarios de stress", reference_coupon_pct=reference,
                            participation_pct=participation, rows=p.result.stress, **common),
     ]
+    if p.backtest is not None:
+        cards.append(BacktestCard(id=f"{p.product_id}-backtest", title="Backtest historique", backtest=p.backtest,
+                                  **common))
+    if p.grid is not None:
+        title = "Participation au pair par plancher et maturité" if note else "Coupon au pair par barrière et maturité"
+        cards.append(PricingGridCard(id=f"{p.product_id}-grid", title=title, grid=p.grid, **common))
+    if p.sensitivities is not None:
+        title = "Sensibilités de la participation au pair" if note else "Sensibilités du coupon au pair"
+        cards.append(SensitivityCard(id=f"{p.product_id}-sensitivity", title=title, sensitivities=p.sensitivities,
+                                     **common))
+    return cards
 
 
 def product_agent_facts(p: ProductFacts) -> dict:
@@ -228,7 +332,10 @@ def product_agent_facts(p: ProductFacts) -> dict:
         return model.model_dump(mode="json", by_alias=True, exclude_none=True, **kw)
     return {"terms": js(r.terms, exclude={"defaults"}), "defaults": r.terms.defaults,
             "underlyings": [js(u) for u in p.market.underlyings], "rate": js(p.market.rate),
-            "stats": js(r.stats, exclude={"observations"}), "stress": [js(x) for x in r.stress], "notes": p.notes}
+            "stats": js(r.stats, exclude={"observations"}), "stress": [js(x) for x in r.stress], "notes": p.notes,
+            "backtest": js(p.backtest, exclude={"points"}) if p.backtest else {"unavailable": p.backtest_note},
+            "grid": js(p.grid) if p.grid else None,
+            "sensitivities": js(p.sensitivities) if p.sensitivities else None}
 
 
 class TerminalService:
@@ -265,6 +372,8 @@ class TerminalService:
             answers, reading = await routing, None
         else:
             answers, reading = await asyncio.gather(routing, self._read_request(req))
+        if reading is not None:
+            reading = self._solve_on_shown_product(req, reading, named)
         edits: list[EditResult] = []
         if reading and reading.edits:
             # Valeurs ajoutées à un panier : historiques complets récupérés avant le recalcul (spec basket-analytics).
@@ -361,12 +470,19 @@ class TerminalService:
         if structuring and (basket or underlying) is not None:
             yield {"type": "data_fetching", "key": "product", "label": "Simulation du produit", "status": "started"}
             built = basket or underlying
+            if reading is not None and reading.product_solve is not None:
+                solved, message = await asyncio.to_thread(self._solved_params, built, product_params,
+                                                          reading.product_solve)
+                product_params = solved or product_params
+                basket_notes.append(f"Résolution : {message}.")
             product = await asyncio.to_thread(self._product, built, product_params,
                                               basket.basket_id if basket else None, product_id_of(built.basket_id))
             yield {"type": "data_fetching", "key": "product", "label": "Simulation du produit",
                    "status": "failed" if isinstance(product, str) else "done"}
             if isinstance(product, str):
                 basket_notes.append(f"Produit non simulé : {product}.")
+            elif product.backtest_note:
+                basket_notes.append(f"Backtest absent : {product.backtest_note}.")
 
         plan = await asyncio.to_thread(self.tools.fetch_plan, tickers, needs_financials, long_history)
         for task in plan:
@@ -513,6 +629,28 @@ class TerminalService:
             return active
         return [FALLBACK_AGENT.get(intent, "financial_analyst")]
 
+    @staticmethod
+    def _solve_on_shown_product(req: TerminalStreamRequest, reading: RequestReading,
+                                named: list[str]) -> RequestReading:
+        """Résolution lue comme une nouvelle demande alors qu'un seul produit est affiché et qu'aucun autre n'est
+        demandé (ni valeur citée, ni autre mécanisme) : elle porte sur ce produit, sans nouvelle analyse (spec
+        product-analytics, « Produit affiché »). Le modèle léger ne décide donc pas seul du panier visé."""
+        solve = reading.product_solve
+        if solve is None or named or reading.basket_params.include:
+            return reading
+        shown = [c for c in req.cards if c.type == "TermSheetCard" and c.content is not None]
+        if len(shown) != 1:
+            return reading
+        archetype = reading.product_params.archetype
+        if archetype is not None and archetype != (shown[0].content.get("params") or {}).get("archetype"):
+            return reading
+        changes = reading.product_params.model_copy(update={"archetype": None})
+        edit = CanvasEdit(card_id=shown[0].id, product_solve=solve,
+                          product=changes if changes.model_dump(exclude_none=True) else None)
+        others = [e for e in reading.edits if e.card_id != shown[0].id]
+        return reading.model_copy(update={"edits": [*others, edit], "product_solve": None,
+                                          "needs_new_analysis": False})
+
     def _named_tickers(self, req: TerminalStreamRequest) -> list[str]:
         """Valeurs citées en toutes lettres dans la demande ou apportées par une passerelle."""
         return self.tools.resolve_tickers((req.context.tickers if req.context else []) + self.tools.match_text(req.prompt))
@@ -530,17 +668,31 @@ class TerminalService:
         return cards
 
     async def _read_request(self, req: TerminalStreamRequest) -> RequestReading | None:
-        """Lecture de la demande face au canvas ; None si le modèle léger échoue (tour ordinaire)."""
+        """Lecture de la demande face au canvas, en trois appels parallèles au modèle léger (canvas, screening et
+        panier, produit structuré), fusionnés. Sans carte affichée, la partie canvas n'est pas demandée. Une partie qui
+        échoue garde ses valeurs par défaut ; None si toutes échouent (tour ordinaire)."""
         recent = "\n".join(f"{m.role}: {m.content}" for m in req.history[-4:])
         canvas = json.dumps(describe_canvas(self._canvas(req)), ensure_ascii=False)
         prompt = ((f"RECENT CONVERSATION:\n{recent}\n\n" if recent else "")
                   + f"CANVAS:\n{canvas}\n\nCOLUMNS:\n{json.dumps(COLUMN_LABELS, ensure_ascii=False)}\n\n"
                   + f"REQUEST:\n{req.prompt}")
-        try:
-            return await self.llm.structured("fast", READING_PROMPT, prompt, RequestReading)
-        except Exception as exc:  # noqa: BLE001 — sans lecture, le tour suit le routage ordinaire
-            log.info("Lecture de la demande indisponible : %r", exc)
+
+        async def part(system: str, output: type[BaseModel]) -> Any:
+            try:
+                return await self.llm.structured("fast", system, prompt, output)
+            except Exception as exc:  # noqa: BLE001 — sans cette partie, ses valeurs par défaut
+                log.info("Lecture de la demande (%s) indisponible : %r", output.__name__, exc)
+                return None
+
+        async def no_canvas() -> CanvasReading:
+            return CanvasReading()
+
+        canvas_part, screen, product = await asyncio.gather(
+            part(CANVAS_READING_PROMPT, CanvasReading) if req.cards else no_canvas(),
+            part(SCREEN_READING_PROMPT, ScreenReading), part(PRODUCT_READING_PROMPT, ProductReading))
+        if (canvas_part is None or not req.cards) and screen is None and product is None:
             return None
+        return merge_reading(canvas_part or CanvasReading(), screen or ScreenReading(), product or ProductReading())
 
     def _apply_edits(self, req: TerminalStreamRequest, edits: list[CanvasEdit]) -> list[EditResult]:
         """Applique les modifications aux cartes du canvas (bloquant : lit le cache dans un thread)."""
@@ -554,10 +706,11 @@ class TerminalService:
                 results.append(EditResult(edit.card_id, edit.card_id, None,
                                           notes=[f"carte « {edit.card_id} » introuvable sur le canvas"]))
                 continue
-            if card.type in PRODUCT_CARD_TYPES and edit.product is not None and not edit.remove_card:
+            if (card.type in PRODUCT_CARD_TYPES and not edit.remove_card
+                    and (edit.product is not None or edit.product_solve is not None)):
                 if card.product_id not in adjusted:
                     adjusted.add(card.product_id)
-                    results += self._product_edits(canvas, card, edit.product)
+                    results += self._product_edits(canvas, card, edit.product or ProductParams(), edit.product_solve)
                 continue
             rebuilt: list[BasketFacts] = []
 
@@ -589,20 +742,36 @@ class TerminalService:
         changes = term_changes(card.params, product.result.terms) or ["recalculé"]
         out = []
         for c in shown:
+            if c.type not in fresh:  # analyse devenue incalculable (backtest sur un historique trop court)
+                out.append(EditResult(c.id, c.title, None, changes=[f"retirée, {product.backtest_note}"]))
+                continue
             new = fresh[c.type].model_copy(update={"pinned": c.pinned, "density": c.density, "priority": c.priority})
             out.append(EditResult(c.id, c.title, new, changes=changes if c.type == "TermSheetCard" else ["recalculée"],
                                   notes=product.notes if c.type == "TermSheetCard" else []))
         return out
 
-    def _product_edits(self, canvas: list[TerminalCard], card: TerminalCard, changes: ProductParams) -> list[EditResult]:
-        """Ajustement d'un produit affiché : paramètres fusionnés, puis recalcul. Changer de mécanisme remet les
-        défauts du nouveau mécanisme pour les paramètres non donnés."""
+    def _product_edits(self, canvas: list[TerminalCard], card: TerminalCard, changes: ProductParams,
+                       request: ProductSolve | None = None) -> list[EditResult]:
+        """Ajustement d'un produit affiché : paramètres fusionnés, éventuelle résolution, puis recalcul. Changer de
+        mécanisme remet les défauts du nouveau mécanisme pour les paramètres non donnés. Une résolution sans objet ou
+        hors d'atteinte laisse les cartes inchangées, avec son motif."""
         current = explicit_params(card.params)
         given = changes.model_dump(exclude_none=True)
         if changes.archetype and changes.archetype != card.params.archetype:
             current = ProductParams(archetype=changes.archetype, basket_mode=current.basket_mode)
         merged = ProductParams(**{**current.model_dump(exclude_none=True), **given})
-        return self._rebuilt_product(canvas, card, merged)
+        if request is None:
+            return self._rebuilt_product(canvas, card, merged)
+        built = self.tools.build_basket(card.subjects, card.basket_id or slug("basket", *card.subjects))
+        solved, message = self._solved_params(built, merged, request)
+        if solved is None:
+            terms = next((c for c in canvas if c.type == "TermSheetCard" and c.product_id == card.product_id), card)
+            return [EditResult(terms.id, terms.title, terms, notes=[message])]
+        out = self._rebuilt_product(canvas, card, solved, built)
+        for r in out:
+            if r.card is not None and r.card.type == "TermSheetCard":
+                r.changes.append(message)
+        return out
 
     def _basket_product_edits(self, canvas: list[TerminalCard], basket_id: str,
                               built: BasketFacts | None) -> list[EditResult]:
@@ -749,7 +918,51 @@ class TerminalService:
             return market
         if market.rate.note:
             notes.append(market.rate.note)
-        return ProductFacts(product_id, basket_id, structure(terms, market.inputs), market, notes)
+        result = structure(terms, market.inputs)
+        # Analyses (spec product-analytics) : mêmes trajectoires que la term sheet, coupon de référence de la term sheet.
+        stats = result.stats
+        reference = (stats.fair_participation_pct if terms.archetype == "capital_protected_note"
+                     else stats.reference_coupon_pct) or 0.0
+        rates = self.tools.product_rates(market.rate.currency, ANALYSIS_MONTHS)
+        found = self.tools.product_closes(built)
+        tested = found if isinstance(found, str) else backtest(terms, *found, reference, stats)
+        return ProductFacts(product_id, basket_id, result, market, notes,
+                            grid=pricing_grid(terms, market.inputs, rates),
+                            sensitivities=sensitivities(terms, market.inputs, reference),
+                            backtest=None if isinstance(tested, str) else tested,
+                            backtest_note=tested if isinstance(tested, str) else None)
+
+    def _solved_params(self, built: BasketFacts, params: ProductParams,
+                       request: ProductSolve) -> tuple[ProductParams | None, str]:
+        """Résolution (spec product-analytics) : les paramètres du produit à la valeur trouvée, au coupon cible, et
+        la phrase de la réponse ; None et le motif si le paramètre est sans objet ou la cible hors d'atteinte."""
+        terms, _ = resolve_terms(params, len(built.analysis.rows))
+        parameter = request.parameter or default_parameter(terms)
+        refusal = solve_refusal(terms, parameter)
+        if refusal:
+            return None, refusal
+        market = self.tools.product_market(built, terms.maturity_months)
+        if isinstance(market, str):
+            return None, f"produit non simulé : {market}"
+        rates = self.tools.product_rates(market.rate.currency, ANALYSIS_MONTHS)
+        found = solve(terms, market.inputs, rates, parameter, request.target_pct)
+        label = FIELD_LABELS[parameter]
+        measure = "participation au pair" if found.measure == "participation" else "coupon au pair"
+        target = f"{request.target_pct:g} %".replace(".", ",")  # la cible telle que donnée
+        if found.value is None:
+            span = f"{term_value(parameter, found.low)} à {term_value(parameter, found.high)}"
+            if found.best_value is None:
+                return None, f"cible de {target} hors d'atteinte : aucun {measure} positif, {label} de {span}"
+            return None, (f"cible de {target} hors d'atteinte en jouant sur {label} ({span}) : {measure} de "
+                          f"{_pct_text(found.best_fair_pct)} au plus, avec {label} à "
+                          f"{term_value(parameter, found.best_value)}")
+        value = int(found.value) if parameter == "maturity_months" else found.value
+        update: dict = {parameter: value}
+        if terms.archetype in COUPON_ARCHETYPES:
+            update["coupon_rate_annual_pct"] = request.target_pct
+        return (params.model_copy(update=update),
+                f"{label} : {term_value(parameter, value)}, {measure} de {_pct_text(found.fair_pct)} pour une "
+                f"cible de {target}")
 
     async def _fetch_events(self, plan: list) -> AsyncIterator[Event]:
         for task in plan:

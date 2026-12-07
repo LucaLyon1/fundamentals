@@ -31,7 +31,7 @@ _Aucune._ Les cartes, la sélection et l'ajustement existants de `product-struct
 - **Prérequis** : `add-product-structurer` archivé (sa spec `product-structurer` devient la base de celle-ci).
 - **Backend** :
   - nouveau module pur `backend/app/product_analytics.py` (numpy) : backtest, grille, solveur, sensibilités ;
-  - `structurer.py` : la simulation garde aussi le minimum du panier par période (barrière américaine sur la grille et le solveur) ; rien d'autre ne change ;
+  - `structurer.py` : la simulation garde aussi le minimum cumulé du panier à chaque observation (barrière américaine sur la grille et le solveur) ; rien d'autre ne change ;
   - `terminal_tools.py` : clôtures quotidiennes du panier alignées sur les dates communes, lues dans l'historique complet en cache ;
   - `terminal_service.py` et `terminal_edit.py` : calcul des analyses avec le produit, demande de résolution (`productSolve`), remplacement sur place ;
   - `terminal_ui.py` : trois cartes, sélection et ordre du canvas ;

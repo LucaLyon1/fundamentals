@@ -1,0 +1,1422 @@
+{
+ "phoenix": [
+  {
+   "id": "product-nvda-amd-msft-backtest",
+   "title": "Backtest historique",
+   "priority": 0.0,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:cotation",
+     "yahoo:history"
+    ],
+    "asOf": "2026-11-27T12:00:00Z",
+    "stale": true
+   },
+   "subjects": [
+    "NVDA",
+    "AMD",
+    "MSFT"
+   ],
+   "productId": "product-nvda-amd-msft",
+   "basketId": "basket-nvda-amd-msft",
+   "params": {
+    "archetype": "autocall_phoenix",
+    "basketMode": "worst_of",
+    "maturityMonths": 36,
+    "observationFrequency": "quarterly",
+    "autocallBarrierPct": 100.0,
+    "autocallStepDownPct": 0.0,
+    "couponBarrierPct": 70.0,
+    "memoryCoupon": true,
+    "protectionBarrierPct": 60.0,
+    "barrierObservation": "european",
+    "couponRateAnnualPct": null,
+    "capitalProtectionFloorPct": null,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "observation_frequency",
+     "autocall_barrier_pct",
+     "autocall_step_down_pct",
+     "coupon_barrier_pct",
+     "memory_coupon",
+     "protection_barrier_pct",
+     "barrier_observation"
+    ]
+   },
+   "disclaimer": "Performances passées, qui ne préjugent pas des performances futures. Panier d'aujourd'hui : les valeurs disparues n'y figurent pas (biais du survivant). Lancements hebdomadaires qui se chevauchent et ne sont pas indépendants. Coupon d'aujourd'hui appliqué au passé.",
+   "type": "BacktestCard",
+   "backtest": {
+    "referencePct": 19.07980726375843,
+    "measure": "coupon",
+    "launches": 79,
+    "firstLaunch": "2022-05-30",
+    "lastLaunch": "2023-11-27",
+    "observations": [
+     {
+      "index": 1,
+      "month": 3,
+      "maturity": false,
+      "frequency": 3.79746835443038
+     },
+     {
+      "index": 2,
+      "month": 6,
+      "maturity": false,
+      "frequency": 0.0
+     },
+     {
+      "index": 3,
+      "month": 9,
+      "maturity": false,
+      "frequency": 0.0
+     },
+     {
+      "index": 4,
+      "month": 12,
+      "maturity": false,
+      "frequency": 0.0
+     },
+     {
+      "index": 5,
+      "month": 15,
+      "maturity": false,
+      "frequency": 0.0
+     },
+     {
+      "index": 6,
+      "month": 18,
+      "maturity": false,
+      "frequency": 0.0
+     },
+     {
+      "index": 7,
+      "month": 21,
+      "maturity": false,
+      "frequency": 0.0
+     },
+     {
+      "index": 8,
+      "month": 24,
+      "maturity": false,
+      "frequency": 0.0
+     },
+     {
+      "index": 9,
+      "month": 27,
+      "maturity": false,
+      "frequency": 0.0
+     },
+     {
+      "index": 10,
+      "month": 30,
+      "maturity": false,
+      "frequency": 0.0
+     },
+     {
+      "index": 11,
+      "month": 33,
+      "maturity": false,
+      "frequency": 0.0
+     },
+     {
+      "index": 12,
+      "month": 36,
+      "maturity": true,
+      "frequency": 96.20253164556962
+     }
+    ],
+    "earlyRecallFrequency": 3.79746835443038,
+    "maturityFrequency": 96.20253164556962,
+    "lossFrequency": 81.0126582278481,
+    "meanLossPct": 52.54778253512241,
+    "worstTotalPct": 47.6907436296507,
+    "worstLaunch": "2022-07-25",
+    "meanLifeYears": 2.8955696202531644,
+    "meanAnnualReturnPct": -5.435143638456142,
+    "comparison": {
+     "earlyRecallSimulated": 35.52,
+     "earlyRecallHistorical": 3.79746835443038,
+     "lossSimulated": 39.160000000000004,
+     "lossHistorical": 81.0126582278481,
+     "lifeSimulated": 2.2509,
+     "lifeHistorical": 2.8955696202531644
+    },
+    "points": [
+     {
+      "launch": "2022-05-30",
+      "totalPct": 56.3197208171146,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-06-06",
+      "totalPct": 55.39598701594262,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-06-13",
+      "totalPct": 56.15219210722165,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-06-20",
+      "totalPct": 54.39513675047826,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-06-27",
+      "totalPct": 71.2534001403464,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-07-04",
+      "totalPct": 74.40039082293546,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-07-11",
+      "totalPct": 71.78466263723038,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-07-18",
+      "totalPct": 69.03133012714432,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-07-25",
+      "totalPct": 47.6907436296507,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-08-01",
+      "totalPct": 54.0656708473542,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-08-08",
+      "totalPct": 49.10833830410274,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-08-15",
+      "totalPct": 47.83391114957428,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-08-22",
+      "totalPct": 49.234967004749095,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-08-29",
+      "totalPct": 49.884108160213,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-09-05",
+      "totalPct": 50.72351057024266,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-09-12",
+      "totalPct": 52.27258712064437,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-09-19",
+      "totalPct": 57.60220138836046,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-09-26",
+      "totalPct": 61.26361240599247,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-10-03",
+      "totalPct": 58.521130208165296,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-10-10",
+      "totalPct": 60.921403470413075,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-10-17",
+      "totalPct": 80.14903224752922,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-10-24",
+      "totalPct": 63.35164582744185,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-10-31",
+      "totalPct": 65.89025408174749,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-11-07",
+      "totalPct": 62.657264969974605,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-11-14",
+      "totalPct": 57.48822687754531,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-11-21",
+      "totalPct": 61.38184378605328,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-11-28",
+      "totalPct": 62.47818723751898,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-12-05",
+      "totalPct": 57.49263390719972,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-12-12",
+      "totalPct": 64.7869291417031,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-12-19",
+      "totalPct": 64.90591164266507,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2022-12-26",
+      "totalPct": 63.34255655884254,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-01-02",
+      "totalPct": 76.81169203993134,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-01-09",
+      "totalPct": 79.28774602431795,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-01-16",
+      "totalPct": 81.6569890318509,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-01-23",
+      "totalPct": 77.68358320292405,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-01-30",
+      "totalPct": 71.02226626335859,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-02-06",
+      "totalPct": 69.86608329957613,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-02-13",
+      "totalPct": 68.95248174979919,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-02-20",
+      "totalPct": 66.3947976143578,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-02-27",
+      "totalPct": 62.99716458081065,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-03-06",
+      "totalPct": 62.14485284933825,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-03-13",
+      "totalPct": 52.22658571992429,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-03-20",
+      "totalPct": 63.69234694987223,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-03-27",
+      "totalPct": 63.15888468195335,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-04-03",
+      "totalPct": 48.0458473971259,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-04-10",
+      "totalPct": 61.859834254311735,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-04-17",
+      "totalPct": 61.4352093386501,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-04-24",
+      "totalPct": 55.104020078507844,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-05-01",
+      "totalPct": 63.534956511522665,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-05-08",
+      "totalPct": 62.09045101376498,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-05-15",
+      "totalPct": 61.27316338445047,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-05-22",
+      "totalPct": 93.08314866908333,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-05-29",
+      "totalPct": 92.75182965520844,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-06-05",
+      "totalPct": 95.00776476889224,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-06-12",
+      "totalPct": 97.25473012106173,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-06-19",
+      "totalPct": 95.7693038636578,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-06-26",
+      "totalPct": 95.35079843214355,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-07-03",
+      "totalPct": 96.5841116369737,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-07-10",
+      "totalPct": 97.287511330717,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-07-17",
+      "totalPct": 94.91202478973858,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-07-24",
+      "totalPct": 92.63085076578007,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-07-31",
+      "totalPct": 97.05537747874172,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-08-07",
+      "totalPct": 100.08754244191654,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-08-14",
+      "totalPct": 101.8945998464122,
+      "outcome": "loss"
+     },
+     {
+      "launch": "2023-08-21",
+      "totalPct": 142.92956634345646,
+      "outcome": "matured"
+     },
+     {
+      "launch": "2023-08-28",
+      "totalPct": 142.92956634345646,
+      "outcome": "matured"
+     },
+     {
+      "launch": "2023-09-04",
+      "totalPct": 157.23942179127528,
+      "outcome": "matured"
+     },
+     {
+      "launch": "2023-09-11",
+      "totalPct": 157.23942179127528,
+      "outcome": "matured"
+     },
+     {
+      "launch": "2023-09-18",
+      "totalPct": 104.7699518159396,
+      "outcome": "called"
+     },
+     {
+      "launch": "2023-09-25",
+      "totalPct": 104.7699518159396,
+      "outcome": "called"
+     },
+     {
+      "launch": "2023-10-02",
+      "totalPct": 142.92956634345646,
+      "outcome": "matured"
+     },
+     {
+      "launch": "2023-10-09",
+      "totalPct": 142.92956634345646,
+      "outcome": "matured"
+     },
+     {
+      "launch": "2023-10-16",
+      "totalPct": 142.92956634345646,
+      "outcome": "matured"
+     },
+     {
+      "launch": "2023-10-23",
+      "totalPct": 142.92956634345646,
+      "outcome": "matured"
+     },
+     {
+      "launch": "2023-10-30",
+      "totalPct": 142.92956634345646,
+      "outcome": "matured"
+     },
+     {
+      "launch": "2023-11-06",
+      "totalPct": 104.7699518159396,
+      "outcome": "called"
+     },
+     {
+      "launch": "2023-11-13",
+      "totalPct": 138.15961452751685,
+      "outcome": "matured"
+     },
+     {
+      "launch": "2023-11-20",
+      "totalPct": 138.15961452751685,
+      "outcome": "matured"
+     },
+     {
+      "launch": "2023-11-27",
+      "totalPct": 138.15961452751685,
+      "outcome": "matured"
+     }
+    ]
+   }
+  },
+  {
+   "id": "product-nvda-amd-msft-grid",
+   "title": "Coupon au pair par barrière et maturité",
+   "priority": 0.0,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:cotation",
+     "yahoo:history"
+    ],
+    "asOf": "2026-11-27T12:00:00Z",
+    "stale": true
+   },
+   "subjects": [
+    "NVDA",
+    "AMD",
+    "MSFT"
+   ],
+   "productId": "product-nvda-amd-msft",
+   "basketId": "basket-nvda-amd-msft",
+   "params": {
+    "archetype": "autocall_phoenix",
+    "basketMode": "worst_of",
+    "maturityMonths": 36,
+    "observationFrequency": "quarterly",
+    "autocallBarrierPct": 100.0,
+    "autocallStepDownPct": 0.0,
+    "couponBarrierPct": 70.0,
+    "memoryCoupon": true,
+    "protectionBarrierPct": 60.0,
+    "barrierObservation": "european",
+    "couponRateAnnualPct": null,
+    "capitalProtectionFloorPct": null,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "observation_frequency",
+     "autocall_barrier_pct",
+     "autocall_step_down_pct",
+     "coupon_barrier_pct",
+     "memory_coupon",
+     "protection_barrier_pct",
+     "barrier_observation"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "PricingGridCard",
+   "grid": {
+    "measure": "coupon",
+    "rowParam": "protection_barrier_pct",
+    "rows": [
+     50.0,
+     55.0,
+     60.0,
+     65.0,
+     70.0
+    ],
+    "maturities": [
+     12,
+     24,
+     36,
+     48,
+     60
+    ],
+    "cells": [
+     [
+      {
+       "fairPct": 6.518824881493478,
+       "lossProbability": 3.8
+      },
+      {
+       "fairPct": 11.806553016300416,
+       "lossProbability": 15.2
+      },
+      {
+       "fairPct": 14.830488785844455,
+       "lossProbability": 25.0
+      },
+      {
+       "fairPct": 16.03436057683935,
+       "lossProbability": 31.06
+      },
+      {
+       "fairPct": 16.763448211368214,
+       "lossProbability": 35.839999999999996
+      }
+     ],
+     [
+      {
+       "fairPct": 8.979810643158663,
+       "lossProbability": 7.5600000000000005
+      },
+      {
+       "fairPct": 14.629777943543779,
+       "lossProbability": 22.18
+      },
+      {
+       "fairPct": 17.05884024422359,
+       "lossProbability": 32.04
+      },
+      {
+       "fairPct": 17.71208485937768,
+       "lossProbability": 37.4
+      },
+      {
+       "fairPct": 17.858178056565198,
+       "lossProbability": 40.58
+      }
+     ],
+     [
+      {
+       "fairPct": 12.573310500371813,
+       "lossProbability": 13.700000000000001
+      },
+      {
+       "fairPct": 17.48216657039541,
+       "lossProbability": 30.04
+      },
+      {
+       "fairPct": 19.07980726375843,
+       "lossProbability": 39.160000000000004
+      },
+      {
+       "fairPct": 18.920739707429394,
+       "lossProbability": 42.480000000000004
+      },
+      {
+       "fairPct": 18.71687347895199,
+       "lossProbability": 44.74
+      }
+     ],
+     [
+      {
+       "fairPct": 16.461503768611202,
+       "lossProbability": 21.18
+      },
+      {
+       "fairPct": 20.058421243004787,
+       "lossProbability": 38.080000000000005
+      },
+      {
+       "fairPct": 20.57877684992282,
+       "lossProbability": 45.16
+      },
+      {
+       "fairPct": 19.909043851594262,
+       "lossProbability": 47.199999999999996
+      },
+      {
+       "fairPct": 19.426294016706887,
+       "lossProbability": 48.64
+      }
+     ],
+     [
+      {
+       "fairPct": 21.192419054200176,
+       "lossProbability": 31.740000000000002
+      },
+      {
+       "fairPct": 22.046985768143898,
+       "lossProbability": 45.24
+      },
+      {
+       "fairPct": 21.63520012540689,
+       "lossProbability": 50.019999999999996
+      },
+      {
+       "fairPct": 20.639084333759754,
+       "lossProbability": 51.2
+      },
+      {
+       "fairPct": 19.882416988992688,
+       "lossProbability": 51.519999999999996
+      }
+     ]
+    ],
+    "productRow": 60.0,
+    "productMaturity": 36
+   }
+  },
+  {
+   "id": "product-nvda-amd-msft-sensitivity",
+   "title": "Sensibilités du coupon au pair",
+   "priority": 0.0,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:cotation",
+     "yahoo:history"
+    ],
+    "asOf": "2026-11-27T12:00:00Z",
+    "stale": true
+   },
+   "subjects": [
+    "NVDA",
+    "AMD",
+    "MSFT"
+   ],
+   "productId": "product-nvda-amd-msft",
+   "basketId": "basket-nvda-amd-msft",
+   "params": {
+    "archetype": "autocall_phoenix",
+    "basketMode": "worst_of",
+    "maturityMonths": 36,
+    "observationFrequency": "quarterly",
+    "autocallBarrierPct": 100.0,
+    "autocallStepDownPct": 0.0,
+    "couponBarrierPct": 70.0,
+    "memoryCoupon": true,
+    "protectionBarrierPct": 60.0,
+    "barrierObservation": "european",
+    "couponRateAnnualPct": null,
+    "capitalProtectionFloorPct": null,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "observation_frequency",
+     "autocall_barrier_pct",
+     "autocall_step_down_pct",
+     "coupon_barrier_pct",
+     "memory_coupon",
+     "protection_barrier_pct",
+     "barrier_observation"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "SensitivityCard",
+   "sensitivities": {
+    "measure": "coupon",
+    "referencePct": 19.07980726375843,
+    "centralFairPct": 19.07980726375843,
+    "centralValuePct": 100.0,
+    "rows": [
+     {
+      "id": "correlation_down",
+      "label": "Corrélations − 10 points",
+      "fairPct": 19.322627106019464,
+      "fairChange": 0.24281984226103503,
+      "valuePct": 99.6525700670066,
+      "valueChange": -0.34742993299340696
+     },
+     {
+      "id": "correlation_up",
+      "label": "Corrélations + 10 points",
+      "fairPct": 18.60462956407081,
+      "fairChange": -0.47517769968762025,
+      "valuePct": 100.62682604001083,
+      "valueChange": 0.6268260400108261
+     },
+     {
+      "id": "vol_down",
+      "label": "Volatilités − 2 points",
+      "fairPct": 16.299856778874144,
+      "fairChange": -2.779950484884285,
+      "valuePct": 104.01281897249737,
+      "valueChange": 4.012818972497371
+     },
+     {
+      "id": "vol_up",
+      "label": "Volatilités + 2 points",
+      "fairPct": 21.939271679084563,
+      "fairChange": 2.8594644153261335,
+      "valuePct": 96.25526760873043,
+      "valueChange": -3.744732391269565
+     },
+     {
+      "id": "dividend_down",
+      "label": "Dividendes − 0,5 point",
+      "fairPct": 19.07980726375843,
+      "fairChange": 0.0,
+      "valuePct": 100.0,
+      "valueChange": 0.0
+     },
+     {
+      "id": "dividend_up",
+      "label": "Dividendes + 0,5 point",
+      "fairPct": 19.820066419422613,
+      "fairChange": 0.7402591556641838,
+      "valuePct": 98.9907095375211,
+      "valueChange": -1.0092904624789014
+     }
+    ],
+    "underlyings": [
+     {
+      "ticker": "MSFT",
+      "fairChange": 0.9762252694972879
+     },
+     {
+      "ticker": "NVDA",
+      "fairChange": 0.9688191791085075
+     },
+     {
+      "ticker": "AMD",
+      "fairChange": 0.8902926621846952
+     }
+    ],
+    "driver": "MSFT"
+   }
+  }
+ ],
+ "brc": [
+  {
+   "id": "product-nvda-grid",
+   "title": "Coupon au pair par barrière et maturité",
+   "priority": 0.0,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:cotation",
+     "yahoo:history"
+    ],
+    "asOf": "2026-11-27T12:00:00Z",
+    "stale": true
+   },
+   "subjects": [
+    "NVDA"
+   ],
+   "productId": "product-nvda",
+   "basketId": null,
+   "params": {
+    "archetype": "barrier_reverse_convertible",
+    "basketMode": "single",
+    "maturityMonths": 12,
+    "observationFrequency": "quarterly",
+    "autocallBarrierPct": null,
+    "autocallStepDownPct": null,
+    "couponBarrierPct": null,
+    "memoryCoupon": null,
+    "protectionBarrierPct": 60.0,
+    "barrierObservation": "european",
+    "couponRateAnnualPct": null,
+    "capitalProtectionFloorPct": null,
+    "defaults": [
+     "basket_mode",
+     "observation_frequency",
+     "protection_barrier_pct",
+     "barrier_observation"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "PricingGridCard",
+   "grid": {
+    "measure": "coupon",
+    "rowParam": "protection_barrier_pct",
+    "rows": [
+     50.0,
+     55.0,
+     60.0,
+     65.0,
+     70.0
+    ],
+    "maturities": [
+     12,
+     24,
+     36,
+     48,
+     60
+    ],
+    "cells": [
+     [
+      {
+       "fairPct": 3.5541875226194692,
+       "lossProbability": 1.08
+      },
+      {
+       "fairPct": 4.653392051414264,
+       "lossProbability": 6.0
+      },
+      {
+       "fairPct": 5.100994477812075,
+       "lossProbability": 11.08
+      },
+      {
+       "fairPct": 5.208122338031632,
+       "lossProbability": 15.28
+      },
+      {
+       "fairPct": 5.183620372278191,
+       "lossProbability": 18.6
+      }
+     ],
+     [
+      {
+       "fairPct": 4.164626783921495,
+       "lossProbability": 2.3800000000000003
+      },
+      {
+       "fairPct": 5.335043409769209,
+       "lossProbability": 8.94
+      },
+      {
+       "fairPct": 5.664107877942835,
+       "lossProbability": 14.799999999999999
+      },
+      {
+       "fairPct": 5.66195031080483,
+       "lossProbability": 19.32
+      },
+      {
+       "fairPct": 5.542934748147722,
+       "lossProbability": 22.66
+      }
+     ],
+     [
+      {
+       "fairPct": 5.087367375033957,
+       "lossProbability": 4.58
+      },
+      {
+       "fairPct": 6.095469868622849,
+       "lossProbability": 12.620000000000001
+      },
+      {
+       "fairPct": 6.201796820012623,
+       "lossProbability": 18.759999999999998
+      },
+      {
+       "fairPct": 6.058320317827802,
+       "lossProbability": 23.28
+      },
+      {
+       "fairPct": 5.899273267388489,
+       "lossProbability": 27.16
+      }
+     ],
+     [
+      {
+       "fairPct": 6.375833850467098,
+       "lossProbability": 8.06
+      },
+      {
+       "fairPct": 6.929856079599407,
+       "lossProbability": 17.2
+      },
+      {
+       "fairPct": 6.709861131783864,
+       "lossProbability": 22.98
+      },
+      {
+       "fairPct": 6.398449163877849,
+       "lossProbability": 27.12
+      },
+      {
+       "fairPct": 6.192146878627781,
+       "lossProbability": 31.34
+      }
+     ],
+     [
+      {
+       "fairPct": 7.894984735809896,
+       "lossProbability": 12.8
+      },
+      {
+       "fairPct": 7.64962277915488,
+       "lossProbability": 21.740000000000002
+      },
+      {
+       "fairPct": 7.170958060986458,
+       "lossProbability": 27.42
+      },
+      {
+       "fairPct": 6.711048940879043,
+       "lossProbability": 31.180000000000003
+      },
+      {
+       "fairPct": 6.415030731179028,
+       "lossProbability": 35.02
+      }
+     ]
+    ],
+    "productRow": 60.0,
+    "productMaturity": 12
+   }
+  },
+  {
+   "id": "product-nvda-sensitivity",
+   "title": "Sensibilités du coupon au pair",
+   "priority": 0.0,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:cotation",
+     "yahoo:history"
+    ],
+    "asOf": "2026-11-27T12:00:00Z",
+    "stale": true
+   },
+   "subjects": [
+    "NVDA"
+   ],
+   "productId": "product-nvda",
+   "basketId": null,
+   "params": {
+    "archetype": "barrier_reverse_convertible",
+    "basketMode": "single",
+    "maturityMonths": 12,
+    "observationFrequency": "quarterly",
+    "autocallBarrierPct": null,
+    "autocallStepDownPct": null,
+    "couponBarrierPct": null,
+    "memoryCoupon": null,
+    "protectionBarrierPct": 60.0,
+    "barrierObservation": "european",
+    "couponRateAnnualPct": null,
+    "capitalProtectionFloorPct": null,
+    "defaults": [
+     "basket_mode",
+     "observation_frequency",
+     "protection_barrier_pct",
+     "barrier_observation"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "SensitivityCard",
+   "sensitivities": {
+    "measure": "coupon",
+    "referencePct": 5.087367375033957,
+    "centralFairPct": 5.087367375033957,
+    "centralValuePct": 100.0,
+    "rows": [
+     {
+      "id": "correlation_down",
+      "label": "Corrélations − 10 points",
+      "fairPct": 5.087367375033957,
+      "fairChange": 0.0,
+      "valuePct": 100.0,
+      "valueChange": 0.0
+     },
+     {
+      "id": "correlation_up",
+      "label": "Corrélations + 10 points",
+      "fairPct": 5.087367375033957,
+      "fairChange": 0.0,
+      "valuePct": 100.0,
+      "valueChange": 0.0
+     },
+     {
+      "id": "vol_down",
+      "label": "Volatilités − 2 points",
+      "fairPct": 4.53494052141904,
+      "fairChange": -0.5524268536149171,
+      "valuePct": 100.5423333835321,
+      "valueChange": 0.542333383532096
+     },
+     {
+      "id": "vol_up",
+      "label": "Volatilités + 2 points",
+      "fairPct": 5.768829052647817,
+      "fairChange": 0.6814616776138598,
+      "valuePct": 99.33098940620036,
+      "valueChange": -0.6690105937996407
+     },
+     {
+      "id": "dividend_down",
+      "label": "Dividendes − 0,5 point",
+      "fairPct": 5.087367375033957,
+      "fairChange": 0.0,
+      "valuePct": 100.0,
+      "valueChange": 0.0
+     },
+     {
+      "id": "dividend_up",
+      "label": "Dividendes + 0,5 point",
+      "fairPct": 5.2264926794663955,
+      "fairChange": 0.1391253044324383,
+      "valuePct": 99.86341667391069,
+      "valueChange": -0.13658332608930834
+     }
+    ],
+    "underlyings": [],
+    "driver": null
+   }
+  }
+ ],
+ "note": [
+  {
+   "id": "product-nvda-amd-msft-grid",
+   "title": "Participation au pair par plancher et maturité",
+   "priority": 0.0,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:cotation",
+     "yahoo:history"
+    ],
+    "asOf": "2026-11-27T12:00:00Z",
+    "stale": true
+   },
+   "subjects": [
+    "NVDA",
+    "AMD",
+    "MSFT"
+   ],
+   "productId": "product-nvda-amd-msft",
+   "basketId": "basket-nvda-amd-msft",
+   "params": {
+    "archetype": "capital_protected_note",
+    "basketMode": "worst_of",
+    "maturityMonths": 60,
+    "observationFrequency": null,
+    "autocallBarrierPct": null,
+    "autocallStepDownPct": null,
+    "couponBarrierPct": null,
+    "memoryCoupon": null,
+    "protectionBarrierPct": null,
+    "barrierObservation": null,
+    "couponRateAnnualPct": null,
+    "capitalProtectionFloorPct": 100.0,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "capital_protection_floor_pct"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "PricingGridCard",
+   "grid": {
+    "measure": "participation",
+    "rowParam": "capital_protection_floor_pct",
+    "rows": [
+     80.0,
+     85.0,
+     90.0,
+     95.0,
+     100.0
+    ],
+    "maturities": [
+     36,
+     48,
+     60,
+     72,
+     84
+    ],
+    "cells": [
+     [
+      {
+       "fairPct": 1686.012722135574,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1663.5118755439128,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1678.1327848002784,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1713.4005966424336,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1762.667775847095,
+       "lossProbability": 100.0
+      }
+     ],
+     [
+      {
+       "fairPct": 1398.028914332472,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1407.9870134758305,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1444.5878528329624,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1495.9928297375238,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1557.646266327674,
+       "lossProbability": 100.0
+      }
+     ],
+     [
+      {
+       "fairPct": 1110.0451065293698,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1152.4621514077473,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1211.0429208656471,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1278.5850628326123,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1352.6247568082554,
+       "lossProbability": 100.0
+      }
+     ],
+     [
+      {
+       "fairPct": 822.0612987262679,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 896.9372893396652,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 977.4979888983295,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1061.1772959277005,
+       "lossProbability": 100.0
+      },
+      {
+       "fairPct": 1147.6032472888353,
+       "lossProbability": 100.0
+      }
+     ],
+     [
+      {
+       "fairPct": 534.0774909231641,
+       "lossProbability": 0.0
+      },
+      {
+       "fairPct": 641.4124272715829,
+       "lossProbability": 0.0
+      },
+      {
+       "fairPct": 743.9530569310143,
+       "lossProbability": 0.0
+      },
+      {
+       "fairPct": 843.7695290227908,
+       "lossProbability": 0.0
+      },
+      {
+       "fairPct": 942.5817377694158,
+       "lossProbability": 0.0
+      }
+     ]
+    ],
+    "productRow": 100.0,
+    "productMaturity": 60
+   }
+  },
+  {
+   "id": "product-nvda-amd-msft-sensitivity",
+   "title": "Sensibilités de la participation au pair",
+   "priority": 0.0,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:cotation",
+     "yahoo:history"
+    ],
+    "asOf": "2026-11-27T12:00:00Z",
+    "stale": true
+   },
+   "subjects": [
+    "NVDA",
+    "AMD",
+    "MSFT"
+   ],
+   "productId": "product-nvda-amd-msft",
+   "basketId": "basket-nvda-amd-msft",
+   "params": {
+    "archetype": "capital_protected_note",
+    "basketMode": "worst_of",
+    "maturityMonths": 60,
+    "observationFrequency": null,
+    "autocallBarrierPct": null,
+    "autocallStepDownPct": null,
+    "couponBarrierPct": null,
+    "memoryCoupon": null,
+    "protectionBarrierPct": null,
+    "barrierObservation": null,
+    "couponRateAnnualPct": null,
+    "capitalProtectionFloorPct": 100.0,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "capital_protection_floor_pct"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "SensitivityCard",
+   "sensitivities": {
+    "measure": "participation",
+    "referencePct": 743.9530569310143,
+    "centralFairPct": 743.9530569310143,
+    "centralValuePct": 100.0,
+    "rows": [
+     {
+      "id": "correlation_down",
+      "label": "Corrélations − 10 points",
+      "fairPct": 1192.8009111410831,
+      "fairChange": 448.8478542100688,
+      "valuePct": 94.83000459334937,
+      "valueChange": -5.169995406650628
+     },
+     {
+      "id": "correlation_up",
+      "label": "Corrélations + 10 points",
+      "fairPct": 508.74320492292367,
+      "fairChange": -235.20985200809065,
+      "valuePct": 106.3520784512706,
+      "valueChange": 6.3520784512706
+     },
+     {
+      "id": "vol_down",
+      "label": "Volatilités − 2 points",
+      "fairPct": 708.0645612756881,
+      "fairChange": -35.88849565532621,
+      "valuePct": 100.69637209858736,
+      "valueChange": 0.6963720985873607
+     },
+     {
+      "id": "vol_up",
+      "label": "Volatilités + 2 points",
+      "fairPct": 782.2755469064214,
+      "fairChange": 38.32248997540705,
+      "valuePct": 99.32694131831572,
+      "valueChange": -0.6730586816842816
+     },
+     {
+      "id": "dividend_down",
+      "label": "Dividendes − 0,5 point",
+      "fairPct": 743.9530569310143,
+      "fairChange": 0.0,
+      "valuePct": 100.0,
+      "valueChange": 0.0
+     },
+     {
+      "id": "dividend_up",
+      "label": "Dividendes + 0,5 point",
+      "fairPct": 848.780099016863,
+      "fairChange": 104.82704208584869,
+      "valuePct": 98.30317478481538,
+      "valueChange": -1.6968252151846173
+     }
+    ],
+    "underlyings": [
+     {
+      "ticker": "AMD",
+      "fairChange": 14.049359896336
+     },
+     {
+      "ticker": "MSFT",
+      "fairChange": 12.56078034446773
+     },
+     {
+      "ticker": "NVDA",
+      "fairChange": 11.857296826491279
+     }
+    ],
+    "driver": "AMD"
+   }
+  }
+ ]
+}
