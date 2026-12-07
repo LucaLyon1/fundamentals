@@ -1,0 +1,1934 @@
+{
+ "phoenix": [
+  {
+   "id": "product-asml-as-sap-de-mc-pa-terms",
+   "title": "Autocall Phoenix worst-of · 3 ans",
+   "priority": 0.5,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:history",
+     "yahoo:cotation",
+     "fred"
+    ],
+    "asOf": "2026-12-04T07:00:00Z",
+    "stale": false
+   },
+   "subjects": [
+    "ASML.AS",
+    "SAP.DE",
+    "MC.PA"
+   ],
+   "productId": "product-asml-as-sap-de-mc-pa",
+   "basketId": "basket-asml-as-sap-de-mc-pa",
+   "params": {
+    "archetype": "autocall_phoenix",
+    "basketMode": "worst_of",
+    "maturityMonths": 36,
+    "observationFrequency": "quarterly",
+    "autocallBarrierPct": 100.0,
+    "autocallStepDownPct": 0.0,
+    "couponBarrierPct": 70.0,
+    "memoryCoupon": true,
+    "protectionBarrierPct": 60.0,
+    "barrierObservation": "european",
+    "couponRateAnnualPct": 9.0,
+    "capitalProtectionFloorPct": null,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "observation_frequency",
+     "autocall_barrier_pct",
+     "autocall_step_down_pct",
+     "coupon_barrier_pct",
+     "memory_coupon",
+     "protection_barrier_pct",
+     "barrier_observation"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "TermSheetCard",
+   "underlyings": [
+    {
+     "ticker": "ASML.AS",
+     "name": "ASML Holding",
+     "currency": "EUR",
+     "initialLevel": 1012.4,
+     "initialDate": "2026-12-03",
+     "vol252": 34.1,
+     "dividendYield": 0.9
+    },
+    {
+     "ticker": "SAP.DE",
+     "name": "SAP",
+     "currency": "EUR",
+     "initialLevel": 231.85,
+     "initialDate": "2026-12-03",
+     "vol252": 27.5,
+     "dividendYield": 1.1
+    },
+    {
+     "ticker": "MC.PA",
+     "name": "LVMH",
+     "currency": "EUR",
+     "initialLevel": 642.3,
+     "initialDate": "2026-12-03",
+     "vol252": 29.0,
+     "dividendYield": 2.0
+    }
+   ],
+   "rate": {
+    "currency": "EUR",
+    "rate": 2.0,
+    "label": "Taux de dépôt de la BCE",
+    "note": null
+   },
+   "stats": {
+    "fairCouponPct": 18.781533851011208,
+    "fairParticipationPct": null,
+    "noFairValue": false,
+    "referenceCouponPct": 9.0,
+    "valueAtCouponPct": 89.12728201584406,
+    "earlyRecallProbability": 51.7,
+    "expectedLifeYears": 1.834,
+    "lossProbability": 31.65,
+    "meanLossPct": 58.13419581087975,
+    "protectionBreachProbability": 31.65,
+    "couponRatio": 62.05016357688113,
+    "repaymentP10": 42.9292808814516,
+    "repaymentP50": 102.25,
+    "repaymentP90": 124.75,
+    "observations": [
+     {
+      "index": 1,
+      "month": 3,
+      "maturity": false,
+      "autocallBarrierPct": 100.0,
+      "couponBarrierPct": 70.0,
+      "recallProbability": 21.45,
+      "couponProbability": 96.65
+     },
+     {
+      "index": 2,
+      "month": 6,
+      "maturity": false,
+      "autocallBarrierPct": 100.0,
+      "couponBarrierPct": 70.0,
+      "recallProbability": 9.3,
+      "couponProbability": 64.05
+     },
+     {
+      "index": 3,
+      "month": 9,
+      "maturity": false,
+      "autocallBarrierPct": 100.0,
+      "couponBarrierPct": 70.0,
+      "recallProbability": 6.0,
+      "couponProbability": 46.650000000000006
+     },
+     {
+      "index": 4,
+      "month": 12,
+      "maturity": false,
+      "autocallBarrierPct": 100.0,
+      "couponBarrierPct": 70.0,
+      "recallProbability": 4.05,
+      "couponProbability": 34.9
+     },
+     {
+      "index": 5,
+      "month": 15,
+      "maturity": false,
+      "autocallBarrierPct": 100.0,
+      "couponBarrierPct": 70.0,
+      "recallProbability": 2.85,
+      "couponProbability": 27.500000000000004
+     },
+     {
+      "index": 6,
+      "month": 18,
+      "maturity": false,
+      "autocallBarrierPct": 100.0,
+      "couponBarrierPct": 70.0,
+      "recallProbability": 1.95,
+      "couponProbability": 23.05
+     },
+     {
+      "index": 7,
+      "month": 21,
+      "maturity": false,
+      "autocallBarrierPct": 100.0,
+      "couponBarrierPct": 70.0,
+      "recallProbability": 1.4500000000000002,
+      "couponProbability": 19.05
+     },
+     {
+      "index": 8,
+      "month": 24,
+      "maturity": false,
+      "autocallBarrierPct": 100.0,
+      "couponBarrierPct": 70.0,
+      "recallProbability": 1.2,
+      "couponProbability": 15.15
+     },
+     {
+      "index": 9,
+      "month": 27,
+      "maturity": false,
+      "autocallBarrierPct": 100.0,
+      "couponBarrierPct": 70.0,
+      "recallProbability": 1.35,
+      "couponProbability": 13.8
+     },
+     {
+      "index": 10,
+      "month": 30,
+      "maturity": false,
+      "autocallBarrierPct": 100.0,
+      "couponBarrierPct": 70.0,
+      "recallProbability": 1.2,
+      "couponProbability": 12.4
+     },
+     {
+      "index": 11,
+      "month": 33,
+      "maturity": false,
+      "autocallBarrierPct": 100.0,
+      "couponBarrierPct": 70.0,
+      "recallProbability": 0.8999999999999999,
+      "couponProbability": 10.5
+     },
+     {
+      "index": 12,
+      "month": 36,
+      "maturity": true,
+      "autocallBarrierPct": null,
+      "couponBarrierPct": 70.0,
+      "recallProbability": 48.3,
+      "couponProbability": 9.75
+     }
+    ]
+   },
+   "notes": []
+  },
+  {
+   "id": "product-asml-as-sap-de-mc-pa-payoff",
+   "title": "Remboursement à maturité",
+   "priority": 0.5,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:history",
+     "yahoo:cotation",
+     "fred"
+    ],
+    "asOf": "2026-12-04T07:00:00Z",
+    "stale": false
+   },
+   "subjects": [
+    "ASML.AS",
+    "SAP.DE",
+    "MC.PA"
+   ],
+   "productId": "product-asml-as-sap-de-mc-pa",
+   "basketId": "basket-asml-as-sap-de-mc-pa",
+   "params": {
+    "archetype": "autocall_phoenix",
+    "basketMode": "worst_of",
+    "maturityMonths": 36,
+    "observationFrequency": "quarterly",
+    "autocallBarrierPct": 100.0,
+    "autocallStepDownPct": 0.0,
+    "couponBarrierPct": 70.0,
+    "memoryCoupon": true,
+    "protectionBarrierPct": 60.0,
+    "barrierObservation": "european",
+    "couponRateAnnualPct": 9.0,
+    "capitalProtectionFloorPct": null,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "observation_frequency",
+     "autocall_barrier_pct",
+     "autocall_step_down_pct",
+     "coupon_barrier_pct",
+     "memory_coupon",
+     "protection_barrier_pct",
+     "barrier_observation"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "PayoffDiagramCard",
+   "referenceCouponPct": 9.0,
+   "participationPct": null,
+   "points": [
+    {
+     "performance": -80.0,
+     "redemption": 19.999999999999996,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -78.0,
+     "redemption": 21.999999999999996,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -76.0,
+     "redemption": 24.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -74.0,
+     "redemption": 26.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -72.0,
+     "redemption": 28.000000000000004,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -70.0,
+     "redemption": 30.000000000000004,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -68.0,
+     "redemption": 31.999999999999996,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -66.0,
+     "redemption": 34.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -64.0,
+     "redemption": 36.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -62.0,
+     "redemption": 38.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -60.0,
+     "redemption": 40.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -58.0,
+     "redemption": 42.00000000000001,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -56.0,
+     "redemption": 43.99999999999999,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -54.0,
+     "redemption": 46.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -52.0,
+     "redemption": 48.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -50.0,
+     "redemption": 50.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -48.0,
+     "redemption": 52.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -46.0,
+     "redemption": 54.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -44.0,
+     "redemption": 56.00000000000001,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -42.0,
+     "redemption": 58.00000000000001,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -40.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -38.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -36.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -34.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -32.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -30.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -28.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -26.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -24.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -22.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -20.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -18.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -16.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -14.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -12.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -10.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -8.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -6.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -4.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -2.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 0.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 2.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 4.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 6.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 8.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 10.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 12.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 14.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 16.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 18.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 20.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 22.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 24.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 26.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 28.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 30.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 32.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 34.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 36.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 38.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 40.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 42.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 44.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 46.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 48.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 50.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 52.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 54.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 56.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 58.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 60.0,
+     "redemption": 102.25,
+     "redemptionTouched": null
+    }
+   ]
+  },
+  {
+   "id": "product-asml-as-sap-de-mc-pa-stress",
+   "title": "Scénarios de stress",
+   "priority": 0.5,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:history",
+     "yahoo:cotation",
+     "fred"
+    ],
+    "asOf": "2026-12-04T07:00:00Z",
+    "stale": false
+   },
+   "subjects": [
+    "ASML.AS",
+    "SAP.DE",
+    "MC.PA"
+   ],
+   "productId": "product-asml-as-sap-de-mc-pa",
+   "basketId": "basket-asml-as-sap-de-mc-pa",
+   "params": {
+    "archetype": "autocall_phoenix",
+    "basketMode": "worst_of",
+    "maturityMonths": 36,
+    "observationFrequency": "quarterly",
+    "autocallBarrierPct": 100.0,
+    "autocallStepDownPct": 0.0,
+    "couponBarrierPct": 70.0,
+    "memoryCoupon": true,
+    "protectionBarrierPct": 60.0,
+    "barrierObservation": "european",
+    "couponRateAnnualPct": 9.0,
+    "capitalProtectionFloorPct": null,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "observation_frequency",
+     "autocall_barrier_pct",
+     "autocall_step_down_pct",
+     "coupon_barrier_pct",
+     "memory_coupon",
+     "protection_barrier_pct",
+     "barrier_observation"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "ScenarioStressCard",
+   "referenceCouponPct": 9.0,
+   "participationPct": null,
+   "rows": [
+    {
+     "id": "central",
+     "label": "Central",
+     "valuePct": 89.12728201584406,
+     "earlyRecallProbability": 51.7,
+     "lossProbability": 31.65,
+     "expectedLifeYears": 1.834
+    },
+    {
+     "id": "vol",
+     "label": "Volatilités × 1,5",
+     "valuePct": 75.08062604915706,
+     "earlyRecallProbability": 47.199999999999996,
+     "lossProbability": 44.75,
+     "expectedLifeYears": 1.92775
+    },
+    {
+     "id": "correlation",
+     "label": "Corrélations − 0,2",
+     "valuePct": 86.8010971690697,
+     "earlyRecallProbability": 44.0,
+     "lossProbability": 36.9,
+     "expectedLifeYears": 2.02825
+    },
+    {
+     "id": "shock",
+     "label": "Choc initial −20 %",
+     "valuePct": 70.98479737965205,
+     "earlyRecallProbability": 16.5,
+     "lossProbability": 60.75000000000001,
+     "expectedLifeYears": 2.7405
+    },
+    {
+     "id": "rate",
+     "label": "Taux − 1 point",
+     "valuePct": 89.0347939973587,
+     "earlyRecallProbability": 49.8,
+     "lossProbability": 33.900000000000006,
+     "expectedLifeYears": 1.876875
+    }
+   ]
+  }
+ ],
+ "brc": [
+  {
+   "id": "product-asml-as-terms",
+   "title": "Reverse convertible à barrière sur ASML.AS · 1 an",
+   "priority": 0.5,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:history",
+     "yahoo:cotation",
+     "fred"
+    ],
+    "asOf": "2026-12-04T07:00:00Z",
+    "stale": false
+   },
+   "subjects": [
+    "ASML.AS"
+   ],
+   "productId": "product-asml-as",
+   "basketId": null,
+   "params": {
+    "archetype": "barrier_reverse_convertible",
+    "basketMode": "single",
+    "maturityMonths": 12,
+    "observationFrequency": "quarterly",
+    "autocallBarrierPct": null,
+    "autocallStepDownPct": null,
+    "couponBarrierPct": null,
+    "memoryCoupon": null,
+    "protectionBarrierPct": 60.0,
+    "barrierObservation": "american",
+    "couponRateAnnualPct": null,
+    "capitalProtectionFloorPct": null,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "observation_frequency",
+     "protection_barrier_pct"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "TermSheetCard",
+   "underlyings": [
+    {
+     "ticker": "ASML.AS",
+     "name": "ASML Holding",
+     "currency": "EUR",
+     "initialLevel": 1012.4,
+     "initialDate": "2026-12-03",
+     "vol252": 34.1,
+     "dividendYield": 0.9
+    }
+   ],
+   "rate": {
+    "currency": "EUR",
+    "rate": 2.0,
+    "label": "Taux de dépôt de la BCE",
+    "note": null
+   },
+   "stats": {
+    "fairCouponPct": 8.486785709278891,
+    "fairParticipationPct": null,
+    "noFairValue": false,
+    "referenceCouponPct": 8.486785709278891,
+    "valueAtCouponPct": null,
+    "earlyRecallProbability": null,
+    "expectedLifeYears": 1.0,
+    "lossProbability": 15.299999999999999,
+    "meanLossPct": 42.81159483104291,
+    "protectionBreachProbability": 15.35,
+    "couponRatio": 100.0,
+    "repaymentP10": 68.34985699752316,
+    "repaymentP50": 108.48678570927889,
+    "repaymentP90": 108.48678570927889,
+    "observations": [
+     {
+      "index": 1,
+      "month": 3,
+      "maturity": false,
+      "autocallBarrierPct": null,
+      "couponBarrierPct": null,
+      "recallProbability": null,
+      "couponProbability": 100.0
+     },
+     {
+      "index": 2,
+      "month": 6,
+      "maturity": false,
+      "autocallBarrierPct": null,
+      "couponBarrierPct": null,
+      "recallProbability": null,
+      "couponProbability": 100.0
+     },
+     {
+      "index": 3,
+      "month": 9,
+      "maturity": false,
+      "autocallBarrierPct": null,
+      "couponBarrierPct": null,
+      "recallProbability": null,
+      "couponProbability": 100.0
+     },
+     {
+      "index": 4,
+      "month": 12,
+      "maturity": true,
+      "autocallBarrierPct": null,
+      "couponBarrierPct": null,
+      "recallProbability": null,
+      "couponProbability": 100.0
+     }
+    ]
+   },
+   "notes": []
+  },
+  {
+   "id": "product-asml-as-payoff",
+   "title": "Remboursement à maturité",
+   "priority": 0.5,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:history",
+     "yahoo:cotation",
+     "fred"
+    ],
+    "asOf": "2026-12-04T07:00:00Z",
+    "stale": false
+   },
+   "subjects": [
+    "ASML.AS"
+   ],
+   "productId": "product-asml-as",
+   "basketId": null,
+   "params": {
+    "archetype": "barrier_reverse_convertible",
+    "basketMode": "single",
+    "maturityMonths": 12,
+    "observationFrequency": "quarterly",
+    "autocallBarrierPct": null,
+    "autocallStepDownPct": null,
+    "couponBarrierPct": null,
+    "memoryCoupon": null,
+    "protectionBarrierPct": 60.0,
+    "barrierObservation": "american",
+    "couponRateAnnualPct": null,
+    "capitalProtectionFloorPct": null,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "observation_frequency",
+     "protection_barrier_pct"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "PayoffDiagramCard",
+   "referenceCouponPct": 8.486785709278891,
+   "participationPct": null,
+   "points": [
+    {
+     "performance": -80.0,
+     "redemption": 22.12169642731972,
+     "redemptionTouched": 22.12169642731972
+    },
+    {
+     "performance": -78.0,
+     "redemption": 24.12169642731972,
+     "redemptionTouched": 24.12169642731972
+    },
+    {
+     "performance": -76.0,
+     "redemption": 26.121696427319723,
+     "redemptionTouched": 26.121696427319723
+    },
+    {
+     "performance": -74.0,
+     "redemption": 28.121696427319723,
+     "redemptionTouched": 28.121696427319723
+    },
+    {
+     "performance": -72.0,
+     "redemption": 30.121696427319726,
+     "redemptionTouched": 30.121696427319726
+    },
+    {
+     "performance": -70.0,
+     "redemption": 32.121696427319726,
+     "redemptionTouched": 32.121696427319726
+    },
+    {
+     "performance": -68.0,
+     "redemption": 34.12169642731972,
+     "redemptionTouched": 34.12169642731972
+    },
+    {
+     "performance": -66.0,
+     "redemption": 36.12169642731972,
+     "redemptionTouched": 36.12169642731972
+    },
+    {
+     "performance": -64.0,
+     "redemption": 38.12169642731972,
+     "redemptionTouched": 38.12169642731972
+    },
+    {
+     "performance": -62.0,
+     "redemption": 40.12169642731972,
+     "redemptionTouched": 40.12169642731972
+    },
+    {
+     "performance": -60.0,
+     "redemption": 42.12169642731972,
+     "redemptionTouched": 42.12169642731972
+    },
+    {
+     "performance": -58.0,
+     "redemption": 44.12169642731973,
+     "redemptionTouched": 44.12169642731973
+    },
+    {
+     "performance": -56.0,
+     "redemption": 46.12169642731972,
+     "redemptionTouched": 46.12169642731972
+    },
+    {
+     "performance": -54.0,
+     "redemption": 48.12169642731972,
+     "redemptionTouched": 48.12169642731972
+    },
+    {
+     "performance": -52.0,
+     "redemption": 50.12169642731972,
+     "redemptionTouched": 50.12169642731972
+    },
+    {
+     "performance": -50.0,
+     "redemption": 52.12169642731972,
+     "redemptionTouched": 52.12169642731972
+    },
+    {
+     "performance": -48.0,
+     "redemption": 54.12169642731972,
+     "redemptionTouched": 54.12169642731972
+    },
+    {
+     "performance": -46.0,
+     "redemption": 56.12169642731972,
+     "redemptionTouched": 56.12169642731972
+    },
+    {
+     "performance": -44.0,
+     "redemption": 58.12169642731973,
+     "redemptionTouched": 58.12169642731973
+    },
+    {
+     "performance": -42.0,
+     "redemption": 60.12169642731973,
+     "redemptionTouched": 60.12169642731973
+    },
+    {
+     "performance": -40.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 62.12169642731972
+    },
+    {
+     "performance": -38.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 64.12169642731972
+    },
+    {
+     "performance": -36.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 66.12169642731972
+    },
+    {
+     "performance": -34.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 68.1216964273197
+    },
+    {
+     "performance": -32.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 70.12169642731972
+    },
+    {
+     "performance": -30.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 72.12169642731972
+    },
+    {
+     "performance": -28.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 74.12169642731972
+    },
+    {
+     "performance": -26.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 76.12169642731972
+    },
+    {
+     "performance": -24.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 78.12169642731972
+    },
+    {
+     "performance": -22.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 80.12169642731972
+    },
+    {
+     "performance": -20.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 82.12169642731972
+    },
+    {
+     "performance": -18.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 84.12169642731972
+    },
+    {
+     "performance": -16.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 86.12169642731972
+    },
+    {
+     "performance": -14.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 88.12169642731972
+    },
+    {
+     "performance": -12.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 90.12169642731972
+    },
+    {
+     "performance": -10.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 92.12169642731972
+    },
+    {
+     "performance": -8.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 94.12169642731972
+    },
+    {
+     "performance": -6.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 96.12169642731972
+    },
+    {
+     "performance": -4.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 98.12169642731972
+    },
+    {
+     "performance": -2.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 100.12169642731972
+    },
+    {
+     "performance": 0.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 2.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 4.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 6.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 8.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 10.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 12.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 14.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 16.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 18.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 20.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 22.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 24.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 26.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 28.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 30.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 32.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 34.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 36.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 38.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 40.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 42.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 44.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 46.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 48.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 50.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 52.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 54.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 56.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 58.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    },
+    {
+     "performance": 60.0,
+     "redemption": 102.12169642731972,
+     "redemptionTouched": 102.12169642731972
+    }
+   ]
+  },
+  {
+   "id": "product-asml-as-stress",
+   "title": "Scénarios de stress",
+   "priority": 0.5,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:history",
+     "yahoo:cotation",
+     "fred"
+    ],
+    "asOf": "2026-12-04T07:00:00Z",
+    "stale": false
+   },
+   "subjects": [
+    "ASML.AS"
+   ],
+   "productId": "product-asml-as",
+   "basketId": null,
+   "params": {
+    "archetype": "barrier_reverse_convertible",
+    "basketMode": "single",
+    "maturityMonths": 12,
+    "observationFrequency": "quarterly",
+    "autocallBarrierPct": null,
+    "autocallStepDownPct": null,
+    "couponBarrierPct": null,
+    "memoryCoupon": null,
+    "protectionBarrierPct": 60.0,
+    "barrierObservation": "american",
+    "couponRateAnnualPct": null,
+    "capitalProtectionFloorPct": null,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "observation_frequency",
+     "protection_barrier_pct"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "ScenarioStressCard",
+   "referenceCouponPct": 8.486785709278891,
+   "participationPct": null,
+   "rows": [
+    {
+     "id": "central",
+     "label": "Central",
+     "valuePct": 100.0,
+     "earlyRecallProbability": null,
+     "lossProbability": 15.299999999999999,
+     "expectedLifeYears": 1.0
+    },
+    {
+     "id": "vol",
+     "label": "Volatilités × 1,5",
+     "valuePct": 91.39994377415204,
+     "earlyRecallProbability": null,
+     "lossProbability": 33.2,
+     "expectedLifeYears": 1.0
+    },
+    {
+     "id": "correlation",
+     "label": "Corrélations − 0,2",
+     "valuePct": 100.0,
+     "earlyRecallProbability": null,
+     "lossProbability": 15.299999999999999,
+     "expectedLifeYears": 1.0
+    },
+    {
+     "id": "shock",
+     "label": "Choc initial −20 %",
+     "valuePct": 90.15666873221326,
+     "earlyRecallProbability": null,
+     "lossProbability": 38.75,
+     "expectedLifeYears": 1.0
+    },
+    {
+     "id": "rate",
+     "label": "Taux − 1 point",
+     "valuePct": 100.80899387204514,
+     "earlyRecallProbability": null,
+     "lossProbability": 15.55,
+     "expectedLifeYears": 1.0
+    }
+   ]
+  }
+ ],
+ "note": [
+  {
+   "id": "product-asml-as-sap-de-mc-pa-terms",
+   "title": "Note à capital protégé worst-of · 5 ans",
+   "priority": 0.5,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:history",
+     "yahoo:cotation",
+     "fred"
+    ],
+    "asOf": "2026-12-04T07:00:00Z",
+    "stale": false
+   },
+   "subjects": [
+    "ASML.AS",
+    "SAP.DE",
+    "MC.PA"
+   ],
+   "productId": "product-asml-as-sap-de-mc-pa",
+   "basketId": "basket-asml-as-sap-de-mc-pa",
+   "params": {
+    "archetype": "capital_protected_note",
+    "basketMode": "worst_of",
+    "maturityMonths": 60,
+    "observationFrequency": null,
+    "autocallBarrierPct": null,
+    "autocallStepDownPct": null,
+    "couponBarrierPct": null,
+    "memoryCoupon": null,
+    "protectionBarrierPct": null,
+    "barrierObservation": null,
+    "couponRateAnnualPct": null,
+    "capitalProtectionFloorPct": 100.0,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "capital_protection_floor_pct"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "TermSheetCard",
+   "underlyings": [
+    {
+     "ticker": "ASML.AS",
+     "name": "ASML Holding",
+     "currency": "EUR",
+     "initialLevel": 1012.4,
+     "initialDate": "2026-12-03",
+     "vol252": 34.1,
+     "dividendYield": 0.9
+    },
+    {
+     "ticker": "SAP.DE",
+     "name": "SAP",
+     "currency": "EUR",
+     "initialLevel": 231.85,
+     "initialDate": "2026-12-03",
+     "vol252": 27.5,
+     "dividendYield": 1.1
+    },
+    {
+     "ticker": "MC.PA",
+     "name": "LVMH",
+     "currency": "EUR",
+     "initialLevel": 642.3,
+     "initialDate": "2026-12-03",
+     "vol252": 29.0,
+     "dividendYield": 2.0
+    }
+   ],
+   "rate": {
+    "currency": "EUR",
+    "rate": 2.0,
+    "label": "Taux de dépôt de la BCE",
+    "note": null
+   },
+   "stats": {
+    "fairCouponPct": null,
+    "fairParticipationPct": 188.60908064882148,
+    "noFairValue": false,
+    "referenceCouponPct": null,
+    "valueAtCouponPct": null,
+    "earlyRecallProbability": null,
+    "expectedLifeYears": 5.0,
+    "lossProbability": 0.0,
+    "meanLossPct": null,
+    "protectionBreachProbability": null,
+    "couponRatio": null,
+    "repaymentP10": 100.0,
+    "repaymentP50": 100.0,
+    "repaymentP90": 130.82596599900856,
+    "observations": [
+     {
+      "index": 1,
+      "month": 60,
+      "maturity": true,
+      "autocallBarrierPct": null,
+      "couponBarrierPct": null,
+      "recallProbability": null,
+      "couponProbability": null
+     }
+    ]
+   },
+   "notes": []
+  },
+  {
+   "id": "product-asml-as-sap-de-mc-pa-payoff",
+   "title": "Remboursement à maturité",
+   "priority": 0.5,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:history",
+     "yahoo:cotation",
+     "fred"
+    ],
+    "asOf": "2026-12-04T07:00:00Z",
+    "stale": false
+   },
+   "subjects": [
+    "ASML.AS",
+    "SAP.DE",
+    "MC.PA"
+   ],
+   "productId": "product-asml-as-sap-de-mc-pa",
+   "basketId": "basket-asml-as-sap-de-mc-pa",
+   "params": {
+    "archetype": "capital_protected_note",
+    "basketMode": "worst_of",
+    "maturityMonths": 60,
+    "observationFrequency": null,
+    "autocallBarrierPct": null,
+    "autocallStepDownPct": null,
+    "couponBarrierPct": null,
+    "memoryCoupon": null,
+    "protectionBarrierPct": null,
+    "barrierObservation": null,
+    "couponRateAnnualPct": null,
+    "capitalProtectionFloorPct": 100.0,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "capital_protection_floor_pct"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "PayoffDiagramCard",
+   "referenceCouponPct": null,
+   "participationPct": 188.60908064882148,
+   "points": [
+    {
+     "performance": -80.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -78.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -76.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -74.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -72.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -70.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -68.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -66.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -64.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -62.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -60.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -58.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -56.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -54.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -52.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -50.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -48.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -46.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -44.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -42.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -40.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -38.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -36.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -34.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -32.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -30.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -28.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -26.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -24.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -22.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -20.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -18.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -16.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -14.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -12.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -10.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -8.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -6.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -4.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": -2.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 0.0,
+     "redemption": 100.0,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 2.0,
+     "redemption": 103.77218161297644,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 4.0,
+     "redemption": 107.54436322595286,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 6.0,
+     "redemption": 111.3165448389293,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 8.0,
+     "redemption": 115.08872645190573,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 10.0,
+     "redemption": 118.86090806488217,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 12.0,
+     "redemption": 122.63308967785859,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 14.0,
+     "redemption": 126.40527129083503,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 16.0,
+     "redemption": 130.17745290381143,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 18.0,
+     "redemption": 133.94963451678785,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 20.0,
+     "redemption": 137.72181612976428,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 22.0,
+     "redemption": 141.4939977427407,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 24.0,
+     "redemption": 145.26617935571716,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 26.0,
+     "redemption": 149.03836096869358,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 28.0,
+     "redemption": 152.81054258167,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 30.0,
+     "redemption": 156.58272419464646,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 32.0,
+     "redemption": 160.35490580762288,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 34.0,
+     "redemption": 164.1270874205993,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 36.0,
+     "redemption": 167.8992690335757,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 38.0,
+     "redemption": 171.67145064655216,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 40.0,
+     "redemption": 175.44363225952856,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 42.0,
+     "redemption": 179.215813872505,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 44.0,
+     "redemption": 182.98799548548143,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 46.0,
+     "redemption": 186.76017709845786,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 48.0,
+     "redemption": 190.5323587114343,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 50.0,
+     "redemption": 194.30454032441074,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 52.0,
+     "redemption": 198.07672193738716,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 54.0,
+     "redemption": 201.84890355036362,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 56.0,
+     "redemption": 205.62108516334004,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 58.0,
+     "redemption": 209.39326677631647,
+     "redemptionTouched": null
+    },
+    {
+     "performance": 60.0,
+     "redemption": 213.16544838929292,
+     "redemptionTouched": null
+    }
+   ]
+  },
+  {
+   "id": "product-asml-as-sap-de-mc-pa-stress",
+   "title": "Scénarios de stress",
+   "priority": 0.5,
+   "density": "standard",
+   "pinned": false,
+   "epistemicKind": "facts",
+   "provenance": {
+    "sources": [
+     "yahoo:history",
+     "yahoo:cotation",
+     "fred"
+    ],
+    "asOf": "2026-12-04T07:00:00Z",
+    "stale": false
+   },
+   "subjects": [
+    "ASML.AS",
+    "SAP.DE",
+    "MC.PA"
+   ],
+   "productId": "product-asml-as-sap-de-mc-pa",
+   "basketId": "basket-asml-as-sap-de-mc-pa",
+   "params": {
+    "archetype": "capital_protected_note",
+    "basketMode": "worst_of",
+    "maturityMonths": 60,
+    "observationFrequency": null,
+    "autocallBarrierPct": null,
+    "autocallStepDownPct": null,
+    "couponBarrierPct": null,
+    "memoryCoupon": null,
+    "protectionBarrierPct": null,
+    "barrierObservation": null,
+    "couponRateAnnualPct": null,
+    "capitalProtectionFloorPct": 100.0,
+    "defaults": [
+     "basket_mode",
+     "maturity_months",
+     "capital_protection_floor_pct"
+    ]
+   },
+   "disclaimer": "Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.",
+   "type": "ScenarioStressCard",
+   "referenceCouponPct": null,
+   "participationPct": 188.60908064882148,
+   "rows": [
+    {
+     "id": "central",
+     "label": "Central",
+     "valuePct": 100.0,
+     "earlyRecallProbability": null,
+     "lossProbability": 0.0,
+     "expectedLifeYears": 5.0
+    },
+    {
+     "id": "vol",
+     "label": "Volatilités × 1,5",
+     "valuePct": 100.81562670577804,
+     "earlyRecallProbability": null,
+     "lossProbability": 0.0,
+     "expectedLifeYears": 5.0
+    },
+    {
+     "id": "correlation",
+     "label": "Corrélations − 0,2",
+     "valuePct": 95.81795317125668,
+     "earlyRecallProbability": null,
+     "lossProbability": 0.0,
+     "expectedLifeYears": 5.0
+    },
+    {
+     "id": "shock",
+     "label": "Choc initial −20 %",
+     "valuePct": 94.36667284353577,
+     "earlyRecallProbability": null,
+     "lossProbability": 0.0,
+     "expectedLifeYears": 5.0
+    },
+    {
+     "id": "rate",
+     "label": "Taux − 1 point",
+     "valuePct": 103.44861807196263,
+     "earlyRecallProbability": null,
+     "lossProbability": 0.0,
+     "expectedLifeYears": 5.0
+    }
+   ]
+  }
+ ]
+}

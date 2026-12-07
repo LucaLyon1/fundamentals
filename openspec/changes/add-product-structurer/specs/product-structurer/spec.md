@@ -2,62 +2,120 @@
 
 ## Purpose
 
-Ajoute un agent **Product Structurer (Structureur)** à l'onglet Terminal (`add-ai-terminal`) pour concevoir des produits structurés complexes sur des valeurs ou paniers de l'univers (mécanismes d'autocall, barrières, coupons, échéanciers, critères d'exécution) avec simulation quantitative déterministe et visualisation GenUI typée.
+Le Terminal transforme un panier de sous-jacents de l'univers en produit structuré (Autocall Phoenix, Athena, reverse convertible à barrière, note à capital protégé) : paramètres lus dans la demande, simulation déterministe, coupon au pair, trois cartes de faits et commentaire du spécialiste Structureur.
 
 ## ADDED Requirements
 
-### Requirement: Routage Jev et activation du Structureur
-L'Orchestrator du Terminal (`add-ai-terminal`) SHALL intégrer le Structureur dans le passage parallèle Jev (`Noul` `needs_product_structurer` et option `product_structuring` dans le `Choice` d'intention), activable en parallèle avec `economist` et `analyst`.
+### Requirement: Intention de structuration
+System One SHALL proposer l'intention `structuring`, distincte de `basket` : la demande porte sur le produit (mécanisme, barrières, coupon, maturité, probabilités). Le tour compose les sous-jacents comme un panier construit, ou retient une seule valeur pour un produit mono-sous-jacent, puis active toujours le Structureur et le Financial Analyst.
 
-#### Scenario: Activation du Structureur avec l'Economist
-- **WHEN** l'utilisateur demande « Structure-moi un Phoenix Autocall défensif sur des valeurs tech US adapté à l'environnement de taux actuel »
-- **THEN** Jev active `economist`, `analyst` et `product_structurer` en parallèle et classe l'intention en `product_structuring`
+#### Scenario: Phoenix sur trois valeurs citées
+- **WHEN** l'utilisateur demande « Structure-moi un Phoenix 3 ans worst-of sur ASML, SAP et LVMH »
+- **THEN** le flux annonce l'intention `structuring`, puis une `BasketCard` de ces trois valeurs, une `TermSheetCard`, une `PayoffDiagramCard`, une `ScenarioStressCard` et la synthèse du Structureur
 
-### Requirement: Modèle typé des sous-jacents et du panier
-Le modèle `StructuredProductSpec` SHALL fixer `archetype` (`autocall_phoenix`, `athena`, `barrier_reverse_convertible`, `capital_protected_note`), `1` à `6` tickers de l'univers avec leur niveau initial $S_0$ vérifié, `basketMode` (`single`, `worst_of`, `equally_weighted`, `best_of`), `notionalCurrency`, et le drapeau `quanto`.
+#### Scenario: Reverse convertible sur une seule valeur
+- **WHEN** l'utilisateur demande « Price-moi une reverse convertible 1 an sur TotalEnergies »
+- **THEN** le produit porte sur TotalEnergies seule, sans `BasketCard`
 
-#### Scenario: Sous-jacent hors univers
-- **WHEN** l'utilisateur demande un structuré incluant un ticker absent des 542 valeurs de l'univers
-- **THEN** l'outil signale explicitement le ticker non couvert et propose des valeurs comparables de l'univers sans inventer de cotation
+#### Scenario: Question sur le panier seulement
+- **WHEN** l'utilisateur demande « Analyse le panier Airbus, Safran, Thales pour un autocall »
+- **THEN** l'intention reste `basket` et aucune carte de produit n'est produite
 
-### Requirement: Mécanismes de barrières, coupons et critères d'exécution
-`StructuredProductSpec` SHALL porter `maturityMonths` (`12` à `96`), `observationFrequency` (`monthly`, `quarterly`, `semi_annual`, `annual`), `autocallBarrierPct`, `autocallStepDownPct`, `couponRateAnnualPct`, `couponBarrierPct`, `memoryCoupon`, `unconditionalCoupon`, `protectionBarrierPct`, `barrierObservation` (`european_maturity`, `american_daily`), `capitalProtectionFloorPct`, `participationRatePct` et `executionCriteria`.
+### Requirement: Paramètres du produit
+Le modèle léger SHALL lire dans la demande le mécanisme, le mode de panier, la maturité (12 à 96 mois), la fréquence d'observation, les barrières de rappel, de coupon et de protection, la dégressivité, l'effet mémoire, l'observation de la barrière, le coupon, le plancher. Chaque paramètre absent SHALL prendre la valeur par défaut de son mécanisme (design, décision 2), et la term sheet SHALL nommer ces paramètres par défaut.
 
-#### Scenario: Composition d'un Phoenix Autocall Worst-Of
-- **WHEN** l'utilisateur demande un Phoenix Autocall trimestriel sur 3 ans sur un panier `worst-of` `ASML`, `SAP.DE`, `MC.PA` avec barrière de protection à 60 % et coupon mémoire
-- **THEN** le Structureur produit un `StructuredProductSpec` complet avec `archetype = "autocall_phoenix"`, `basketMode = "worst_of"`, `observationFrequency = "quarterly"`, `memoryCoupon = true`, `protectionBarrierPct = 60.0` et les critères d'exécution associés
+#### Scenario: Phoenix sans autre précision
+- **WHEN** la demande dit seulement « un Phoenix sur ce panier »
+- **THEN** le produit dure 36 mois, observé chaque trimestre, avec rappel à 100 %, coupon à 70 %, protection à 60 % observée à maturité et effet mémoire, et la term sheet liste ces paramètres comme valeurs par défaut
 
-### Requirement: Matrice de corrélation et données historiques
-À partir des historiques `2y` vérifiés (fetch à la demande si absent), `structurer.py` SHALL calculer les volatilités réalisées annualisées, le rendement de dividende et la matrice de corrélation historique des rendements log sur les séances communes. Si l'historique commun compte moins de 60 séances, le calcul SHALL être refusé avec un message explicite.
+### Requirement: Paiements des mécanismes
+Python SHALL calculer les paiements selon le mécanisme (design, décision 3) sur la performance du panier : la plus faible (`worst_of`), la plus forte (`best_of`), la moyenne (`equally_weighted`) ou celle de la valeur seule (`single`). La barrière de rappel baisse de la dégressivité à chaque observation.
 
-#### Scenario: Risque de corrélation sur Worst-Of
-- **WHEN** deux valeurs d'un panier `worst-of` ont une corrélation historique faible (< `0,35`)
-- **THEN** la `CorrelationMatrixCard` calcule la corrélation exacte et affiche un avertissement explicite sur l'augmentation du risque de perte en capital liée à la dispersion du panier
+#### Scenario: Effet mémoire
+- **WHEN** un Phoenix à mémoire manque deux coupons puis termine une observation au-dessus de la barrière de coupon
+- **THEN** cette observation verse trois coupons
 
-### Requirement: Simulation déterministe Monte Carlo et payoff
-Avec une graine fixe (`seed=42`, `N = 5 000` trajectoires corrélées via Cholesky), `structurer.py` SHALL calculer les probabilités de rappel par date d'observation, le taux de coupons perçus, `knockInProbabilityPct`, les quantiles `P10`/`P50`/`P90` et la courbe déterministe du payoff à maturité de `−80 %` à `+60 %`.
+#### Scenario: Barrière américaine touchée
+- **WHEN** la trajectoire d'une BRC à barrière américaine de 60 % passe sous 60 % puis finit à 90 % du niveau initial
+- **THEN** le remboursement à maturité est de 90 % du nominal, plus le dernier coupon
 
-#### Scenario: Reproductibilité des simulations
-- **WHEN** `simulate_structured_product` est appelé deux fois avec les mêmes paramètres et le même cache historique
-- **THEN** les probabilités simulées et les quantiles retournés sont strictement identiques
+### Requirement: Données de marché du produit
+Le niveau initial SHALL être la dernière clôture de l'historique complet, la volatilité la volatilité 252 jours, le dividende son rendement (0 si inconnu), la corrélation celle du panier. Le taux sans risque suit la devise de la première valeur : Trésor américain proche de la maturité en USD, taux de dépôt de la BCE en EUR, sinon 3,0 % avec une note.
 
-### Requirement: Avertissement de modélisation indicative
-Chaque carte produite par le Structureur SHALL afficher un avertissement clair précisant que les probabilités et le profil de rendement sont des **simulations historiques indicatives**, ne constituant ni une cotation ferme d'émetteur ni un conseil d'investissement, et excluant la marge de structuration, la surface de volatilité implicite et les coûts de financement.
+#### Scenario: Corrélation inconnue
+- **WHEN** une paire du panier compte moins de 60 rendements communs
+- **THEN** aucune carte de produit n'est produite et la réponse nomme la paire et le motif
 
-#### Scenario: Présence de la mention indicative
-- **WHEN** une `TermSheetCard` ou une `ScenarioStressCard` est affichée dans le Terminal
-- **THEN** la carte comporte un bandeau discret en Texte 3 rappelant le caractère indicatif de la simulation historique
+### Requirement: Simulation déterministe
+Python SHALL simuler 5 000 trajectoires corrélées neutres au risque (Cholesky, graine 42) aux dates d'observation, avec des sous-pas hebdomadaires approchés pour une barrière américaine. Les mêmes paramètres sur le même cache SHALL donner exactement les mêmes résultats.
 
-### Requirement: Extension GenUI Option A pour la structuration
-Le catalogue GenUI Option A SHALL ajouter cinq cartes typées validées par Pydantic et conformes à `DESIGN.md` : `TermSheetCard`, `ObservationScheduleCard`, `PayoffDiagramCard` (SVG Graphite), `CorrelationMatrixCard` et `ScenarioStressCard`.
+#### Scenario: Reproductibilité
+- **WHEN** le même produit est simulé deux fois sur le même cache
+- **THEN** coupon au pair, probabilités et quantiles sont strictement identiques
 
-#### Scenario: Rendu d'une structuration complète
-- **WHEN** l'utilisateur demande la composition d'un produit structuré sur un panier d'actions
-- **THEN** Jev sélectionne les cartes de structuration pertinentes (`TermSheetCard`, `PayoffDiagramCard`, `CorrelationMatrixCard`, `ObservationScheduleCard`, `ScenarioStressCard`) ainsi que la synthèse `ThesisSynthesisCard` du Structureur
+### Requirement: Coupon au pair
+Python SHALL calculer le coupon annuel (ou, pour la note protégée, la participation) qui ramène la valeur actualisée du produit à 100 % du nominal, hors marge. Si l'utilisateur donne un coupon, la term sheet SHALL montrer aussi la valeur du produit à ce coupon. Sans coupon positif au pair, la term sheet SHALL le dire.
 
-### Requirement: Itération sans persistance dédiée
-L'utilisateur SHALL pouvoir ajuster les paramètres d'un produit structuré par messages de suivi dans le Terminal (ex. modification d'une barrière, de la maturité, d'un sous-jacent ou du type de produit), déclenchant un recalcul déterministe complet. Aucune fonctionnalité de sauvegarde ou d'export dédié des fiches de produits structurés n'est fournie dans ce change.
+#### Scenario: Coupon donné par l'utilisateur
+- **WHEN** l'utilisateur demande un Phoenix à 8 % par an
+- **THEN** la term sheet affiche le coupon au pair calculé et la valeur du produit avec un coupon de 8 %, en % du nominal
 
-#### Scenario: Ajustement d'une barrière par prompt
-- **WHEN** l'utilisateur répond « Baisse la barrière de protection à 50 % et passe en coupon mensuel »
-- **THEN** le Structureur met à jour `protectionBarrierPct = 50.0` et `observationFrequency = "monthly"`, relance le moteur déterministe, et remplace les cartes précédentes sur le canvas
+### Requirement: Indicateurs simulés
+La simulation SHALL donner, par observation, la probabilité de rappel et de coupon, puis la durée de vie moyenne, la probabilité de perte en capital, la perte moyenne en cas de perte, la probabilité de barrière franchie, la part moyenne des coupons versés et les quantiles P10, P50, P90 du total remboursé.
+
+#### Scenario: Probabilités de rappel
+- **WHEN** un Phoenix trimestriel de 3 ans est simulé
+- **THEN** la term sheet montre 12 observations : les 11 premières avec leur barrière et leur probabilité de rappel, la dernière avec la probabilité d'aller à maturité, et le total vaut 100 %
+
+### Requirement: Carte term sheet
+La `TermSheetCard` SHALL afficher le mécanisme, les sous-jacents avec leur niveau initial, le mode de panier, la devise et le taux utilisé, les paramètres et ceux pris par défaut, le coupon au pair (ou la participation), les indicateurs simulés et l'échéancier des observations.
+
+#### Scenario: Échéancier
+- **WHEN** la term sheet d'un Phoenix est affichée
+- **THEN** chaque ligne de l'échéancier montre le mois, la barrière de rappel, la barrière de coupon et les probabilités de rappel et de coupon
+
+### Requirement: Carte payoff
+La `PayoffDiagramCard` SHALL tracer le remboursement à maturité, dernier coupon compris, pour une performance finale de −80 % à +60 %, avec les repères du nominal et des barrières, et une seconde courbe « barrière touchée » pour une barrière américaine.
+
+#### Scenario: Payoff d'une BRC
+- **WHEN** la `PayoffDiagramCard` d'une BRC à protection de 60 % est affichée
+- **THEN** la courbe vaut 100 % plus le coupon au-dessus de −40 %, puis la performance finale plus le coupon en dessous
+
+### Requirement: Carte de stress
+La `ScenarioStressCard` SHALL comparer, au coupon de référence et avec la même graine, cinq scénarios : central, volatilités × 1,5, corrélations − 0,2, choc initial de −20 %, taux − 1 point. Pour chacun : valeur du produit, probabilité de rappel anticipé, probabilité de perte en capital et durée de vie moyenne.
+
+#### Scenario: Choc initial
+- **WHEN** la carte de stress d'un Phoenix est affichée
+- **THEN** la ligne « Choc initial −20 % » montre une probabilité de perte en capital supérieure à celle du scénario central
+
+### Requirement: Avertissement de simulation indicative
+Chaque carte de produit SHALL afficher, en Texte 3, que les chiffres sont une simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil, hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.
+
+#### Scenario: Mention présente
+- **WHEN** une `TermSheetCard`, une `PayoffDiagramCard` ou une `ScenarioStressCard` est affichée
+- **THEN** la carte porte la mention de simulation indicative
+
+### Requirement: Spécialiste Structureur
+Le Structureur SHALL recevoir le produit, le panier, ses agrégats, sa matrice de corrélation et le contexte macro, et rendre une opinion succincte sur l'attrait du produit (`stance` : attractif, neutre ou peu attractif), ses risques et une variante de paramètres, sans aucun chiffre absent de ses faits.
+
+#### Scenario: Carte du Structureur
+- **WHEN** un tour de structuration se termine
+- **THEN** une `ThesisSynthesisCard` badgée « Opinion IA · Structureur » est affichée, sans visuel de spécialiste
+
+### Requirement: Sélection des cartes du produit
+Pour l'intention `structuring`, Jev SHALL toujours retenir la `TermSheetCard`, la `PayoffDiagramCard`, la `ScenarioStressCard` et la `BasketCard`, et la `TermSheetCard` SHALL passer en tête du canvas.
+
+#### Scenario: Ordre du canvas
+- **WHEN** un tour de structuration affiche ses cartes
+- **THEN** la `TermSheetCard` est la première carte, suivie de la `BasketCard`
+
+### Requirement: Ajustement d'un produit affiché
+Une demande qui change les paramètres d'un produit affiché SHALL relancer la simulation sur le panier courant et remplacer ses trois cartes sur place, sans spécialiste. Une modification de la `BasketCard` SHALL aussi recalculer les cartes du produit de ce panier.
+
+#### Scenario: Barrière et fréquence
+- **WHEN** l'utilisateur répond « Baisse la barrière de protection à 50 % et passe en mensuel »
+- **THEN** les trois cartes gardent leur identifiant, la term sheet montre une protection à 50 % et 36 observations mensuelles, et la réponse liste ces changements
+
+#### Scenario: Valeur remplacée dans le panier
+- **WHEN** l'utilisateur remplace une valeur du panier d'un produit affiché
+- **THEN** la `BasketCard` et les trois cartes du produit sont recalculées sur le nouveau panier

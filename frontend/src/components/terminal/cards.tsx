@@ -14,6 +14,7 @@ import type {
 import { CONSENSUS_LABELS, ConsensusBar, SCORE_DECIMALS } from '../ConsensusCell'
 import { DayChange } from '../DayChange'
 import { formatKpi, PERIOD_LABELS, withCurrency } from '../../terminalLabels'
+import { MAX_STRUCTURED, type RowSelection } from './structuring'
 
 const NBSP = ' '
 
@@ -93,22 +94,33 @@ function columnCell(id: TableColumn, r: StockRow): ReactNode {
 
 /**
  * Tableau de valeurs : les colonnes sont celles de la carte, dans son ordre (l'utilisateur peut en ajouter ou en
- * retirer par une demande) ; en densité compacte, les cinq premières.
+ * retirer par une demande) ; en densité compacte, les cinq premières. Avec `selection`, une case à cocher par ligne
+ * et « tout cocher » en tête (spec ai-terminal, « Sélection des valeurs d'un tableau »).
  */
-function StockTable<R extends StockRow>({ rows, columns, density, period = null, rowClass, rowHeader }: {
+function StockTable<R extends StockRow>({ rows, columns, density, period = null, rowClass, rowHeader, selection }: {
   rows: R[]
   columns: TableColumn[]
   density: TerminalCard['density']
   period?: DropScreenCard['period'] | null
   rowClass?: (r: R) => string | undefined
   rowHeader: (r: R) => ReactNode
+  selection?: RowSelection
 }) {
   const shown = density === 'compact' ? columns.slice(0, COMPACT_COLUMNS) : columns
+  const checked = selection ? rows.filter((r) => selection.selected.has(r.ticker)).length : 0
+  const full = checked >= MAX_STRUCTURED
   return (
     <div className="term-table-wrap">
       <table className="term-table">
         <thead>
           <tr>
+            {selection && (
+              <th scope="col" className="term-select">
+                <input type="checkbox" aria-label="Tout cocher"
+                  checked={checked > 0 && checked === Math.min(rows.length, MAX_STRUCTURED)}
+                  onChange={(e) => selection.setAll(e.target.checked)} />
+              </th>
+            )}
             <th scope="col">Valeur</th>
             {shown.map((c) => <th key={c} scope="col" className="num">{columnHeader(c, period)}</th>)}
           </tr>
@@ -116,6 +128,13 @@ function StockTable<R extends StockRow>({ rows, columns, density, period = null,
         <tbody>
           {rows.map((r) => (
             <tr key={r.ticker} className={rowClass?.(r)}>
+              {selection && (
+                <td className="term-select">
+                  <input type="checkbox" aria-label={`Cocher ${r.name} (${r.ticker})`}
+                    checked={selection.selected.has(r.ticker)} disabled={full && !selection.selected.has(r.ticker)}
+                    onChange={() => selection.toggle(r.ticker)} />
+                </td>
+              )}
               <th scope="row">{rowHeader(r)}</th>
               {shown.map((c) => <td key={c} className="num">{columnCell(c, r)}</td>)}
             </tr>
@@ -126,9 +145,9 @@ function StockTable<R extends StockRow>({ rows, columns, density, period = null,
   )
 }
 
-export function FundamentalsTable({ card }: { card: FundamentalsTableCard }) {
+export function FundamentalsTable({ card, selection }: { card: FundamentalsTableCard; selection?: RowSelection }) {
   return (
-    <StockTable rows={card.rows} columns={card.columns} density={card.density} rowHeader={(r) => (
+    <StockTable rows={card.rows} columns={card.columns} density={card.density} selection={selection} rowHeader={(r) => (
       <>
         <span className="term-company">{r.name}</span>
         <span className="micro">{r.ticker}</span>
@@ -380,7 +399,7 @@ function screenHeadline(card: DropScreenCard): string {
 }
 
 /** Résultats du screening : critères en clair, puis les valeurs retenues par le Financial Analyst. */
-export function DropScreenView({ card }: { card: DropScreenCard }) {
+export function DropScreenView({ card, selection }: { card: DropScreenCard; selection?: RowSelection }) {
   return (
     <>
       <div className="term-screen-head">
@@ -390,7 +409,7 @@ export function DropScreenView({ card }: { card: DropScreenCard }) {
         </ul>
       </div>
       <StockTable rows={card.rows} columns={card.columns} density={card.density} period={card.period}
-        rowClass={(r) => (r.inBasket ? 'is-basket' : undefined)}
+        selection={selection} rowClass={(r) => (r.inBasket ? 'is-basket' : undefined)}
         rowHeader={(r) => (
           <>
             <span className="term-company">{r.name}</span>

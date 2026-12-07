@@ -1,4 +1,5 @@
-"""Spécialistes du Terminal (spec terminal-specialists) : Market Strategist, Financial Analyst, Technical Analyst.
+"""Spécialistes du Terminal (spec terminal-specialists) : Market Strategist, Financial Analyst, Technical Analyst et
+Structureur (spec product-structurer).
 
 Chaque spécialiste est décrit en un seul endroit : son identité, le profil que lit le moteur System One pour décider
 de l'appeler, sa routine (étapes suivies dans l'ordre), les faits qu'il reçoit et sa sortie structurée. Il ne reçoit
@@ -18,7 +19,7 @@ from app.ai_clients import LLMProvider, describe_error
 from app.valuation import DcfAssumptions
 from app.visual_grammar import VisualSpec, grammar_guide
 
-AgentName = Literal["market_strategist", "financial_analyst", "technical_analyst"]
+AgentName = Literal["market_strategist", "financial_analyst", "technical_analyst", "structurer"]
 Stance = Literal["bullish", "neutral", "bearish"]
 
 
@@ -44,6 +45,10 @@ class AnalystOutput(Opinion):
 
 class TechnicalOutput(Opinion):
     """Lecture du graphique par le Technical Analyst."""
+
+
+class StructurerOutput(Opinion):
+    """Lecture du produit par le Structureur ; `stance` : attrait du produit (bullish : attractif)."""
 
 
 COMMON_RULES = """Règles impératives :
@@ -104,6 +109,9 @@ class AgentSpec:
     output_rules: str
     output: type[BaseModel]
     facts: tuple[str, ...]  # clés du lot de faits transmises à l'agent
+    # Intention qui active l'agent ; nul : System One l'active d'après son profil.
+    intent: str | None = None
+    visuals: bool = True  # l'agent a une bibliothèque de visuels (spec agent-visuals)
 
     @property
     def system(self) -> str:
@@ -182,6 +190,36 @@ AGENTS: dict[str, AgentSpec] = {
                      "valeurs : une puce par valeur. Aucun niveau absent de FAITS.",
         output=TechnicalOutput,
         facts=("technicals", "stocks", "basket", "basketMetrics", "correlation"),
+    ),
+    "structurer": AgentSpec(
+        name="structurer",
+        label="Structureur",
+        role="produit structuré : mécanisme, coupon au pair, probabilités, barrières et sensibilités",
+        identity="Tu es le Structureur d'un terminal d'analyse actions : un structureur de produits structurés "
+                 "actions en banque privée. Tu juges un produit calculé par un moteur déterministe (FAITS.product) "
+                 "sur son panier de sous-jacents, comme tu le ferais avant de le proposer à un client.",
+        profile="Does the request ask to design, price or adjust a structured product (autocall, Phoenix, Athena, "
+                "reverse convertible, capital-protected note)?",
+        routine=(
+            "Mécanisme et coupon : lis `product.terms` (et `product.defaults`, les paramètres pris par défaut) et "
+            "le coupon au pair `product.stats.fairCouponPct` (ou la participation de la note protégée).",
+            "Équilibre rendement / risque : probabilité de perte en capital, perte moyenne, probabilité de rappel "
+            "anticipé et durée de vie moyenne (`product.stats`).",
+            "Sensibilités : compare les scénarios de `product.stress` au central ; nomme le plus pénalisant.",
+            "Panier : relie le risque à la valeur la plus volatile ou à la paire la moins corrélée (FAITS.basket, "
+            "FAITS.basketMetrics, FAITS.correlation), et au contexte de taux (FAITS.macro) s'il est présent.",
+            "Variante : une piste de paramètres à tester (barrière, maturité, mécanisme, sous-jacent), sans en "
+            "chiffrer l'effet.",
+        ),
+        output_rules="`stance` dit l'attrait du produit pour un client : bullish (attractif), neutral, bearish (peu "
+                     "attractif). Points : le verdict sur l'équilibre coupon / risque, puis la sensibilité clé, puis "
+                     "la variante à tester. Le coupon au pair est une simulation sur volatilité historique, hors "
+                     "marge : ne le présente jamais comme un prix d'émetteur. Sans FAITS.product, dis que le produit "
+                     "n'a pas pu être simulé et pourquoi, si FAITS le dit.",
+        output=StructurerOutput,
+        facts=("product", "basket", "basketMetrics", "correlation", "macro", "stocks"),
+        intent="structuring",
+        visuals=False,
     ),
 }
 

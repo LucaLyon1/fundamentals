@@ -1,9 +1,10 @@
-import type { FormEvent, KeyboardEvent } from 'react'
+import { useMemo, type FormEvent, type KeyboardEvent } from 'react'
 import { SUGGESTIONS, systemOneLabel } from '../../terminalLabels'
 import type { TerminalContext } from '../../terminalTypes'
 import { STAGES, type TerminalHandle } from '../../useTerminal'
 import { AgentPipelineBar, TurnSummary } from './AgentPipelineBar'
 import { SavedViewsMenu } from './SavedViewsMenu'
+import { TerminalActionsContext, type TerminalActions } from './structuring'
 import { TerminalCanvas } from './TerminalCanvas'
 import { VisualLibraryMenu } from './VisualLibraryMenu'
 
@@ -30,6 +31,8 @@ export function TerminalPage({ terminal }: { terminal: TerminalHandle }) {
   const earlier = state.messages.slice(0, split)
   const question = lastUser >= 0 ? state.messages[lastUser].content : null
   const answer = state.messages.slice(split).findLast((m) => m.role === 'assistant')?.content ?? null
+  const { submit } = terminal
+  const actions = useMemo<TerminalActions>(() => ({ submit: (text) => void submit(text), running }), [submit, running])
 
   const send = (e?: FormEvent) => {
     e?.preventDefault()
@@ -159,15 +162,17 @@ export function TerminalPage({ terminal }: { terminal: TerminalHandle }) {
               </ul>
             </section>
           ) : (
-            <TerminalCanvas
-              cards={state.cards}
-              currentIds={turn ? turn.cardIds : null}
-              pruning={state.pruning}
-              skeletons={waitingForCards ? SKELETONS : 0}
-              building={turn?.building ?? []}
-              onTogglePin={terminal.togglePin}
-              onRemove={terminal.removeCard}
-            />
+            <TerminalActionsContext.Provider value={actions}>
+              <TerminalCanvas
+                cards={state.cards}
+                currentIds={turn ? turn.cardIds : null}
+                pruning={state.pruning}
+                skeletons={waitingForCards ? SKELETONS : 0}
+                building={turn?.building ?? []}
+                onTogglePin={terminal.togglePin}
+                onRemove={terminal.removeCard}
+              />
+            </TerminalActionsContext.Provider>
           )}
         </div>
       </div>

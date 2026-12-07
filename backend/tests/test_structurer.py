@@ -1,0 +1,180 @@
+"""Moteur des produits structurés (spec product-structurer)."""
+import numpy as np
+import pytest
+
+from app.structurer import (
+    MarketInputs, Paths, ProductParams, autocall_barriers, cashflows, nearest_correlation, observation_months,
+    payoff, resolve_terms, simulate_paths, structure,
+)
+
+MARKET = MarketInputs(tickers=["A", "B", "C"], vols=[0.25, 0.30, 0.22], dividends=[0.01, 0.02, 0.03],
+                      correlation=[[1, 0.6, 0.5], [0.6, 1, 0.55], [0.5, 0.55, 1]], rate=0.035)
+SINGLE = MarketInputs(tickers=["A"], vols=[0.25], dividends=[0.02], correlation=[[1]], rate=0.03)
+
+
+def terms(underlyings: int = 3, **params):
+    return resolve_terms(ProductParams(**params), underlyings)[0]
+
+
+def paths(*levels: list[float], touched: list[bool] | None = None) -> Paths:
+    rows = np.array(levels, dtype=float)
+    return Paths(levels=rows, touched=np.array(touched if touched is not None else [False] * len(rows)))
+
+
+# --- Paramètres --------------------------------------------------------------------------
+
+def test_phoenix_par_defaut_et_parametres_nommes():
+    t = terms(archetype="autocall_phoenix")
+    assert (t.maturity_months, t.observation_frequency, t.autocall_barrier_pct, t.coupon_barrier_pct,
+            t.protection_barrier_pct, t.barrier_observation, t.memory_coupon) == (36, "quarterly", 100, 70, 60,
+                                                                                   "european", True)
+    assert t.basket_mode == "worst_of"
+    assert "protection_barrier_pct" in t.defaults and "coupon_rate_annual_pct" not in t.defaults
+    assert len(observation_months(t)) == 12
+
+
+def test_valeur_seule_et_bornes():
+    t, notes = resolve_terms(ProductParams(archetype="barrier_reverse_convertible", basket_mode="worst_of",
+                                           maturity_months=200, protection_barrier_pct=50), 1)
+    assert t.basket_mode == "single" and t.maturity_months == 96 and t.protection_barrier_pct == 50
+    assert "protection_barrier_pct" not in t.defaults
+    assert any("maturité" in n for n in notes)
+
+
+def test_maturite_arrondie_aux_periodes_et_champs_sans_objet():
+    t, notes = resolve_terms(ProductParams(archetype="athena", maturity_months=30), 3)
+    assert t.maturity_months == 24 and any("arrondie" in n for n in notes)
+    assert t.coupon_barrier_pct is None and t.memory_coupon is None
+    note = terms(archetype="capital_protected_note")
+    assert note.observation_frequency is None and note.capital_protection_floor_pct == 100
+    assert observation_months(note) == [60]
+
+
+def test_degressivite():
+    t = terms(archetype="autocall_phoenix", autocall_step_down_pct=5, observation_frequency="annual")
+    assert autocall_barriers(t) == [100, 95, None]
+
+
+# --- Paiements -----------------------------------------------------------------------------
+
+def test_phoenix_rappel_coupon_et_protection():
+    t = terms(archetype="autocall_phoenix", observation_frequency="annual", memory_coupon=False)
+    flows = cashflows(t, paths([1.05, 1, 1], [0.8, 0.9, 0.95], [0.6, 0.5, 0.5]), rate=0.0)
+    assert flows.called_at.tolist() == [0, -1, -1]
+    assert flows.redemption.tolist() == [100, 100, 50]
+    assert flows.unit.tolist() == [1, 3, 0]  # coupon d'un an : rappel ; trois coupons ; aucun
+
+
+def test_effet_memoire():
+    t = terms(archetype="autocall_phoenix", observation_frequency="annual", maturity_months=48)
+    flows = cashflows(t, paths([0.65, 0.6, 0.8, 0.9]), rate=0.0)
+    assert flows.coupon_paid[0].tolist() == [False, False, True, True]
+    assert flows.unit.tolist() == [4]  # trois coupons à la troisième observation, puis un
+
+
+def test_athena_coupons_cumules():
+    t = terms(archetype="athena")
+    flows = cashflows(t, paths([0.9, 1.01, 1], [0.9, 0.9, 1.0], [0.9, 0.9, 0.7]), rate=0.0)
+    assert flows.called_at.tolist() == [1, -1, -1]
+    assert flows.unit.tolist() == [2, 3, 0] and flows.redemption.tolist() == [100, 100, 100]
+
+
+def test_brc_barriere_americaine_touchee():
+    t = terms(archetype="barrier_reverse_convertible", barrier_observation="american")
+    flows = cashflows(t, paths([1, 1, 1, 0.9], [1, 1, 1, 0.9], touched=[True, False]), rate=0.0)
+    assert flows.redemption.tolist() == [90, 100]
+    assert flows.unit.tolist() == [1, 1]  # quatre coupons trimestriels, sans condition
+
+
+def test_brc_barriere_europeenne():
+    t = terms(archetype="barrier_reverse_convertible")
+    flows = cashflows(t, paths([0.5, 0.5, 0.5, 0.65], [1, 1, 1, 0.55]), rate=0.0)
+    assert flows.redemption.tolist() == pytest.approx([100, 55])
+
+
+def test_note_protegee():
+    t = terms(archetype="capital_protected_note")
+    flows = cashflows(t, paths([1.3], [0.5]), rate=0.0)
+    assert flows.redemption.tolist() == [100, 100]
+    assert flows.unit.tolist() == pytest.approx([0.3, 0])
+
+
+# --- Simulation ------------------------------------------------------------------------------
+
+def test_reproductibilite():
+    t = terms(archetype="autocall_phoenix")
+    a, b = structure(t, MARKET, paths=2000), structure(t, MARKET, paths=2000)
+    assert a.model_dump() == b.model_dump()
+
+
+def test_coupon_au_pair_ramene_le_produit_a_100():
+    t = terms(archetype="autocall_phoenix")
+    result = structure(t, MARKET, paths=2000)
+    central = result.stress[0]
+    assert central.id == "central" and central.value_pct == pytest.approx(100, abs=1e-6)
+    assert 0 < result.stats.fair_coupon_pct < 50
+
+
+def test_coupon_donne_et_valeur_du_produit():
+    fair = structure(terms(archetype="autocall_phoenix"), MARKET, paths=2000).stats.fair_coupon_pct
+    low = structure(terms(archetype="autocall_phoenix", coupon_rate_annual_pct=fair - 4), MARKET, paths=2000).stats
+    assert low.reference_coupon_pct == pytest.approx(fair - 4)
+    assert low.value_at_coupon_pct < 100
+
+
+def test_participation_de_la_note():
+    result = structure(terms(archetype="capital_protected_note"), MARKET, paths=2000)
+    assert result.stats.fair_participation_pct > 0 and result.stats.fair_coupon_pct is None
+    assert result.stats.loss_probability == 0
+    assert result.stress[0].value_pct == pytest.approx(100, abs=1e-6)
+
+
+def test_probabilites_de_rappel_totalisent_100():
+    stats = structure(terms(archetype="autocall_phoenix"), MARKET, paths=2000).stats
+    rows = stats.observations
+    assert len(rows) == 12 and rows[-1].maturity and rows[-1].autocall_barrier_pct is None
+    assert sum(r.recall_probability for r in rows) == pytest.approx(100)
+
+
+def test_choc_initial_plus_risque_que_le_central():
+    stress = {s.id: s for s in structure(terms(archetype="autocall_phoenix"), MARKET, paths=2000).stress}
+    assert [*stress] == ["central", "vol", "correlation", "shock", "rate"]
+    assert stress["shock"].loss_probability > stress["central"].loss_probability
+    assert stress["shock"].value_pct < stress["central"].value_pct
+    assert stress["vol"].value_pct < stress["central"].value_pct
+
+
+def test_barriere_americaine_plus_souvent_franchie():
+    euro = structure(terms(1, archetype="barrier_reverse_convertible"), SINGLE, paths=2000).stats
+    amer = structure(terms(1, archetype="barrier_reverse_convertible", barrier_observation="american"), SINGLE,
+                     paths=2000).stats
+    assert amer.protection_breach_probability > euro.protection_breach_probability
+    assert amer.fair_coupon_pct > euro.fair_coupon_pct
+
+
+def test_worst_of_plus_cher_qu_une_valeur_seule():
+    worst = simulate_paths(terms(archetype="autocall_phoenix"), MARKET, paths=2000).levels[:, -1]
+    best = simulate_paths(terms(archetype="autocall_phoenix", basket_mode="best_of"), MARKET, paths=2000).levels[:, -1]
+    assert np.median(worst) < np.median(best)
+
+
+def test_matrice_reparee():
+    fixed = nearest_correlation(np.array([[1, 0.9, -0.9], [0.9, 1, 0.9], [-0.9, 0.9, 1]]))
+    assert np.allclose(np.diag(fixed), 1) and np.linalg.eigvalsh(fixed).min() > -1e-9
+
+
+# --- Payoff ------------------------------------------------------------------------------------
+
+def test_payoff_brc():
+    t = terms(archetype="barrier_reverse_convertible")
+    points = {p.performance: p for p in payoff(t, coupon=8.0, participation=None)}
+    assert points[-40].redemption == pytest.approx(102)  # 100 % plus le dernier coupon trimestriel (8 % / 4)
+    assert points[-42].redemption == pytest.approx(60)
+    assert points[20].redemption == pytest.approx(102)
+    assert points[-80].performance == -80 and points[60].redemption_touched is None
+
+
+def test_payoff_americain_seconde_courbe():
+    t = terms(archetype="barrier_reverse_convertible", barrier_observation="american")
+    point = next(p for p in payoff(t, coupon=8.0, participation=None) if p.performance == -10)
+    assert (point.redemption, point.redemption_touched) == pytest.approx((102, 92))

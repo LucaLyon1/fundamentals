@@ -1,0 +1,538 @@
+"""Produits structurés (spec product-structurer) : paramètres, paiements, simulation et coupon au pair.
+
+Module pur : il reçoit les données de marché du panier (volatilités, dividendes, corrélations, taux) et ne lit aucun
+cache. La simulation est un Monte Carlo neutre au risque, corrélé par Cholesky, à graine fixe : mêmes entrées,
+mêmes chiffres. Les montants sont en % du nominal, les barrières en % du niveau initial, les probabilités en %.
+"""
+import math
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+
+from app.models import ApiModel
+
+Archetype = Literal["autocall_phoenix", "athena", "barrier_reverse_convertible", "capital_protected_note"]
+BasketMode = Literal["single", "worst_of", "equally_weighted", "best_of"]
+Frequency = Literal["monthly", "quarterly", "semi_annual", "annual"]
+BarrierObservation = Literal["european", "american"]
+
+SEED = 42
+PATHS = 5_000
+WEEKS_PER_YEAR = 52
+FALLBACK_RATE = 3.0  # taux sans risque de repli, en %
+PER_YEAR: dict[str, int] = {"monthly": 12, "quarterly": 4, "semi_annual": 2, "annual": 1}
+PAYOFF_RANGE = range(-80, 61, 2)  # performance finale du panier, en %
+
+ARCHETYPE_LABELS = {
+    "autocall_phoenix": "Autocall Phoenix", "athena": "Athena",
+    "barrier_reverse_convertible": "Reverse convertible à barrière", "capital_protected_note": "Note à capital protégé",
+}
+
+
+class ProductParams(ApiModel):
+    """Paramètres lus dans la demande par le modèle léger ; un champ nul prend la valeur par défaut du mécanisme."""
+    archetype: Archetype | None = None
+    basket_mode: BasketMode | None = None
+    maturity_months: int | None = None
+    observation_frequency: Frequency | None = None
+    autocall_barrier_pct: float | None = None
+    autocall_step_down_pct: float | None = None
+    coupon_barrier_pct: float | None = None
+    memory_coupon: bool | None = None
+    protection_barrier_pct: float | None = None
+    barrier_observation: BarrierObservation | None = None
+    coupon_rate_annual_pct: float | None = None
+    capital_protection_floor_pct: float | None = None
+
+
+class ProductTerms(ApiModel):
+    """Paramètres complets d'un produit ; les champs sans objet pour le mécanisme sont nuls."""
+    archetype: Archetype
+    basket_mode: BasketMode
+    maturity_months: int
+    observation_frequency: Frequency | None = None  # nul : note protégée, observée à maturité seulement
+    autocall_barrier_pct: float | None = None
+    autocall_step_down_pct: float | None = None
+    coupon_barrier_pct: float | None = None
+    memory_coupon: bool | None = None
+    protection_barrier_pct: float | None = None
+    barrier_observation: BarrierObservation | None = None
+    coupon_rate_annual_pct: float | None = None  # coupon donné par l'utilisateur ; nul : coupon au pair seulement
+    capital_protection_floor_pct: float | None = None
+    defaults: list[str] = []  # champs pris par défaut, dans l'ordre des champs
+
+
+# Valeurs par défaut par mécanisme (design, décision 2). Un champ absent est sans objet pour le mécanisme.
+DEFAULTS: dict[str, dict[str, object]] = {
+    "autocall_phoenix": {
+        "maturity_months": 36, "observation_frequency": "quarterly", "autocall_barrier_pct": 100.0,
+        "autocall_step_down_pct": 0.0, "coupon_barrier_pct": 70.0, "memory_coupon": True,
+        "protection_barrier_pct": 60.0, "barrier_observation": "european"},
+    "athena": {
+        "maturity_months": 36, "observation_frequency": "annual", "autocall_barrier_pct": 100.0,
+        "autocall_step_down_pct": 0.0, "protection_barrier_pct": 60.0, "barrier_observation": "european"},
+    "barrier_reverse_convertible": {
+        "maturity_months": 12, "observation_frequency": "quarterly", "protection_barrier_pct": 60.0,
+        "barrier_observation": "european"},
+    "capital_protected_note": {"maturity_months": 60, "capital_protection_floor_pct": 100.0},
+}
+COUPON_ARCHETYPES = ("autocall_phoenix", "athena", "barrier_reverse_convertible")
+BOUNDS: dict[str, tuple[float, float]] = {
+    "maturity_months": (12, 96), "autocall_barrier_pct": (50, 150), "autocall_step_down_pct": (0, 10),
+    "coupon_barrier_pct": (10, 150), "protection_barrier_pct": (10, 100), "coupon_rate_annual_pct": (0, 50),
+    "capital_protection_floor_pct": (50, 100),
+}
+FIELD_LABELS = {
+    "basket_mode": "mode de panier", "maturity_months": "maturité", "observation_frequency": "fréquence d'observation",
+    "autocall_barrier_pct": "barrière de rappel", "autocall_step_down_pct": "dégressivité",
+    "coupon_barrier_pct": "barrière de coupon", "memory_coupon": "effet mémoire",
+    "protection_barrier_pct": "barrière de protection", "barrier_observation": "observation de la barrière",
+    "capital_protection_floor_pct": "plancher", "coupon_rate_annual_pct": "coupon",
+}
+
+
+def resolve_terms(params: ProductParams, underlyings: int) -> tuple[ProductTerms, list[str]]:
+    """Paramètres complets : ceux de la demande, bornés, puis les défauts du mécanisme. Rend aussi les notes des
+    valeurs corrigées (hors bornes, maturité arrondie à un nombre entier de périodes)."""
+    archetype = params.archetype or "autocall_phoenix"
+    defaults = DEFAULTS[archetype]
+    notes: list[str] = []
+    values: dict[str, object] = {"archetype": archetype}
+    taken: list[str] = []
+    if underlyings == 1:
+        values["basket_mode"] = "single"
+    else:
+        values["basket_mode"] = params.basket_mode if params.basket_mode not in (None, "single") else "worst_of"
+    if params.basket_mode is None:
+        taken.append("basket_mode")
+    for name in ProductParams.model_fields:
+        if name in ("archetype", "basket_mode"):
+            continue
+        given = getattr(params, name)
+        if name == "coupon_rate_annual_pct":
+            relevant = archetype in COUPON_ARCHETYPES
+        else:
+            relevant = name in defaults
+        if not relevant:
+            continue
+        if given is None:
+            values[name] = defaults.get(name)
+            if name in defaults:
+                taken.append(name)
+            continue
+        if name in BOUNDS:
+            lo, hi = BOUNDS[name]
+            bounded = min(max(given, lo), hi)
+            if bounded != given:
+                notes.append(f"{FIELD_LABELS[name]} : valeur retenue {term_value(name, bounded)}, dans les bornes "
+                             f"de {_fmt(lo)} à {_fmt(hi)}")
+            given = int(bounded) if name == "maturity_months" else float(bounded)
+        values[name] = given
+    frequency = values.get("observation_frequency")
+    if frequency is not None:  # maturité : un nombre entier de périodes
+        period = 12 // PER_YEAR[frequency]
+        months = max(1, round(values["maturity_months"] / period)) * period
+        if months != values["maturity_months"]:
+            notes.append(f"maturité arrondie à {months} mois, un nombre entier de périodes")
+            values["maturity_months"] = months
+    if archetype == "autocall_phoenix" and values["coupon_barrier_pct"] > values["autocall_barrier_pct"]:
+        values["coupon_barrier_pct"] = values["autocall_barrier_pct"]
+        notes.append("barrière de coupon ramenée à la barrière de rappel")
+    return ProductTerms(**values, defaults=taken), notes
+
+
+def _fmt(v: float) -> str:
+    return f"{v:g}".replace(".", ",")
+
+
+MODE_LABELS = {"single": "valeur seule", "worst_of": "worst-of", "best_of": "best-of",
+               "equally_weighted": "équipondéré"}
+FREQUENCY_LABELS = {"monthly": "mensuelle", "quarterly": "trimestrielle", "semi_annual": "semestrielle",
+                    "annual": "annuelle"}
+OBSERVATION_LABELS = {"european": "à maturité", "american": "continue"}
+
+
+def term_value(name: str, value: object) -> str:
+    """Valeur d'un paramètre en clair, pour les réponses et les cartes."""
+    if value is None:
+        return "—"
+    if name == "archetype":
+        return ARCHETYPE_LABELS[value]
+    if name == "basket_mode":
+        return MODE_LABELS[value]
+    if name == "observation_frequency":
+        return FREQUENCY_LABELS[value]
+    if name == "barrier_observation":
+        return OBSERVATION_LABELS[value]
+    if name == "memory_coupon":
+        return "oui" if value else "non"
+    if name == "maturity_months":
+        return f"{value} mois"
+    return f"{_fmt(value)} %"
+
+
+def maturity_label(months: int) -> str:
+    if months % 12:
+        return f"{months} mois"
+    years = months // 12
+    return f"{years} an{'s' if years > 1 else ''}"
+
+
+def term_changes(old: ProductTerms, new: ProductTerms) -> list[str]:
+    """Paramètres modifiés, en clair : « barrière de protection : 60 % → 50 % »."""
+    labels = {"archetype": "mécanisme", **FIELD_LABELS}
+    out = []
+    for name in labels:
+        a, b = getattr(old, name), getattr(new, name)
+        if a != b:
+            out.append(f"{labels[name]} : {term_value(name, a)} → {term_value(name, b)}")
+    return out
+
+
+def explicit_params(terms: ProductTerms) -> ProductParams:
+    """Paramètres d'un produit affiché, sans ceux pris par défaut : un ajustement les laisse suivre le mécanisme."""
+    return ProductParams(**{name: getattr(terms, name) for name in ProductParams.model_fields
+                            if name not in terms.defaults and getattr(terms, name) is not None})
+
+
+# --- Échéancier --------------------------------------------------------------------------
+
+def observation_months(terms: ProductTerms) -> list[int]:
+    """Mois des observations ; la dernière est la maturité."""
+    if terms.observation_frequency is None:
+        return [terms.maturity_months]
+    period = 12 // PER_YEAR[terms.observation_frequency]
+    return list(range(period, terms.maturity_months + 1, period))
+
+
+def autocall_barriers(terms: ProductTerms) -> list[float | None]:
+    """Barrière de rappel de chaque observation ; nulle à maturité et pour les mécanismes sans rappel."""
+    months = observation_months(terms)
+    if terms.autocall_barrier_pct is None:
+        return [None] * len(months)
+    step = terms.autocall_step_down_pct or 0.0
+    return [terms.autocall_barrier_pct - k * step for k in range(len(months) - 1)] + [None]
+
+
+def final_autocall_level(terms: ProductTerms) -> float | None:
+    """Niveau de la barrière de rappel prolongé à maturité (coupon cumulé de l'Athena)."""
+    if terms.autocall_barrier_pct is None:
+        return None
+    return terms.autocall_barrier_pct - (len(observation_months(terms)) - 1) * (terms.autocall_step_down_pct or 0.0)
+
+
+# --- Données de marché et corrélation ------------------------------------------------------
+
+class MarketInputs(ApiModel):
+    """Données de marché du produit : une entrée par sous-jacent, dans l'ordre du panier ; décimales."""
+    tickers: list[str]
+    vols: list[float]  # volatilités annualisées (0,25 pour 25 %)
+    dividends: list[float]  # rendements du dividende (0,03 pour 3 %)
+    correlation: list[list[float]]
+    rate: float  # taux sans risque continu (0,04 pour 4 %)
+
+
+def nearest_correlation(matrix: np.ndarray) -> np.ndarray:
+    """Matrice de corrélation définie positive la plus proche : valeurs propres négatives ramenées à zéro, puis
+    diagonale remise à 1 (les corrélations sont calculées paire par paire, sur des dates communes différentes)."""
+    sym = (matrix + matrix.T) / 2
+    values, vectors = np.linalg.eigh(sym)
+    fixed = vectors @ np.diag(np.clip(values, 1e-10, None)) @ vectors.T
+    scale = np.sqrt(np.diag(fixed))
+    out = fixed / np.outer(scale, scale)
+    np.fill_diagonal(out, 1.0)
+    return out
+
+
+def _cholesky(correlation: list[list[float]], shift: float = 0.0) -> np.ndarray:
+    matrix = np.array(correlation, dtype=float)
+    if shift:
+        off = ~np.eye(len(matrix), dtype=bool)
+        matrix[off] = np.clip(matrix[off] + shift, -0.95, 0.99)
+    matrix = nearest_correlation(matrix)
+    return np.linalg.cholesky(matrix + 1e-12 * np.eye(len(matrix)))
+
+
+# --- Simulation ----------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Paths:
+    """Performances du panier simulées : aux observations (trajectoires × observations) et barrière franchie."""
+    levels: np.ndarray
+    touched: np.ndarray  # minimum de la trajectoire sous la protection (barrière américaine) ; False sinon
+
+
+def _aggregate(perf: np.ndarray, mode: BasketMode) -> np.ndarray:
+    if mode == "worst_of":
+        return perf.min(axis=1)
+    if mode == "best_of":
+        return perf.max(axis=1)
+    if mode == "equally_weighted":
+        return perf.mean(axis=1)
+    return perf[:, 0]
+
+
+def simulate_paths(terms: ProductTerms, market: MarketInputs, *, seed: int = SEED, paths: int = PATHS,
+                   vol_mult: float = 1.0, corr_shift: float = 0.0, rate_shift: float = 0.0,
+                   shock: float = 0.0) -> Paths:
+    """Trajectoires neutres au risque, pas à pas : aux observations, avec des sous-pas hebdomadaires pour une
+    barrière américaine. Le tirage aléatoire ne dépend que de la graine et de la grille : les scénarios de stress
+    partagent les mêmes chocs que le central."""
+    months = observation_months(terms)
+    n = len(market.tickers)
+    vols = np.array(market.vols) * vol_mult
+    drift_rate = market.rate + rate_shift - np.array(market.dividends) - vols ** 2 / 2
+    chol = _cholesky(market.correlation, corr_shift)
+    american = terms.barrier_observation == "american" and terms.protection_barrier_pct is not None
+    sub = math.ceil(WEEKS_PER_YEAR / PER_YEAR[terms.observation_frequency]) \
+        if american and terms.observation_frequency else 1
+    rng = np.random.default_rng(seed)
+    log_perf = np.full((paths, n), math.log(1 + shock))
+    barrier = (terms.protection_barrier_pct or 0) / 100
+    running_min = _aggregate(np.exp(log_perf), terms.basket_mode)
+    levels = np.empty((paths, len(months)))
+    previous = 0
+    for k, month in enumerate(months):
+        dt = (month - previous) / 12 / sub
+        previous = month
+        for _ in range(sub):
+            shocks = rng.standard_normal((paths, n)) @ chol.T
+            log_perf += drift_rate * dt + vols * math.sqrt(dt) * shocks
+            if american:
+                running_min = np.minimum(running_min, _aggregate(np.exp(log_perf), terms.basket_mode))
+        levels[:, k] = _aggregate(np.exp(log_perf), terms.basket_mode)
+    touched = running_min < barrier if american else np.zeros(paths, dtype=bool)
+    return Paths(levels=levels, touched=touched)
+
+
+@dataclass(frozen=True)
+class Cashflows:
+    """Flux par trajectoire : remboursement et coupons unitaires (un coupon de 1 % par an), actualisés ou non."""
+    redemption_pv: np.ndarray
+    unit_pv: np.ndarray  # valeur actualisée d'un coupon de 1 % par an (participation de 1 % pour la note)
+    redemption: np.ndarray  # remboursement non actualisé
+    unit: np.ndarray  # coupons unitaires non actualisés
+    life: np.ndarray  # durée de vie, en années
+    called_at: np.ndarray  # indice de l'observation du rappel ; -1 sans rappel
+    coupon_paid: np.ndarray  # trajectoires × observations : coupon versé
+    lived: np.ndarray  # nombre d'observations vécues
+    breached: np.ndarray  # protection perdue à maturité (sans rappel)
+
+
+def cashflows(terms: ProductTerms, sim: Paths, rate: float) -> Cashflows:
+    """Paiements du mécanisme (design, décision 3) sur des trajectoires simulées."""
+    levels = sim.levels
+    count, obs = levels.shape
+    months = observation_months(terms)
+    times = np.array(months) / 12
+    period = times[0] if obs else 0.0
+    discount = np.exp(-rate * times)
+    final = levels[:, -1]
+    called_at = np.full(count, -1)
+    coupon_paid = np.zeros((count, obs), dtype=bool)
+    unit_pv = np.zeros(count)
+    unit = np.zeros(count)
+    alive = np.ones(count, dtype=bool)
+    barriers = autocall_barriers(terms)
+    archetype = terms.archetype
+    protection = (terms.protection_barrier_pct or 0) / 100
+
+    if archetype == "capital_protected_note":
+        upside = np.maximum(final - 1, 0)
+        floor = terms.capital_protection_floor_pct or 100.0
+        redemption = np.full(count, floor)
+        return Cashflows(redemption_pv=redemption * discount[-1], unit_pv=upside * discount[-1], redemption=redemption,
+                         unit=upside, life=np.full(count, times[-1]), called_at=called_at, coupon_paid=coupon_paid,
+                         lived=np.ones(count, dtype=int), breached=np.zeros(count, dtype=bool))
+
+    missed = np.zeros(count)
+    for k in range(obs):
+        level = levels[:, k]
+        call = alive & (level >= barriers[k] / 100) if barriers[k] is not None else np.zeros(count, dtype=bool)
+        if archetype == "autocall_phoenix":
+            paid = alive & (call | (level >= terms.coupon_barrier_pct / 100))
+            coupons = np.where(paid, 1 + (missed if terms.memory_coupon else 0), 0)
+            missed = np.where(paid, 0, missed + alive)
+        elif archetype == "athena":
+            at_maturity = k == obs - 1
+            final_level = final_autocall_level(terms) / 100
+            paid = call | (alive & at_maturity & (level >= final_level))
+            coupons = np.where(paid, k + 1, 0)
+        else:  # reverse convertible : coupon sans condition
+            paid = alive.copy()
+            coupons = paid.astype(float)
+        coupon_paid[:, k] = paid
+        unit += coupons * period
+        unit_pv += coupons * period * discount[k]
+        called_at = np.where(call, k, called_at)
+        alive &= ~call
+
+    touched = sim.touched if terms.barrier_observation == "american" else final < protection
+    breached = alive & touched
+    redemption = np.where(breached, 100 * np.minimum(final, 1), 100.0)
+    called = called_at >= 0
+    index = np.where(called, called_at, obs - 1)
+    return Cashflows(redemption_pv=redemption * discount[index], unit_pv=unit_pv, redemption=redemption, unit=unit,
+                     life=times[index], called_at=called_at, coupon_paid=coupon_paid, lived=index + 1,
+                     breached=breached)
+
+
+# --- Résultats ---------------------------------------------------------------------------------
+
+class ObservationRow(ApiModel):
+    index: int
+    month: int
+    maturity: bool
+    autocall_barrier_pct: float | None = None
+    coupon_barrier_pct: float | None = None
+    recall_probability: float | None = None  # rappel à cette date ; à maturité : probabilité d'y arriver
+    coupon_probability: float | None = None
+
+
+class ProductStats(ApiModel):
+    fair_coupon_pct: float | None = None  # coupon annuel au pair ; nul pour la note
+    fair_participation_pct: float | None = None  # participation au pair de la note
+    no_fair_value: bool = False  # aucun coupon (ou participation) positif ne ramène le produit au pair
+    reference_coupon_pct: float | None = None  # coupon des chiffres ci-dessous : celui de l'utilisateur, sinon au pair
+    value_at_coupon_pct: float | None = None  # valeur du produit au coupon de l'utilisateur, en % du nominal
+    early_recall_probability: float | None = None
+    expected_life_years: float
+    loss_probability: float
+    mean_loss_pct: float | None = None  # perte moyenne en cas de perte, en % du nominal
+    protection_breach_probability: float | None = None
+    coupon_ratio: float | None = None  # coupons reçus sur coupons possibles pendant la vie du produit, en %
+    repayment_p10: float
+    repayment_p50: float
+    repayment_p90: float
+    observations: list[ObservationRow]
+
+
+class StressRow(ApiModel):
+    id: Literal["central", "vol", "correlation", "shock", "rate"]
+    label: str
+    value_pct: float  # valeur du produit au coupon (ou à la participation) de référence
+    early_recall_probability: float | None = None
+    loss_probability: float
+    expected_life_years: float
+
+
+class PayoffPoint(ApiModel):
+    performance: float  # performance finale du panier, en %
+    redemption: float  # remboursement final, dernier coupon compris
+    redemption_touched: float | None = None  # barrière américaine touchée pendant la vie du produit
+
+
+class ProductResult(ApiModel):
+    terms: ProductTerms
+    stats: ProductStats
+    stress: list[StressRow]
+    payoff: list[PayoffPoint]
+
+
+def _pct(mask: np.ndarray) -> float:
+    return float(mask.mean() * 100)
+
+
+def _fair(flows: Cashflows) -> float | None:
+    unit = float(flows.unit_pv.mean())
+    if unit <= 0:
+        return None
+    return (100 - float(flows.redemption_pv.mean())) / unit
+
+
+def stats(terms: ProductTerms, flows: Cashflows, fair: float | None) -> ProductStats:
+    """Indicateurs simulés au coupon de référence : celui de l'utilisateur, sinon le coupon au pair."""
+    note = terms.archetype == "capital_protected_note"
+    positive = fair is not None and fair > 0
+    user = terms.coupon_rate_annual_pct
+    reference = user if user is not None else (fair if positive else 0.0)
+    repayment = flows.redemption + reference * flows.unit
+    loss = flows.redemption < 100 - 1e-9
+    months = observation_months(terms)
+    barriers = autocall_barriers(terms)
+    rows = []
+    for k, month in enumerate(months):
+        last = k == len(months) - 1
+        recall = (_pct(flows.called_at < 0) if last else _pct(flows.called_at == k)) if terms.autocall_barrier_pct \
+            else None
+        rows.append(ObservationRow(
+            index=k + 1, month=month, maturity=last, autocall_barrier_pct=barriers[k],
+            coupon_barrier_pct=terms.coupon_barrier_pct if terms.archetype == "autocall_phoenix" else None,
+            recall_probability=recall,
+            coupon_probability=None if note else _pct(flows.coupon_paid[:, k])))
+    period = months[0] / 12
+    return ProductStats(
+        fair_coupon_pct=None if note or not positive else fair,
+        fair_participation_pct=fair if note and positive else None,
+        no_fair_value=not positive,
+        reference_coupon_pct=None if note else reference,
+        value_at_coupon_pct=(float(flows.redemption_pv.mean() + user * flows.unit_pv.mean())
+                             if user is not None and not note else None),
+        early_recall_probability=_pct(flows.called_at >= 0) if terms.autocall_barrier_pct else None,
+        expected_life_years=float(flows.life.mean()),
+        loss_probability=_pct(loss),
+        mean_loss_pct=float((100 - flows.redemption[loss]).mean()) if loss.any() else None,
+        protection_breach_probability=None if note else _pct(flows.breached),
+        coupon_ratio=None if note else float(flows.unit.sum() / (flows.lived.sum() * period) * 100),
+        repayment_p10=float(np.percentile(repayment, 10)), repayment_p50=float(np.percentile(repayment, 50)),
+        repayment_p90=float(np.percentile(repayment, 90)),
+        observations=rows,
+    )
+
+
+def payoff(terms: ProductTerms, coupon: float, participation: float | None) -> list[PayoffPoint]:
+    """Remboursement final sans rappel, pour une performance finale de −80 % à +60 % (coupons mémorisés exclus)."""
+    months = observation_months(terms)
+    period = months[0] / 12
+    years = months[-1] / 12
+    protection = (terms.protection_barrier_pct or 0) / 100
+    american = terms.barrier_observation == "american"
+    out = []
+    for step in PAYOFF_RANGE:
+        x = 1 + step / 100
+        if terms.archetype == "capital_protected_note":
+            out.append(PayoffPoint(performance=step,
+                                   redemption=(terms.capital_protection_floor_pct or 100) + (participation or 0)
+                                   * max(x - 1, 0)))
+            continue
+        capital = 100.0 if x >= protection else 100 * min(x, 1)
+        touched = 100 * min(x, 1)
+        if terms.archetype == "autocall_phoenix":
+            extra = coupon * period if x >= terms.coupon_barrier_pct / 100 else 0.0
+        elif terms.archetype == "athena":
+            extra = coupon * years if x >= final_autocall_level(terms) / 100 else 0.0
+        else:
+            extra = coupon * period
+        out.append(PayoffPoint(performance=step, redemption=capital + extra,
+                               redemption_touched=touched + extra if american else None))
+    return out
+
+
+STRESS = (
+    ("central", "Central", {}),
+    ("vol", "Volatilités × 1,5", {"vol_mult": 1.5}),
+    ("correlation", "Corrélations − 0,2", {"corr_shift": -0.2}),
+    ("shock", "Choc initial −20 %", {"shock": -0.2}),
+    ("rate", "Taux − 1 point", {"rate_shift": -0.01}),
+)
+
+
+def structure(terms: ProductTerms, market: MarketInputs, paths: int = PATHS) -> ProductResult:
+    """Simulation complète : coupon au pair, indicateurs au coupon de référence, stress et payoff à maturité."""
+    central = cashflows(terms, simulate_paths(terms, market, paths=paths), market.rate)
+    fair = _fair(central)
+    result = stats(terms, central, fair)
+    note = terms.archetype == "capital_protected_note"
+    reference = result.fair_participation_pct if note else result.reference_coupon_pct
+    reference = reference or 0.0
+    stress = []
+    for sid, label, shift in STRESS:
+        flows = central if sid == "central" else cashflows(
+            terms, simulate_paths(terms, market, paths=paths, **shift), market.rate + shift.get("rate_shift", 0.0))
+        stress.append(StressRow(
+            id=sid, label=label, value_pct=float(flows.redemption_pv.mean() + reference * flows.unit_pv.mean()),
+            early_recall_probability=_pct(flows.called_at >= 0) if terms.autocall_barrier_pct else None,
+            loss_probability=_pct(flows.redemption < 100 - 1e-9), expected_life_years=float(flows.life.mean())))
+    return ProductResult(terms=terms, stats=result, stress=stress,
+                         payoff=payoff(terms, 0.0 if note else reference, result.fair_participation_pct))

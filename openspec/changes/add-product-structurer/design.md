@@ -4,40 +4,88 @@
 
 ## Context
 
-Ce change s'appuie directement sur le registre d'agents, le moteur de décision **Jev**, le cache à la demande (`on_demand_cache`) et le catalogue GenUI Option A définis dans `add-ai-terminal`. Il ajoute la dernière brique du projet : l'agent **Structureur (`ProductStructurerAgent`)** et son moteur quantitatif pur Python.
+Le panier construit (`basket-analytics`) fournit déjà, pour 2 à 10 valeurs de l'univers : l'historique complet (`max`), les volatilités 30, 90 et 252 jours, la matrice de corrélation (quotidienne, ou hebdomadaire quand l'Asie se mêle à l'Europe ou aux États-Unis, 60 rendements communs au moins), le rendement du dividende, la carte « Panier », le visuel « Corrélations du panier » et la modification sur place. Le Structureur part de là : il ne récupère ni ne recalcule rien de ce que le panier sait déjà.
+
+Révision du 2026-12-04 : la première version de ce change datait d'avant le panier construit (historiques 2 ans, matrice de corrélation propre, agent qui fixait tous les paramètres). Elle est remplacée par celle-ci.
 
 ## Goals / Non-Goals
 
 **Goals :**
-- Traduire des objectifs d'investissement en produits structurés institutionnels réalistes (Phoenix, Athena, BRC, Note protégée) ancrés dans les données réelles de l'univers (volatilité, dividendes, corrélation).
-- Garantir la reproductibilité exacte des simulations (graine fixe) et la transparence sur les limites du modèle historique.
-- Représenter visuellement des mécanismes complexes (step-down, effet mémoire, worst-of, payoff à maturité) avec la sobriété de `DESIGN.md`.
+- Dire ce que vaut un produit sur un panier réel : coupon au pair, probabilités, profil de remboursement, sensibilités.
+- Reproductibilité exacte (graine fixe) et transparence sur les hypothèses (valeurs par défaut nommées, avertissement).
+- Trois cartes sobres, conformes à `DESIGN.md`, en plus de la carte « Panier ».
 
 **Non-Goals :**
-- Modèle de pricing Black-Scholes local vol / Heston complet calibré sur une surface d'options cotées (données non disponibles gratuitement).
-- Persistance en base d'un catalogue de produits structurés (`not saveable for now`).
+- Modèle à volatilité locale ou stochastique, calibration sur des options cotées.
+- Persistance dédiée des produits.
 
 ## Decisions
 
-### 1. Moteur quantitatif (`backend/app/structurer.py`)
-- **Données d'entrée** : pour chaque sous-jacent, lecture des clôtures ajustées/closes sur `2y` (environ 500 séances) via `terminal_tools.get_extended_history(ticker, "2y")`, plus le rendement du dividende (`universe_quotes` / `snapshots`).
-- **Alignement temporel** : intersection des dates communes aux sous-jacents du panier (critique pour des paniers transatlantiques US + Europe ou Asie à jours fériés différents). Minimum requis : 60 séances communes.
-- **Calculs** :
-  - Rendements log quotidiens $r_{i,t} = \ln(C_{i,t} / C_{i,t-1})$.
-  - Vecteur de volatilité annualisée $\sigma_i = \text{std}(r_i) \times \sqrt{252}$.
-  - Matrice de corrélation $R$ ($n \times n$) et décomposition de Cholesky $L$ ($L L^T = R$, avec régularisation diagonale minime si matrice quasi-singulière).
-- **Simulation Monte Carlo corrélée (`seed=42`, `N=5000`)** :
-  - Pas de temps aligné sur `observationFrequency` (ex. $\Delta t = 0,25$ an pour trimestriel) ; pour les barrières américaines, pas hebdomadaire ou journalier approché.
-  - Dérive neutre/historique configurable : par défaut, simulation neutre simplifiée ($r_f - q_i - \frac{1}{2}\sigma_i^2$) en utilisant un taux sans risque issu du cache `macro_series` (`us2y` / `us5y` ou `ecb-deposit` selon la devise, repli 3,0 %).
-  - Calcul vectorisé rapide via `numpy` (< 30 ms pour 5 000 trajectoires).
-- **Justification du rôle de Claude vs Python** :
-  - Claude (`ProductStructurerAgent`, niveau raisonnement) choisit les paramètres structurants (archétype, sélection de 2–4 sous-jacents cohérents avec le prompt, niveaux de barrière, fréquence, et explication des risques/mécanismes), puis appelle l'outil déterministe `simulate_structured_product(spec)`.
-  - Si un coupon cible est demandé ou si les probabilités simulées montrent un déséquilibre manifeste (ex. risque de perte > 35 %), l'agent peut expliquer l'arbitrage risque/rendement dans `ThesisSynthesisCard` sans jamais modifier les chiffres issus de `simulate_structured_product`.
+### 1. Le tour de structuration réutilise le panier construit
+- Intention `structuring` décidée par System One. Le tour lit la demande avec le modèle léger (paramètres du panier et du produit), puis compose les sous-jacents par le même chemin que l'intention `basket` : au moins deux valeurs citées, panier de ces valeurs ; sinon panier par critères.
+- Exception : `basketMode = "single"` (ou une seule valeur citée sans critère de panier) retient la première valeur citée, sans carte « Panier » ; ses données viennent de la même analyse (`build_basket` sur une valeur).
+- Spécialistes : Structureur et Financial Analyst toujours activés (le Financial Analyst juge le panier et montre la matrice de corrélation, comme pour `basket`). Le Structureur n'a pas de question `needs_structurer` : seule l'intention l'active.
 
-### 2. Représentation SVG `PayoffDiagramCard` (`DESIGN.md`)
-- Courbe SVG épurée sur fond `#12161A` :
-  - Axe X : performance du sous-jacent (ou *worst-of*) à maturité de `−80 %` à `+60 %`.
-  - Axe Y : remboursement total en % du nominal (`0 %` à `160 %`).
-  - Lignes de repère neutres en `#2F373F` (`100 %` nominal, barrière de protection ex. `60 %`, strike).
-  - Courbe principale en `#E8EBEE` (Texte 1) ; zone sous la barrière de protection accentuée sobrement en `#F26B5E` (Baisse) et zone coupon/autocall en `#4CCB8A` (Hausse) pour une lecture immédiate du profil asymétrique.
-  - Zéro surcharge décorative : valeurs clés en `tnum` au survol ou aux points d'inflexion.
+### 2. Paramètres et valeurs par défaut
+Le modèle léger remplit `product_params` (champs nuls quand la demande ne les donne pas). Python complète avec les défauts du mécanisme et liste dans la term sheet les champs pris par défaut.
+
+| Paramètre | Phoenix | Athena | BRC | Note protégée |
+|---|---|---|---|---|
+| Maturité | 36 mois | 36 mois | 12 mois | 60 mois |
+| Observations | trimestrielles | annuelles | trimestrielles | à maturité |
+| Barrière de rappel | 100 % | 100 % | — | — |
+| Dégressivité par observation | 0 | 0 | — | — |
+| Barrière de coupon | 70 % | — | — | — |
+| Effet mémoire | oui | — | — | — |
+| Barrière de protection | 60 % | 60 % | 60 % | — |
+| Observation de la barrière | à maturité | à maturité | à maturité | — |
+| Plancher | — | — | — | 100 % |
+
+Panier : `worst_of` par défaut dès deux valeurs, `single` pour une seule.
+
+### 3. Paiements (en % du nominal, performance `X_t` = niveau du panier / niveau initial)
+- `worst_of` : min des performances ; `best_of` : max ; `equally_weighted` : moyenne ; `single` : la valeur.
+- **Phoenix**, à chaque observation `k` : si `X ≥ rappel_k` (rappel = barrière − (k − 1) × dégressivité, rappel possible jusqu'à l'avant-dernière observation), coupon de la période (plus les coupons manqués si mémoire) et 100 %, fin. Sinon, coupon si `X ≥ barrière de coupon` (plus les manqués si mémoire). À maturité sans rappel : 100 % si la barrière de protection n'est pas franchie, sinon `100 × X_T` (plafonné à 100 %).
+- **Athena** : au rappel à l'observation `k`, 100 % + `k` coupons ; à maturité sans rappel : 100 % + tous les coupons si `X_T ≥ barrière de rappel`, 100 % si la protection tient, sinon `100 × X_T`.
+- **BRC** : coupon à chaque observation, sans condition ; à maturité, 100 % si la protection tient, sinon `100 × min(X_T, 1)`.
+- **Note protégée** : `plancher + participation × max(X_T − 1, 0)`.
+- Barrière franchie : `X_T` sous la barrière (européenne) ou un point de la trajectoire sous la barrière (américaine, observation hebdomadaire approchée).
+
+### 4. Données de marché
+- Niveau initial : dernière clôture de l'historique complet ; volatilité : `vol252` de la ligne du panier ; dividende : rendement du dividende (0 si inconnu) ; corrélation : matrice du panier.
+- Volatilité ou corrélation inconnue : pas de simulation, note qui nomme la valeur ou la paire.
+- Devise du produit : celle de la première valeur, sans ajustement quanto. Taux sans risque : USD, le rendement du Trésor américain le plus proche de la maturité (`us2y`, `us5y`, `us10y`) ; EUR, le taux de dépôt de la BCE (`ecb-deposit`) ; autre devise ou taux absent, 3,0 % et une note.
+- Matrice non définie positive (corrélations calculées paire par paire) : valeurs propres négatives ramenées à zéro, puis diagonale remise à 1.
+
+### 5. Simulation
+- Mouvement brownien géométrique neutre au risque : dérive `r − q_i − σ_i²/2`, chocs corrélés par Cholesky, `numpy.random.default_rng(42)`, 5 000 trajectoires.
+- Pas : les dates d'observation (barrière européenne) ; pour une barrière américaine, des sous-pas hebdomadaires approchés (`ceil(52 / observations par an)` par période). Les trajectoires avancent pas à pas : la mémoire reste de l'ordre de `5 000 × n`.
+- Actualisation au taux `r` continu.
+
+### 6. Coupon au pair
+Pour des trajectoires fixées, la valeur actualisée est linéaire en coupon : `V(c) = A + c × B` (`A` : remboursements, `B` : coupons unitaires actualisés). Le coupon au pair est `c* = (100 − A) / B`, exact et sans itération. Même calcul pour la participation de la note : `p* = (100 − A) / B` avec `B` = valeur actualisée de `max(X_T − 1, 0)`. `c* ≤ 0` (ou `B = 0`) : pas de coupon positif au pair, dit dans la term sheet. Coupon donné par l'utilisateur : la term sheet montre aussi `V(c)`.
+
+### 7. Indicateurs et stress
+- Par observation : probabilité de rappel à cette date et probabilité de coupon. Puis : durée de vie moyenne, probabilité de perte en capital à maturité, perte moyenne en cas de perte, probabilité de barrière franchie, part moyenne des coupons versés, quantiles P10, P50, P90 du total remboursé (non actualisé).
+- Stress, même graine, au coupon de référence (celui de l'utilisateur, sinon le coupon au pair) : central ; volatilités × 1,5 ; corrélations − 0,2 (bornées à −0,95) ; choc initial de −20 % sur chaque valeur ; taux − 1 point. Pour chacun : valeur du produit, probabilité de rappel anticipé, de perte en capital, durée de vie moyenne.
+- Payoff à maturité : remboursement final (dernier coupon compris) pour une performance de −80 % à +60 %, par pas de 2 points ; une seconde courbe « barrière touchée » pour une barrière américaine.
+
+### 8. Cartes et identifiants
+- `TermSheetCard`, `PayoffDiagramCard`, `ScenarioStressCard` : cartes de faits, identifiant `product-<panier>` suffixé (`-terms`, `-payoff`, `-stress`), indépendant des paramètres : un ajustement remplace les cartes sur place. Elles portent `productId`, `basketId` (absent pour un sous-jacent seul) et les paramètres complets (`params`), relus pour un ajustement.
+- Sélection : pour `structuring`, les trois cartes et la carte « Panier » sont toujours retenues ; la term sheet passe en tête du canvas, devant les tableaux de valeurs.
+
+### 9. Ajustement sur place
+- `describe_canvas` montre au modèle léger les paramètres de la term sheet. Une demande comme « baisse la barrière à 50 % » donne une modification `product` (champs à changer) sur la term sheet.
+- Python fusionne les paramètres, relance la simulation sur le panier courant et remplace les trois cartes ; sans agent, comme une modification de tableau. Changer le mécanisme remet les défauts du nouveau mécanisme pour les champs non donnés.
+- Modifier la carte « Panier » recalcule aussi les cartes du produit qui portent son `basketId`.
+
+### 10. Spécialiste Structureur
+- Faits : `product` (paramètres, coupon au pair, indicateurs, stress, données de marché), `basket`, `basketMetrics`, `correlation`, `macro`.
+- Routine : lire le mécanisme et le coupon au pair ; juger l'équilibre rendement / risque (probabilité de perte, barrière, durée de vie) ; relier aux données du panier (valeur la plus volatile, paire la moins corrélée) ; une variante de paramètres à envisager, sans chiffre inventé.
+- Sortie : l'opinion commune ; `stance` dit l'attrait du produit (`bullish` attractif, `neutral`, `bearish` peu attractif). Pas de bibliothèque de visuels.
+
+## Risks / Trade-offs
+
+- Volatilité historique au lieu d'implicite : le coupon au pair diverge d'une cotation réelle (souvent plus bas, la volatilité implicite étant plus haute). L'avertissement le dit.
+- Barrière américaine observée chaque semaine : la probabilité de franchissement est un peu sous-estimée.
+- Pas de période de non-rappel : la probabilité de rappel à la première date est plus haute que sur la plupart des produits réels.

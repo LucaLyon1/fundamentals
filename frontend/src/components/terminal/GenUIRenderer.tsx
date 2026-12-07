@@ -8,12 +8,15 @@ import {
   MentorCritiqueView, NewsImpactView, PriceChartView, RiskProfileView, TechnicalSnapshotView, ThesisSynthesisView,
 } from './cards'
 import { BasketView } from './BasketCard'
+import { PayoffView, StressView, TermSheetView } from './ProductCards'
+import { StructureMenu } from './StructureMenu'
+import { MAX_STRUCTURED, useTerminalActions, type RowSelection } from './structuring'
 import { AgentVisualView } from './visuals'
 
-function body(card: TerminalCard): ReactNode {
+function body(card: TerminalCard, selection?: RowSelection): ReactNode {
   switch (card.type) {
     case 'KpiStripCard': return <KpiStrip card={card} />
-    case 'FundamentalsTableCard': return <FundamentalsTable card={card} />
+    case 'FundamentalsTableCard': return <FundamentalsTable card={card} selection={selection} />
     case 'PriceChartCard': return <PriceChartView card={card} />
     case 'ConsensusCard': return <ConsensusView card={card} />
     case 'FinancialStatementsCard': return <FinancialStatementsView card={card} />
@@ -22,8 +25,11 @@ function body(card: TerminalCard): ReactNode {
     case 'RiskProfileCard': return <RiskProfileView card={card} />
     case 'TechnicalSnapshotCard': return <TechnicalSnapshotView card={card} />
     case 'NewsImpactCard': return <NewsImpactView card={card} />
-    case 'DropScreenCard': return <DropScreenView card={card} />
+    case 'DropScreenCard': return <DropScreenView card={card} selection={selection} />
     case 'BasketCard': return <BasketView card={card} />
+    case 'TermSheetCard': return <TermSheetView card={card} />
+    case 'PayoffDiagramCard': return <PayoffView card={card} />
+    case 'ScenarioStressCard': return <StressView card={card} />
     case 'ThesisSynthesisCard': return <ThesisSynthesisView card={card} />
     case 'MentorCritiqueCard': return <MentorCritiqueView card={card} />
     case 'AgentVisualCard': return <AgentVisualView card={card} />
@@ -45,7 +51,8 @@ function ProvenanceLine({ provenance }: { provenance: Provenance }) {
 
 /** Cartes graphiques et tableaux de valeurs que l'on peut agrandir dans une modale. */
 const ZOOMABLE = new Set<TerminalCard['type']>([
-  'PriceChartCard', 'AgentVisualCard', 'FundamentalsTableCard', 'DropScreenCard', 'BasketCard',
+  'PriceChartCard', 'AgentVisualCard', 'FundamentalsTableCard', 'DropScreenCard', 'BasketCard', 'TermSheetCard',
+  'PayoffDiagramCard',
 ])
 
 /** Modale d'une carte agrandie : le SVG prend la largeur de la fenêtre, libellés compris ; un tableau montre toutes
@@ -89,11 +96,31 @@ interface Props {
   span?: CardSpan
 }
 
+/** Tableaux de valeurs qu'on peut structurer depuis le canvas (spec ai-terminal, « Structuration depuis un tableau »). */
+function stockRows(card: TerminalCard): { ticker: string }[] | null {
+  return card.type === 'DropScreenCard' || card.type === 'FundamentalsTableCard' ? card.rows : null
+}
+
 /** Rend une carte du catalogue fermé : enveloppe commune (badge, titre, épinglage, provenance) et corps typé. */
 export function GenUIRenderer({ card, leaving = false, onTogglePin, onRemove, span }: Props) {
   const opinion = card.epistemicKind === 'opinion'
   const titleId = `term-card-${card.id}`
   const [zoomed, setZoomed] = useState(false)
+  // Valeurs cochées : partagées entre le menu « Structurer » de l'en-tête et les cases du tableau ; absentes hors du
+  // Terminal (pas de contexte) et dans la modale agrandie.
+  const actions = useTerminalActions()
+  const rows = actions ? stockRows(card) : null
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
+  const chosen = rows ? rows.map((r) => r.ticker).filter((t) => checked.has(t)) : []
+  const selection: RowSelection | undefined = rows ? {
+    selected: checked,
+    toggle: (ticker) => setChecked((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(ticker)) next.add(ticker)
+      return next
+    }),
+    setAll: (on) => setChecked(new Set(on ? rows.slice(0, MAX_STRUCTURED).map((r) => r.ticker) : [])),
+  } : undefined
   const zoomButton = useRef<HTMLButtonElement>(null)
   const closeZoom = () => {
     setZoomed(false)
@@ -110,6 +137,7 @@ export function GenUIRenderer({ card, leaving = false, onTogglePin, onRemove, sp
         <span className={`term-badge${opinion ? ' opinion' : ''}`}>{epistemicBadge(card)}</span>
         <h3 id={titleId} className="term-card-title">{card.title}</h3>
         <span className="term-card-actions">
+          {rows && <StructureMenu tickers={chosen} onSent={() => setChecked(new Set())} />}
           {ZOOMABLE.has(card.type) && (
             <button ref={zoomButton} type="button" className="screen-action term-zoom-btn"
               aria-label={`Agrandir « ${card.title} »`} title="Agrandir" onClick={() => setZoomed(true)}>⤢</button>
@@ -126,7 +154,7 @@ export function GenUIRenderer({ card, leaving = false, onTogglePin, onRemove, sp
           )}
         </span>
       </header>
-      {body(card)}
+      {body(card, selection)}
       <ProvenanceLine provenance={card.provenance} />
       {zoomed && <ZoomDialog card={card} onClose={closeZoom} />}
     </article>

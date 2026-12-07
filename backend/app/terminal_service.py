@@ -15,6 +15,7 @@ import json
 import logging
 import re
 from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -24,14 +25,16 @@ from typesafe_sdk import Choice, Noul
 from app.ai_clients import AIConfigError, JevAnswers, JevDecisionClient, LLMProvider, describe_error
 from app.models import ListCriterion, Provenance, ScreenerQuery, ScreenerStock, TerminalStreamRequest
 from app.refresh import utcnow
-from app.terminal_agents import (
-    AGENTS, AgentResult, AnalystOutput, StrategistOutput, TechnicalOutput, build_visual, run_agent,
-)
+from app.terminal_agents import AGENTS, AgentResult, AnalystOutput, Opinion, build_visual, run_agent
 from app.terminal_edit import COLUMN_LABELS, CanvasEdit, EditResult, apply_edit, describe_canvas, edit_reply
 from app.basket import MAX_BASKET, MIN_BASKET, BasketParams
+from app.structurer import (
+    ARCHETYPE_LABELS, MODE_LABELS, ProductParams, ProductResult, explicit_params, maturity_label, resolve_terms,
+    structure, term_changes,
+)
 from app.terminal_tools import (
-    SECTORS, BasketFacts, DropScreen, DropScreenParams, FinancialStatements, RiskMetrics, StockFacts, TerminalTools,
-    basket_criteria,
+    SECTORS, BasketFacts, DropScreen, DropScreenParams, FinancialStatements, ProductMarket, RiskMetrics, StockFacts,
+    TerminalTools, basket_criteria,
 )
 from app.valuation import DcfResult, dcf, dcf_inputs
 from app.visual_grammar import VisualFacts, available_datasets, describe_errors, epistemic_kind, resolve
@@ -39,8 +42,9 @@ from app.visual_library import BASKET_CORRELATION, VisualLibrary, VisualTemplate
 from app.terminal_ui import (
     MAX_CHART_SERIES, USER_PROFILE, AgentVisualCard, BasketCard, BreadthItem, ConsensusCard, DropScreenCard, DropScreenRowOut, FinancialStatementsCard, FundamentalsRow,
     FundamentalsTableCard, JevUISelector, Kpi, KpiStripCard, MacroContextCard, MacroItem, MarketBreadthCard,
-    NewsImpactCard, NewsImpactItem, OpinionSection, PriceChartCard, PriceSeries, RiskProfileCard, RiskRow,
-    StatementLine, TechnicalRow, TechnicalSnapshotCard, TerminalCard, ThesisSynthesisCard, dump_card, validate_card,
+    NewsImpactCard, NewsImpactItem, OpinionSection, PayoffDiagramCard, PriceChartCard, PriceSeries,
+    PRODUCT_CARD_TYPES, RiskProfileCard, RiskRow, ScenarioStressCard, StatementLine, TechnicalRow,
+    TechnicalSnapshotCard, TermSheetCard, TerminalCard, ThesisSynthesisCard, dump_card, validate_card,
 )
 
 log = logging.getLogger(__name__)
@@ -61,7 +65,11 @@ INTENTS = {
     "comparison": "Side-by-side comparison of a few named stocks on given metrics (valuation, growth, margins), "
                   "without building a basket",
     "basket": "Build, analyze or change a basket of stocks, e.g. the underlyings of a structured product: named "
-              "stocks or stocks picked by criteria (market, sector, volatility, correlation, fundamentals)",
+              "stocks or stocks picked by criteria (market, sector, volatility, correlation, fundamentals), without "
+              "asking for the product's own terms",
+    "structuring": "Design, price or adjust a structured product itself (autocall, Phoenix, Athena, reverse "
+                   "convertible, capital-protected note): its coupon, barriers, maturity, observation schedule, "
+                   "payoff or probabilities, on named stocks or on a basket picked by criteria",
     "technical_analysis": "Chart reading of one or more stocks: trend, levels, momentum, timing",
     "macro": "Macroeconomic context: rates, inflation, central banks, growth, FX, commodities",
     "news": "What is happening in markets: news flow and its impact",
@@ -72,13 +80,15 @@ FALLBACK_AGENT = {"macro": "market_strategist", "news": "market_strategist", "te
 PERIOD_DAYS = {"6mo": 183, "1y": 366, "2y": 731, "5y": 1827}
 READING_PROMPT = (
     "You read the user's latest request to a stock-analysis terminal, with the recent conversation and the cards "
-    "shown on its canvas (CANVAS). Fill five fields.\n"
+    "shown on its canvas (CANVAS). Fill these fields.\n"
     "edits: when the request asks to change cards already on the canvas, one entry per card, card_id taken from "
     "CANVAS: remove_rows or keep_rows (row keys from CANVAS), add_rows (tickers or company names to add to a "
     "table of stocks), add_columns or remove_columns (ids from COLUMNS), sort_by (an id from COLUMNS) with "
     "sort_descending, or remove_card. To replace a stock in a table or a basket (BasketCard), put it in remove_rows "
     "and its replacement in add_rows. 'The table' means the only table of stocks on the canvas. Empty when the "
-    "request does not change existing cards.\n"
+    "request does not change existing cards. To change the terms of a structured product shown (a card with "
+    "`product` in CANVAS), put only the changed terms in `product`, named as in productParams, on that card's "
+    "card_id.\n"
     "needs_new_analysis: false when the request only changes existing cards; true when it asks for new "
     "information, a new analysis, a new question or a screen.\n"
     "wants_screen: true when the request asks to find "
@@ -96,8 +106,18 @@ READING_PROMPT = (
     "2 to 10, otherwise 4. markets and sectors: as for params. vol30Min and vol30Max: bounds on the 30-day "
     "volatility in percent, only if stated. solidFundamentals: true if the user asks for solid fundamentals. "
     "correlation: 'low' for weakly correlated or diversified stocks, 'high' for highly correlated stocks, otherwise "
-    "'any'. include: every stock the user names for the basket, as written, in the order cited. exclude: the stocks "
-    "the user rules out."
+    "'any'. include: every stock the user names for the basket, in the order cited, as its Yahoo Finance ticker "
+    "when you know it (MC.PA for LVMH, SAP.DE for SAP), otherwise as written. exclude: the stocks the user rules "
+    "out, written the same way.\n"
+    "productParams: only when the request asks to design, price or adjust a structured product (not only to judge a "
+    "basket); for a new product on several stocks, fill basket_params too. archetype: autocall_phoenix (autocall, "
+    "Phoenix), athena, barrier_reverse_convertible (reverse convertible, BRC) or capital_protected_note "
+    "(capital-protected or participation note). basketMode: single for a product on one stock; worst_of, best_of or "
+    "equally_weighted if stated. Then only the terms the user states, otherwise null: maturityMonths, "
+    "observationFrequency (monthly, quarterly, semi_annual, annual), autocallBarrierPct, autocallStepDownPct "
+    "(decrease of the autocall barrier at each observation), couponBarrierPct, memoryCoupon, protectionBarrierPct, "
+    "barrierObservation (european: at maturity only; american: continuous or daily), couponRateAnnualPct, "
+    "capitalProtectionFloorPct. Barriers in percent of the initial level (60 for 60 %)."
 )
 
 Event = dict[str, Any]
@@ -111,6 +131,7 @@ class RequestReading(BaseModel):
     wants_screen: bool = False
     params: DropScreenParams = DropScreenParams()
     basket_params: BasketParams = BasketParams()
+    product_params: ProductParams = ProductParams()
 
 
 class TickerExtraction(BaseModel):
@@ -156,6 +177,58 @@ def basket_visual_facts(built: BasketFacts, stocks: list[dict]) -> tuple[list[di
              "maxDrawdown1y": r.position.max_drawdown_1y, "maxDrawdown5y": r.position.max_drawdown_5y,
              "range52w": r.position.range52w} for r in built.analysis.rows]
     return rows, built.analysis.correlation.model_dump(mode="json", by_alias=True)
+
+
+@dataclass
+class ProductFacts:
+    """Produit structuré simulé (spec product-structurer) : identifiants, résultat, données de marché, notes."""
+    product_id: str
+    basket_id: str | None  # panier affiché dont le produit suit les modifications ; nul pour une valeur seule
+    result: ProductResult
+    market: ProductMarket
+    notes: list[str]
+
+
+def product_id_of(basket_id: str) -> str:
+    """Identifiant d'un produit : celui de son panier, gardé quand le panier ou les paramètres changent."""
+    return ("product-" + basket_id.removeprefix("basket-"))[:56].rstrip("-")
+
+
+def product_title(p: ProductFacts) -> str:
+    terms = p.result.terms
+    tickers = [u.ticker for u in p.market.underlyings]
+    scope = f"sur {tickers[0]}" if terms.basket_mode == "single" else MODE_LABELS[terms.basket_mode]
+    return f"{ARCHETYPE_LABELS[terms.archetype]} {scope} · {maturity_label(terms.maturity_months)}"
+
+
+def product_cards(p: ProductFacts) -> list[TerminalCard]:
+    """Les trois cartes d'un produit : term sheet, payoff à maturité, scénarios de stress."""
+    terms, stats = p.result.terms, p.result.stats
+    note = terms.archetype == "capital_protected_note"
+    reference = None if note else stats.reference_coupon_pct
+    participation = stats.fair_participation_pct if note else None
+    common = dict(product_id=p.product_id, basket_id=p.basket_id, params=terms, provenance=p.market.provenance,
+                  subjects=[u.ticker for u in p.market.underlyings])
+    return [
+        TermSheetCard(id=f"{p.product_id}-terms", title=product_title(p), underlyings=p.market.underlyings,
+                      rate=p.market.rate, stats=stats, notes=p.notes, **common),
+        PayoffDiagramCard(id=f"{p.product_id}-payoff", title="Remboursement à maturité",
+                          reference_coupon_pct=reference, participation_pct=participation, points=p.result.payoff,
+                          **common),
+        ScenarioStressCard(id=f"{p.product_id}-stress", title="Scénarios de stress", reference_coupon_pct=reference,
+                           participation_pct=participation, rows=p.result.stress, **common),
+    ]
+
+
+def product_agent_facts(p: ProductFacts) -> dict:
+    """Le produit tel que le Structureur le lit : paramètres, défauts, données de marché, indicateurs, stress."""
+    r = p.result
+
+    def js(model, **kw):
+        return model.model_dump(mode="json", by_alias=True, exclude_none=True, **kw)
+    return {"terms": js(r.terms, exclude={"defaults"}), "defaults": r.terms.defaults,
+            "underlyings": [js(u) for u in p.market.underlyings], "rate": js(p.market.rate),
+            "stats": js(r.stats, exclude={"observations"}), "stress": [js(x) for x in r.stress], "notes": p.notes}
 
 
 class TerminalService:
@@ -219,13 +292,20 @@ class TerminalService:
             intent = "drop_screen"
             agents = agents if "financial_analyst" in agents else ["financial_analyst", *agents]
             tickers: list[str] = []
-        basket_turn = intent == "basket" and not screening
+        structuring = intent == "structuring" and not screening
+        basket_turn = intent in ("basket", "structuring") and not screening
         basket_notes: list[str] = []
+        single: str | None = None
+        product_params = ProductParams()
         if basket_turn:  # panier construit (spec basket-analytics) : composé avant les spécialistes
             if skip_reading:
                 reading = await self._read_request(req)
             agents = agents if "financial_analyst" in agents else ["financial_analyst", *agents]
             params, tickers, basket_notes = self._basket_request(req, reading)
+            if structuring:  # produit structuré (spec product-structurer) : le Structureur, sur ce panier
+                agents = ["structurer", *agents]
+                product_params = reading.product_params if reading else ProductParams()
+                single = self._single_underlying(params, tickers, product_params)
         elif not screening:
             tickers = await self._tickers(req, intent)
         needs_financials = answers.nouls.get("needs_financial_statements", 0.0) >= FETCH_THRESHOLD
@@ -250,7 +330,14 @@ class TerminalService:
             yield event
 
         basket: BasketFacts | None = None
-        if basket_turn:
+        underlying: BasketFacts | None = None  # produit sur une valeur seule : son analyse, sans carte « Panier »
+        if single is not None:
+            plan = await asyncio.to_thread(self.tools.basket_fetch_plan, [single])
+            async for event in self._fetch_events(plan):
+                yield event
+            underlying = await asyncio.to_thread(self.tools.build_basket, [single], slug("basket", single))
+            tickers = [single]
+        elif basket_turn:
             if len(tickers) >= MIN_BASKET:
                 plan = await asyncio.to_thread(self.tools.basket_fetch_plan, tickers)
                 async for event in self._fetch_events(plan):
@@ -270,6 +357,16 @@ class TerminalService:
             tickers = [r.ticker for r in basket.analysis.rows] if basket else []
             if basket is not None:
                 basket = basket.model_copy(update={"basket_id": slug("basket", *tickers)})
+        product: ProductFacts | str | None = None
+        if structuring and (basket or underlying) is not None:
+            yield {"type": "data_fetching", "key": "product", "label": "Simulation du produit", "status": "started"}
+            built = basket or underlying
+            product = await asyncio.to_thread(self._product, built, product_params,
+                                              basket.basket_id if basket else None, product_id_of(built.basket_id))
+            yield {"type": "data_fetching", "key": "product", "label": "Simulation du produit",
+                   "status": "failed" if isinstance(product, str) else "done"}
+            if isinstance(product, str):
+                basket_notes.append(f"Produit non simulé : {product}.")
 
         plan = await asyncio.to_thread(self.tools.fetch_plan, tickers, needs_financials, long_history)
         for task in plan:
@@ -284,6 +381,11 @@ class TerminalService:
         facts = await asyncio.to_thread(self._facts, tickers, agents, intent, screen, wants_peers, dcf_scope)
         if basket is not None:
             await asyncio.to_thread(self._built_basket_facts, facts, basket, agents)
+        if isinstance(product, ProductFacts):
+            facts["product"] = product
+            facts["agents"]["product"] = product_agent_facts(product)
+        elif isinstance(product, str):
+            facts["agents"]["product"] = {"error": product}
 
         # 3. Agents : en parallèle ; en screening, le Financial Analyst d'abord, puis l'historique d'un an de son
         # panier, et les autres commentent ce panier.
@@ -322,7 +424,7 @@ class TerminalService:
         candidates = self._candidates(facts, results)
         yield {"type": "ui_selecting", "candidates": len(candidates)}
         visual_facts = await asyncio.to_thread(self._visual_facts, facts, results)
-        done = [r for r in results if r.output is not None]
+        done = [r for r in results if r.output is not None and AGENTS[r.name].visuals]
         selection, *choices = await asyncio.gather(
             self.selector.select(req.prompt, intent, candidates),
             *(self._visual_choice(req.prompt, r, visual_facts) for r in done), return_exceptions=True)
@@ -390,7 +492,8 @@ class TerminalService:
                 instructions="Does the request explicitly ask to compare the stocks with their peers or their sector?"),
         }
         for name, spec in AGENTS.items():
-            questions[f"needs_{name}"] = Noul(instructions=spec.profile)
+            if spec.intent is None:  # le Structureur suit l'intention `structuring`, pas un profil
+                questions[f"needs_{name}"] = Noul(instructions=spec.profile)
         for card in req.cards:
             if not card.pinned:
                 # Panier : un suivi (« et la vol 90 j ? ») ne doit pas l'élaguer tant qu'on parle de ce panier.
@@ -404,7 +507,8 @@ class TerminalService:
         return questions
 
     def _active_agents(self, answers: JevAnswers, intent: str) -> list[str]:
-        active = [n for n in AGENTS if answers.nouls.get(f"needs_{n}", 0.0) >= AGENT_THRESHOLD]
+        active = [n for n, spec in AGENTS.items()
+                  if spec.intent is None and answers.nouls.get(f"needs_{n}", 0.0) >= AGENT_THRESHOLD]
         if active:
             return active
         return [FALLBACK_AGENT.get(intent, "financial_analyst")]
@@ -443,11 +547,17 @@ class TerminalService:
         canvas = self._canvas(req)
         cards = {c.id: c for c in canvas}
         results = []
+        adjusted: set[str] = set()  # produits déjà recalculés : une demande peut viser plusieurs de leurs cartes
         for edit in edits:
             card = cards.get(edit.card_id)
             if card is None:
                 results.append(EditResult(edit.card_id, edit.card_id, None,
                                           notes=[f"carte « {edit.card_id} » introuvable sur le canvas"]))
+                continue
+            if card.type in PRODUCT_CARD_TYPES and edit.product is not None and not edit.remove_card:
+                if card.product_id not in adjusted:
+                    adjusted.add(card.product_id)
+                    results += self._product_edits(canvas, card, edit.product)
                 continue
             rebuilt: list[BasketFacts] = []
 
@@ -460,8 +570,52 @@ class TerminalService:
                                 self.tools.stock_rows, rebuild)
             results.append(result)
             if card.type == "BasketCard" and result.changes:
-                results += self._basket_visual_edits(canvas, card.basket_id, rebuilt[0] if rebuilt else None)
+                built = rebuilt[0] if rebuilt and result.card is not None else None
+                results += self._basket_visual_edits(canvas, card.basket_id, built)
+                results += self._basket_product_edits(canvas, card.basket_id, built)
         return results
+
+    def _rebuilt_product(self, canvas: list[TerminalCard], card: TerminalCard, params: ProductParams,
+                         built: BasketFacts | None = None) -> list[EditResult]:
+        """Produit recalculé sur son panier courant : ses cartes du canvas remplacées sur place (même identifiant),
+        la term sheet portant les changements. Refus : cartes laissées telles quelles, motif en note."""
+        if built is None:
+            built = self.tools.build_basket(card.subjects, card.basket_id or slug("basket", *card.subjects))
+        product = self._product(built, params, card.basket_id, card.product_id)
+        shown = [c for c in canvas if c.type in PRODUCT_CARD_TYPES and c.product_id == card.product_id]
+        if isinstance(product, str):
+            return [EditResult(card.id, card.title, card, notes=[f"produit non recalculé : {product}"])]
+        fresh = {c.type: c for c in product_cards(product)}
+        changes = term_changes(card.params, product.result.terms) or ["recalculé"]
+        out = []
+        for c in shown:
+            new = fresh[c.type].model_copy(update={"pinned": c.pinned, "density": c.density, "priority": c.priority})
+            out.append(EditResult(c.id, c.title, new, changes=changes if c.type == "TermSheetCard" else ["recalculée"],
+                                  notes=product.notes if c.type == "TermSheetCard" else []))
+        return out
+
+    def _product_edits(self, canvas: list[TerminalCard], card: TerminalCard, changes: ProductParams) -> list[EditResult]:
+        """Ajustement d'un produit affiché : paramètres fusionnés, puis recalcul. Changer de mécanisme remet les
+        défauts du nouveau mécanisme pour les paramètres non donnés."""
+        current = explicit_params(card.params)
+        given = changes.model_dump(exclude_none=True)
+        if changes.archetype and changes.archetype != card.params.archetype:
+            current = ProductParams(archetype=changes.archetype, basket_mode=current.basket_mode)
+        merged = ProductParams(**{**current.model_dump(exclude_none=True), **given})
+        return self._rebuilt_product(canvas, card, merged)
+
+    def _basket_product_edits(self, canvas: list[TerminalCard], basket_id: str,
+                              built: BasketFacts | None) -> list[EditResult]:
+        """Produits du canvas posés sur ce panier : recalculés sur le panier modifié, ou retirés avec lui."""
+        terms = next((c for c in canvas if c.type in PRODUCT_CARD_TYPES and c.basket_id == basket_id), None)
+        if terms is None:
+            return []
+        if built is None:
+            return [EditResult(c.id, c.title, None, changes=["produit retiré avec son panier"])
+                    for c in canvas if c.type in PRODUCT_CARD_TYPES and c.basket_id == basket_id]
+        subjects = [r.ticker for r in built.analysis.rows]
+        card = terms.model_copy(update={"subjects": subjects})
+        return self._rebuilt_product(canvas, card, explicit_params(terms.params), built)
 
     def _resolve_adds(self, names: list[str]) -> list[str]:
         """Valeurs à ajouter : ticker ou nom de société, résolu dans l'univers ; sinon gardé tel quel et signalé."""
@@ -544,7 +698,9 @@ class TerminalService:
                 cited += [t for t in found if t not in cited]
             else:
                 notes.append(f"{name} n'a pas été retenue : valeur hors de l'univers suivi, faute de données.")
-        cited += [t for t in in_text if t not in cited]
+        for t in in_text:  # une autre cotation d'une société déjà retenue n'est pas une valeur de plus
+            if not any(self.tools.same_company(t, c) for c in cited):
+                cited.append(t)
         excluded = [t for n in params.exclude for t in self.tools.resolve_tickers([n] + self.tools.match_text(n), limit=1)]
         if len(cited) > MAX_BASKET:
             notes.append(f"{len(cited)} valeurs citées : le panier retient les {MAX_BASKET} premières.")
@@ -569,6 +725,31 @@ class TerminalService:
             notes.append(f"Historique indisponible pour {', '.join(basket.missing_history)} : volatilités, "
                          f"corrélations et drawdowns inconnus.")
         return notes
+
+    @staticmethod
+    def _single_underlying(params: BasketParams, tickers: list[str], product: ProductParams) -> str | None:
+        """Valeur seule d'un produit : demandée (`single`), ou une seule valeur citée sans critère de panier."""
+        cited = tickers or params.include
+        if not cited:
+            return None
+        if product.basket_mode == "single":
+            return cited[0]
+        criteria = (params.markets or params.sectors or params.vol30_min is not None or params.vol30_max is not None
+                    or params.solid_fundamentals or params.correlation != "any")
+        if len(cited) == 1 and product.basket_mode is None and not criteria:
+            return cited[0]
+        return None
+
+    def _product(self, built: BasketFacts, params: ProductParams, basket_id: str | None,
+                 product_id: str) -> "ProductFacts | str":
+        """Simulation d'un produit sur un panier construit (bloquant : appelé dans un thread) ; le motif d'un refus."""
+        terms, notes = resolve_terms(params, len(built.analysis.rows))
+        market = self.tools.product_market(built, terms.maturity_months)
+        if isinstance(market, str):
+            return market
+        if market.rate.note:
+            notes.append(market.rate.note)
+        return ProductFacts(product_id, basket_id, structure(terms, market.inputs), market, notes)
 
     async def _fetch_events(self, plan: list) -> AsyncIterator[Event]:
         for task in plan:
@@ -606,7 +787,8 @@ class TerminalService:
         risk = [self.tools.compute_risk_metrics(t) for t in tickers]
         histories = {t: self.tools.price_history(t) for t in tickers}
         strategist = "market_strategist" in agents
-        macro = self.tools.get_macro_snapshot() if intent == "macro" or strategist else None
+        macro = (self.tools.get_macro_snapshot()
+                 if intent == "macro" or strategist or "structurer" in agents else None)
         breadth = (self.tools.market_breadth(sorted({s.row.sector for s in stocks if s.row.sector}))
                    if strategist else None)
         technicals = [self.tools.technical_snapshot(t) for t in tickers] if "technical_analyst" in agents else []
@@ -661,6 +843,8 @@ class TerminalService:
         stocks: list[StockFacts] = facts["stocks"]
         tickers = [s.row.ticker for s in stocks]
         cards: list[TerminalCard] = []
+        if facts.get("product") is not None:
+            cards += product_cards(facts["product"])
         screen: DropScreen | None = facts["screen"]
         if screen is not None and screen.rows:
             cards.append(self._screen_card(screen, results, facts["screen_rows"]))
@@ -986,7 +1170,7 @@ class TerminalService:
         cards: list[TerminalCard] = []
         for r in results:
             out = r.output
-            if not isinstance(out, (StrategistOutput, AnalystOutput, TechnicalOutput)):
+            if not isinstance(out, Opinion):
                 continue
             subject = tickers or ["macro"]
             sections = ([OpinionSection(label="DCF", items=list(dcf_refusals)[:8])]

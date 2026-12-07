@@ -8,8 +8,8 @@ import type { Breakdown, MetricId, NewsSentiment, PricePoint, RecommendationLabe
 export type Density = 'compact' | 'standard' | 'expanded'
 export type EpistemicKind = 'facts' | 'opinion' | 'hybrid'
 export type Stance = 'bullish' | 'neutral' | 'bearish'
-/** Spécialistes du Terminal (spec terminal-specialists). */
-export type SpecialistName = 'market_strategist' | 'financial_analyst' | 'technical_analyst'
+/** Spécialistes du Terminal (spec terminal-specialists) ; le Structureur suit l'intention `structuring`. */
+export type SpecialistName = 'market_strategist' | 'financial_analyst' | 'technical_analyst' | 'structurer'
 /** Anciens agents : leurs cartes restent lisibles dans les vues sauvegardées. */
 export type LegacyAgentName = 'analyst' | 'economist' | 'trader_mentor'
 export type AgentName = SpecialistName | LegacyAgentName
@@ -332,6 +332,124 @@ export interface BasketCard extends CardBase {
   missingHistory: string[]
 }
 
+// --- Produit structuré (spec product-structurer) -----------------------------------------
+
+export type Archetype = 'autocall_phoenix' | 'athena' | 'barrier_reverse_convertible' | 'capital_protected_note'
+export type BasketMode = 'single' | 'worst_of' | 'equally_weighted' | 'best_of'
+export type ObservationFrequency = 'monthly' | 'quarterly' | 'semi_annual' | 'annual'
+
+/** Paramètres complets d'un produit ; nuls quand ils sont sans objet pour le mécanisme. */
+export interface ProductTerms {
+  archetype: Archetype
+  basketMode: BasketMode
+  maturityMonths: number
+  observationFrequency?: ObservationFrequency | null
+  autocallBarrierPct?: number | null
+  autocallStepDownPct?: number | null
+  couponBarrierPct?: number | null
+  memoryCoupon?: boolean | null
+  protectionBarrierPct?: number | null
+  barrierObservation?: 'european' | 'american' | null
+  /** Coupon donné par l'utilisateur ; nul : coupon au pair seulement. */
+  couponRateAnnualPct?: number | null
+  capitalProtectionFloorPct?: number | null
+  /** Paramètres pris par défaut (noms en snake_case, ceux du moteur). */
+  defaults: string[]
+}
+
+export interface Underlying {
+  ticker: string
+  name: string
+  currency: string | null
+  initialLevel: number
+  initialDate: string
+  vol252: number
+  dividendYield: number
+}
+
+export interface RiskFreeRate {
+  currency: string | null
+  rate: number
+  label: string
+  note: string | null
+}
+
+export interface ObservationRow {
+  index: number
+  month: number
+  maturity: boolean
+  autocallBarrierPct: number | null
+  couponBarrierPct: number | null
+  /** Rappel à cette date ; à maturité, probabilité d'y arriver. */
+  recallProbability: number | null
+  couponProbability: number | null
+}
+
+/** Indicateurs simulés, au coupon de référence ; probabilités et montants en %. */
+export interface ProductStats {
+  fairCouponPct: number | null
+  fairParticipationPct: number | null
+  noFairValue: boolean
+  referenceCouponPct: number | null
+  valueAtCouponPct: number | null
+  earlyRecallProbability: number | null
+  expectedLifeYears: number
+  lossProbability: number
+  meanLossPct: number | null
+  protectionBreachProbability: number | null
+  couponRatio: number | null
+  repaymentP10: number
+  repaymentP50: number
+  repaymentP90: number
+  observations: ObservationRow[]
+}
+
+export interface StressRow {
+  id: 'central' | 'vol' | 'correlation' | 'shock' | 'rate'
+  label: string
+  valuePct: number
+  earlyRecallProbability: number | null
+  lossProbability: number
+  expectedLifeYears: number
+}
+
+export interface PayoffPoint {
+  performance: number
+  redemption: number
+  /** Barrière américaine touchée pendant la vie du produit. */
+  redemptionTouched: number | null
+}
+
+interface ProductCardBase extends CardBase {
+  epistemicKind: 'facts'
+  productId: string
+  basketId: string | null
+  params: ProductTerms
+  disclaimer: string
+}
+
+export interface TermSheetCard extends ProductCardBase {
+  type: 'TermSheetCard'
+  underlyings: Underlying[]
+  rate: RiskFreeRate
+  stats: ProductStats
+  notes: string[]
+}
+
+export interface PayoffDiagramCard extends ProductCardBase {
+  type: 'PayoffDiagramCard'
+  referenceCouponPct: number | null
+  participationPct: number | null
+  points: PayoffPoint[]
+}
+
+export interface ScenarioStressCard extends ProductCardBase {
+  type: 'ScenarioStressCard'
+  referenceCouponPct: number | null
+  participationPct: number | null
+  rows: StressRow[]
+}
+
 // --- Cartes d'opinion ------------------------------------------------------------------
 
 /** Rubrique propre à un spécialiste : « Régime », « Valorisation », « Niveaux clés »… */
@@ -466,14 +584,16 @@ export interface VisualTemplate {
 export type TerminalCard =
   | KpiStripCard | FundamentalsTableCard | PriceChartCard | ConsensusCard | FinancialStatementsCard
   | MacroContextCard | MarketBreadthCard | RiskProfileCard | TechnicalSnapshotCard | NewsImpactCard | DropScreenCard
-  | BasketCard | ThesisSynthesisCard | MentorCritiqueCard | AgentVisualCard
+  | BasketCard | TermSheetCard | PayoffDiagramCard | ScenarioStressCard | ThesisSynthesisCard | MentorCritiqueCard
+  | AgentVisualCard
 
 export type CardType = TerminalCard['type']
 
 export const CARD_TYPES: readonly CardType[] = [
   'KpiStripCard', 'FundamentalsTableCard', 'PriceChartCard', 'ConsensusCard', 'FinancialStatementsCard',
   'MacroContextCard', 'MarketBreadthCard', 'RiskProfileCard', 'TechnicalSnapshotCard', 'NewsImpactCard',
-  'DropScreenCard', 'BasketCard', 'ThesisSynthesisCard', 'MentorCritiqueCard', 'AgentVisualCard',
+  'DropScreenCard', 'BasketCard', 'TermSheetCard', 'PayoffDiagramCard', 'ScenarioStressCard', 'ThesisSynthesisCard',
+  'MentorCritiqueCard', 'AgentVisualCard',
 ]
 
 export function isKnownCard(card: { type: string }): card is TerminalCard {
@@ -483,7 +603,8 @@ export function isKnownCard(card: { type: string }): card is TerminalCard {
 // --- Flux SSE -----------------------------------------------------------------------------
 
 export type Intent =
-  | 'stock_analysis' | 'comparison' | 'technical_analysis' | 'macro' | 'news' | 'basket' | 'drop_screen' | 'canvas_edit' | 'general'
+  | 'stock_analysis' | 'comparison' | 'technical_analysis' | 'macro' | 'news' | 'basket' | 'structuring' | 'drop_screen'
+  | 'canvas_edit' | 'general'
 
 export type TerminalEvent =
   | { type: 'routing'; stage: 'started' }

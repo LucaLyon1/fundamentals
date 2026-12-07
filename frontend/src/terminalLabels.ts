@@ -19,6 +19,7 @@ export function terminalProblems(status: TerminalStatus): string[] {
 
 export const AGENT_LABELS: Record<AgentName, string> = {
   market_strategist: 'Market Strategist', financial_analyst: 'Financial Analyst', technical_analyst: 'Technical Analyst',
+  structurer: 'Structureur',
   // Anciens agents, pour les vues sauvegardées.
   analyst: 'Analyst', economist: 'Economist', trader_mentor: 'Trader Mentor',
 }
@@ -30,6 +31,7 @@ export const INTENT_LABELS: Record<Intent, string> = {
   stock_analysis: 'Analyse de valeur',
   comparison: 'Comparaison',
   basket: 'Panier',
+  structuring: 'Produit structuré',
   technical_analysis: 'Analyse technique',
   macro: 'Macro',
   news: 'Actualités',
@@ -74,6 +76,10 @@ export function epistemicBadge(card: TerminalCard): string {
   if (card.type === 'ThesisSynthesisCard' || card.type === 'MentorCritiqueCard' || card.type === 'AgentVisualCard') {
     const badge = `Opinion IA · ${AGENT_LABELS[card.agent]}`
     return EXPERIMENTAL_AGENTS.includes(card.agent) ? `${badge} · Expérimental` : badge
+  }
+  // Produit structuré : chiffres calculés, mais par une simulation sur paramètres historiques (spec product-structurer).
+  if (card.type === 'TermSheetCard' || card.type === 'PayoffDiagramCard' || card.type === 'ScenarioStressCard') {
+    return 'Simulation indicative'
   }
   return 'Faits vérifiés'
 }

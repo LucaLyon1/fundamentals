@@ -12,8 +12,9 @@ from pydantic import BaseModel
 
 from app.basket import MAX_BASKET, MIN_BASKET
 from app.models import ScreenerStock
+from app.structurer import ProductParams
 from app.terminal_ui import (
-    MAX_TABLE_ROWS, METRIC_FIELDS, DropScreenRowOut, FundamentalsRow, StockMetrics, TerminalCard, dump_card,
+    MAX_TABLE_ROWS, METRIC_FIELDS, PRODUCT_CARD_TYPES, DropScreenRowOut, FundamentalsRow, StockMetrics, TerminalCard, dump_card,
     validate_card,
 )
 
@@ -29,6 +30,7 @@ class CanvasEdit(BaseModel):
     remove_columns: list[str] = []
     sort_by: str | None = None  # identifiant de colonne
     sort_descending: bool = True
+    product: ProductParams | None = None  # paramètres changés d'un produit structuré affiché
 
 
 # Lignes d'une carte : attribut de la liste, puis clé d'une ligne.
@@ -84,6 +86,9 @@ def describe_canvas(cards: list[TerminalCard]) -> list[dict[str, Any]]:
             entry["rows"] = [getattr(r, key) for r in getattr(c, attr)]
         if c.type in STOCK_TABLES:
             entry["columns"] = list(c.columns)
+        if c.type in PRODUCT_CARD_TYPES:  # paramètres du produit, pour un ajustement (spec product-structurer)
+            entry["product"] = c.params.model_dump(mode="json", by_alias=True, exclude={"defaults"},
+                                                   exclude_none=True)
         out.append(entry)
     return out
 

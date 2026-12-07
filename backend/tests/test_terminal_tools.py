@@ -365,3 +365,32 @@ def test_propose_basket_by_criteria(env):
     assert facts.mode == "criteria" and len(facts.analysis.rows) == 2
     assert facts.criteria[:2] == ["2 valeurs", "États-Unis"]
     assert tools.propose_basket(BasketParams(markets=["asia"]), [], "basket-3") is None
+
+
+def test_dual_listings_are_one_company_in_a_named_basket(tmp_path):
+    # Scénario « Panier de valeurs citées » : ASML à New York et à Amsterdam ne font qu'une valeur ; BA et BA.L non.
+    from app.ai_clients import ReplayJevClient, ReplayLLMClient
+    from app.basket import BasketParams
+    from app.markets import Constituent, Universe
+    from app.models import TerminalStreamRequest
+    from app.terminal_service import RequestReading, TerminalService
+    us = {"ASML": Constituent("ASML", "ASML Holding N.V. New York Registry Shares", ("nasdaq100",)),
+          "BA": Constituent("BA", "Boeing", ("sp100",))}
+    europe = {"ASML.AS": Constituent("ASML.AS", "ASML Holding", ("eurostoxx50",)),
+              "SAP.DE": Constituent("SAP.DE", "SAP", ("eurostoxx50",)),
+              "BA.L": Constituent("BA.L", "BAE Systems", ("ftse100",))}
+    universe = Universe(index_members={"sp100": ["BA"], "nasdaq100": ["ASML"], "eurostoxx50": ["ASML.AS", "SAP.DE"],
+                                       "ftse100": ["BA.L"], "nikkei225": []},
+                        market_members={"us": us, "europe": europe, "asia": {}})
+    cache = Cache(tmp_path / "c.sqlite3")
+    tools = TerminalTools(universe, cache, Refresher(universe, cache), clock=lambda: NOW)
+    assert tools.same_company("ASML", "ASML.AS") and not tools.same_company("BA", "BA.L")
+    service = TerminalService(tools, ReplayJevClient({}), ReplayLLMClient({}), clock=lambda: NOW)
+
+    def cited(prompt, include):
+        reading = RequestReading(basket_params=BasketParams(include=include))
+        return service._basket_request(TerminalStreamRequest(prompt=prompt), reading)[1]
+
+    assert cited("Un Phoenix sur ASML, SAP et LVMH", ["ASML.AS", "SAP.DE"]) == ["ASML.AS", "SAP.DE"]
+    assert cited("Panier ASML et SAP", []) == ["ASML", "SAP.DE"]
+    assert cited("Panier Boeing et BAE Systems", ["BA", "BA.L"]) == ["BA", "BA.L"]

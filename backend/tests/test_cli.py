@@ -92,10 +92,11 @@ def test_eval_routing_reports_rates_and_errors(capsys):
     engine = FakeSystemOne()
     code = main(["eval-routing"], system_one=engine)
     out = capsys.readouterr().out
-    assert code == 0 and engine.calls == 38
-    assert out.startswith("Demandes : 38\nIntentions correctes : ")
-    # Les cartes du panier sont gardées : juste pour les suivis, faux pour les deux changements de sujet (4 cartes).
-    assert "Maintien des cartes correct : 12/16 (75%)" in out
+    assert code == 0 and engine.calls == 47
+    assert out.startswith("Demandes : 47\nIntentions correctes : ")
+    # Toutes les cartes sont gardées : juste pour les suivis et pour le screening structuré depuis son tableau, faux
+    # pour les deux changements de sujet (4 cartes).
+    assert "Maintien des cartes correct : 15/19 (79%)" in out
     assert "« Compare NVDA et AMD sur la valorisation »" not in out  # comparaison bien classée
     assert "- « Un panier de valeurs qui ont baissé sans raison » · intent : attendu general, obtenu basket" in out
     assert "Durée moyenne par appel" in out

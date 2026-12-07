@@ -4,7 +4,7 @@ import json
 
 from app.ai_clients import LLMRefusalError, ReplayLLMClient
 from app.terminal_agents import (
-    AGENTS, AnalystOutput, StrategistOutput, TechnicalOutput, agent_prompt, run_agent,
+    AGENTS, AnalystOutput, StrategistOutput, StructurerOutput, TechnicalOutput, agent_prompt, run_agent,
 )
 
 FACTS = {
@@ -19,12 +19,16 @@ FACTS = {
 ANALYST = {"headline": "Croissance forte", "stance": "bullish", "points": ["Marges élevées"], "risks": ["Valorisation"]}
 
 
-def test_registry_covers_the_three_specialists():
-    assert set(AGENTS) == {"market_strategist", "financial_analyst", "technical_analyst"}
+def test_registry_covers_the_four_specialists():
+    assert set(AGENTS) == {"market_strategist", "financial_analyst", "technical_analyst", "structurer"}
     assert AGENTS["market_strategist"].output is StrategistOutput
     assert AGENTS["financial_analyst"].output is AnalystOutput
     assert AGENTS["technical_analyst"].output is TechnicalOutput
+    assert AGENTS["structurer"].output is StructurerOutput
     assert all("FAITS" in spec.system and spec.profile.endswith("?") for spec in AGENTS.values())
+    # Le Structureur suit l'intention `structuring`, sans visuel ; les autres, leur profil (spec terminal-specialists).
+    assert [n for n, spec in AGENTS.items() if spec.intent] == ["structurer"]
+    assert not AGENTS["structurer"].visuals and "product" in AGENTS["structurer"].facts
 
 
 def test_system_prompt_states_identity_then_numbered_routine():

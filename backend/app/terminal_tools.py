@@ -18,7 +18,7 @@ from typing import Any, Literal
 from pydantic import Field, field_validator
 
 from app.basket import (
-    DAILY_WINDOW, MAX_BASKET, MIN_BASKET, WEEKLY_WINDOW, BasketAnalysis, BasketParams, StockInputs, analyze,
+    MIN_COMMON_RETURNS, DAILY_WINDOW, MAX_BASKET, MIN_BASKET, WEEKLY_WINDOW, BasketAnalysis, BasketParams, StockInputs, analyze,
     correlation_method, filter_candidates, fundamental_tests, fundamentals_of, log_returns, pair_correlation,
     select_basket, verdict,
 )
@@ -34,6 +34,7 @@ from app.refresh import Refresher, utcnow
 from app.retry import with_retry
 from app.screener import screen, screener_rows, sort_rows
 from app.source_yahoo import download_financials, download_history, normalize_financials
+from app.structurer import FALLBACK_RATE, MarketInputs
 from app.technicals import TechnicalSnapshot, snapshot as technical_indicators
 from app.universe import members
 
@@ -296,6 +297,38 @@ class BasketFacts(ApiModel):
     provenance: Provenance
 
 
+class Underlying(ApiModel):
+    """Sous-jacent d'un produit structuré : niveau initial (dernière clôture) et paramètres de la simulation, en %."""
+    ticker: str
+    name: str
+    currency: str | None = None
+    initial_level: float
+    initial_date: date
+    vol252: float
+    dividend_yield: float
+
+
+class RiskFreeRate(ApiModel):
+    """Taux sans risque de la devise du produit, en % ; `label` dit la série lue, `note` un repli."""
+    currency: str | None = None
+    rate: float
+    label: str
+    note: str | None = None
+
+
+class ProductMarket(ApiModel):
+    """Données de marché d'un produit structuré (spec product-structurer), prêtes pour la simulation."""
+    underlyings: list[Underlying]
+    rate: RiskFreeRate
+    inputs: MarketInputs
+    provenance: Provenance
+
+
+# Taux sans risque en USD : rendement du Trésor américain le plus proche de la maturité (années).
+TREASURIES = ((2, "us2y", "Trésor américain 2 ans"), (5, "us5y", "Trésor américain 5 ans"),
+              (10, "us10y", "Trésor américain 10 ans"))
+
+
 MARKET_LABELS = {"us": "États-Unis", "europe": "Europe", "asia": "Asie"}
 CORRELATION_LABELS = {"low": "Peu corrélées", "high": "Très corrélées"}
 
@@ -413,6 +446,13 @@ class TerminalTools:
 
     def name_of(self, ticker: str) -> str:
         return self._constituents[ticker][1].name
+
+    def same_company(self, a: str, b: str) -> bool:
+        """Deux cotations d'une même société (ASML à New York, ASML.AS à Amsterdam) : même symbole de base et même
+        premier mot du nom (BA, Boeing, et BA.L, BAE Systems, restent distinctes)."""
+        def first_word(t: str) -> str:
+            return self.name_of(t).split()[0].upper()
+        return a == b or (a.split(".")[0] == b.split(".")[0] and first_word(a) == first_word(b))
 
     # --- Récupération à la demande ---------------------------------------------------
 
@@ -729,3 +769,60 @@ class TerminalTools:
         if not chosen:
             return None
         return self.build_basket(chosen, basket_id, "criteria", basket_criteria(params))
+
+    # --- Produit structuré (spec product-structurer) ------------------------------------
+
+    def risk_free_rate(self, currency: str | None, maturity_months: int) -> RiskFreeRate:
+        """USD : Trésor américain le plus proche de la maturité ; EUR : taux de dépôt de la BCE ; sinon 3,0 %."""
+        markets, economy, _ = self.cache.read_macro()
+        found: tuple[float | None, str] = (None, "")
+        if currency == "USD":
+            years = maturity_months / 12
+            _, sid, label = min(TREASURIES, key=lambda t: abs(t[0] - years))
+            series = markets.get(sid)
+            found = (series.last if series else None, label)
+        elif currency == "EUR":
+            series = economy.get("ecb-deposit")
+            found = (series.last if series else None, "Taux de dépôt de la BCE")
+        if found[0] is not None:
+            return RiskFreeRate(currency=currency, rate=found[0], label=found[1])
+        reason = f"taux {found[1]} indisponible" if found[1] else f"pas de taux suivi pour la devise {currency or 'inconnue'}"
+        return RiskFreeRate(currency=currency, rate=FALLBACK_RATE, label="Taux de repli",
+                            note=f"Taux sans risque de repli à {FALLBACK_RATE:g} % : {reason}.")
+
+    def product_market(self, built: BasketFacts, maturity_months: int) -> ProductMarket | str:
+        """Données de marché d'un produit sur un panier construit (une valeur ou plus), lues dans le cache. Rend le
+        motif du refus quand une volatilité 1 an ou une corrélation manque."""
+        rows = built.analysis.rows
+        unknown = [r.ticker for r in rows if r.vol252 is None]
+        if unknown:
+            return f"volatilité sur 1 an inconnue pour {', '.join(unknown)} (historique trop court)"
+        corr = built.analysis.correlation
+        pairs = [f"{corr.tickers[i]} et {corr.tickers[j]}" for i in range(len(corr.tickers))
+                 for j in range(i + 1, len(corr.tickers)) if corr.matrix[i][j] is None]
+        if pairs:
+            return (f"corrélation inconnue entre {', '.join(pairs)} : moins de {MIN_COMMON_RETURNS} rendements "
+                    f"communs")
+        underlyings = []
+        for r in rows:
+            found = self.long_series(r.ticker)
+            if found is None or not found[1]:
+                return f"historique indisponible pour {r.ticker}"
+            last = found[1][-1]
+            underlyings.append(Underlying(ticker=r.ticker, name=r.name, currency=r.currency, initial_level=last.close,
+                                          initial_date=last.date, vol252=r.vol252,
+                                          dividend_yield=r.dividend_yield or 0.0))
+        rate = self.risk_free_rate(rows[0].currency, maturity_months)
+        by_ticker = {t: i for i, t in enumerate(corr.tickers)}
+        order = [by_ticker[r.ticker] for r in rows]
+        matrix = [[corr.matrix[i][j] for j in order] for i in order]
+        last = self.cache.last_refreshed_at(MACRO_KEY)
+        sources = sorted(set(built.provenance.sources) | ({"yahoo:macro", "fred"} if rate.note is None else set()))
+        dates = [d for d in (built.provenance.as_of, last if rate.note is None else None) if d is not None]
+        return ProductMarket(
+            underlyings=underlyings, rate=rate,
+            inputs=MarketInputs(tickers=[u.ticker for u in underlyings], vols=[u.vol252 / 100 for u in underlyings],
+                                dividends=[u.dividend_yield / 100 for u in underlyings], correlation=matrix,
+                                rate=math.log(1 + rate.rate / 100)),
+            provenance=Provenance(sources=sources, as_of=min(dates, default=None),
+                                  stale=built.provenance.stale or (rate.note is None and not self._fresh(last))))

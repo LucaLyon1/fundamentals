@@ -1,26 +1,30 @@
 # Tasks
 
-## 1. Backend : Moteur quantitatif de structuration
+## 1. Moteur quantitatif
 
-- [ ] 1.1 Ajouter `numpy` dans `backend/pyproject.toml` (vérifier compatibilité Python 3.12 dans `.venv`).
-- [ ] 1.2 Créer `backend/app/structurer.py` définissant `StructuredProductSpec` (Phoenix, Athena, BRC, Note protégée ; `worst_of` / `equally_weighted` / `best_of`), l'alignement de dates multi-marchés, le calcul de la matrice de corrélation et volatilités, la courbe de payoff déterministe à maturité, les 4 scénarios de stress et le simulateur Monte Carlo corrélé (Cholesky, graine fixe `42`).
-- [ ] 1.3 Écrire des tests unitaires exhaustifs sur `structurer.py` : reproductibilité avec graine fixe, vérification des payoffs aux bornes (au-dessus d'autocall, entre protection et coupon, sous barrière de protection), effet mémoire, step-down, corrélation faible en *worst-of*, et erreur propre si < 60 séances communes.
+- [x] 1.1 Déclarer `numpy` dans `backend/pyproject.toml`.
+- [x] 1.2 Créer `backend/app/structurer.py` : paramètres et valeurs par défaut par mécanisme, échéancier, paiements des quatre mécanismes et des quatre modes de panier, réparation de la matrice de corrélation, simulation pas à pas (graine 42, 5 000 trajectoires, sous-pas hebdomadaires pour une barrière américaine), coupon au pair linéaire, indicateurs, payoff à maturité et cinq scénarios de stress.
+- [x] 1.3 Tests de `structurer.py` : reproductibilité, paiements aux bornes (rappel, coupon, protection), effet mémoire, dégressivité, barrière américaine, coupon au pair (valeur à 100 % au coupon trouvé), participation de la note, choc initial plus risqué que le central, somme des probabilités de rappel et de maturité à 100 %.
 
-## 2. Backend : Outil déterministe, Agent Structureur & GenUI
+## 2. Terminal : outil, routage, cartes, spécialiste
 
-- [ ] 2.1 Ajouter `simulate_structured_product` dans `backend/app/terminal_tools.py` (récupération `2y` à la demande via `on_demand_cache`, taux sans risque depuis `macro_series`, validation des tickers dans l'univers).
-- [ ] 2.2 Étendre `backend/app/terminal_ui.py` avec les 5 modèles Pydantic (`TermSheetCard`, `ObservationScheduleCard`, `PayoffDiagramCard`, `CorrelationMatrixCard`, `ScenarioStressCard`), mention indicative obligatoire et sélecteur Jev associé.
-- [ ] 2.3 Ajouter `ProductStructurerAgent` dans `backend/app/terminal_agents.py` et étendre le routeur Jev dans `terminal_service.py` (`needs_product_structurer`, intention `product_structuring`).
-- [ ] 2.4 Ajouter des tests `TestClient` (avec adaptateurs mock/replay) couvrant une demande de Phoenix Autocall Worst-Of et un tour de suivi modifiant une barrière.
+- [x] 2.1 `terminal_tools.py` : données de marché d'un produit (niveau initial, volatilité 252 jours, dividende, corrélation du panier, taux sans risque selon la devise) et refus motivé quand une volatilité ou une corrélation manque.
+- [x] 2.2 `terminal_ui.py` : `TermSheetCard`, `PayoffDiagramCard`, `ScenarioStressCard` (avertissement inclus), leur rôle pour Jev, sélection forcée pour `structuring` et term sheet en tête ; agent `structurer` accepté par `ThesisSynthesisCard`.
+- [x] 2.3 `terminal_agents.py` : spécialiste `structurer` (identité, routine, faits, sortie), hors des questions `needs_*` de System One.
+- [x] 2.4 `terminal_service.py` : intention `structuring`, `product_params` dans la lecture de la demande, composition du panier ou de la valeur seule, simulation, cartes du produit, Structureur et Financial Analyst toujours activés, pas de visuel pour le Structureur.
+- [x] 2.5 `terminal_edit.py` et `terminal_service.py` : paramètres de la term sheet dans la description du canvas, modification `product`, recalcul et remplacement des trois cartes ; recalcul du produit quand son panier change.
+- [x] 2.6 Tests `TestClient` (adaptateurs de test) : Phoenix worst-of sur trois valeurs citées, BRC sur une valeur, corrélation manquante, ajustement de la barrière, valeur remplacée dans le panier.
+- [x] 2.7 Ajouter des demandes de structuration à `evals/routing_structurer.jsonl` (intention `structuring`), les demandes de panier restant `basket`.
 
-## 3. Frontend : Cartes GenUI de structuration
+## 3. Frontend
 
-- [ ] 3.1 Étendre `frontend/src/terminalTypes.ts` avec les 5 nouveaux types de cartes du Structureur.
-- [ ] 3.2 Implémenter `TermSheetCard.tsx`, `ObservationScheduleCard.tsx`, `PayoffDiagramCard.tsx` (SVG Graphite), `CorrelationMatrixCard.tsx` et `ScenarioStressCard.tsx` dans `frontend/src/components/terminal/`, et les enregistrer dans `GenUIRenderer.tsx`.
-- [ ] 3.3 Ajouter les styles associés dans `frontend/src/styles/app.css` (conformes à `DESIGN.md`, `tnum`, bandeau indicatif en Texte 3).
-- [ ] 3.4 Écrire les tests Vitest de rendu et d'accessibilité sur les 5 nouvelles cartes.
+- [x] 3.1 `terminalTypes.ts` : les trois cartes du produit et l'agent `structurer`.
+- [x] 3.2 `ProductCards.tsx` : term sheet (paramètres, valeurs par défaut, coupon au pair, indicateurs, échéancier), payoff à maturité en SVG (repères du nominal et des barrières, courbe « barrière touchée »), stress ; avertissement en Texte 3 ; enregistrement dans `GenUIRenderer.tsx`.
+- [x] 3.3 Styles dans `app.css`, conformes à `DESIGN.md`.
+- [x] 3.4 Tests Vitest des trois cartes et du badge du Structureur.
 
-## 4. Documentation & Validation
+## 4. Documentation et validation
 
-- [ ] 4.1 Mettre à jour `PLAN.md` et `DESIGN.md` (composants de structuration et graphique payoff).
-- [ ] 4.2 Exécuter `openspec validate add-product-structurer --strict`, `pytest` et la suite front complète (`npm run lint`, `npm test`, `npm run build`).
+- [x] 4.1 Mettre à jour `PLAN.md` et `DESIGN.md`.
+- [x] 4.2 Exécuter `openspec validate add-product-structurer --strict`, `pytest`, `npm run lint`, `npm test` et `npm run build`.
+- [ ] 4.3 Essai réel : un Phoenix worst-of sur trois valeurs, une BRC sur une valeur, puis un ajustement de barrière ; coupon au pair plausible face aux volatilités, cartes remplacées sur place.

@@ -14,6 +14,8 @@ from typesafe_sdk import Choice, Noul, Score
 
 from app.ai_clients import JevDecisionClient
 from app.basket import MAX_BASKET, MIN_BASKET, BasketAggregates, BasketRow
+from app.structurer import Archetype, PayoffPoint, ProductStats, ProductTerms, StressRow
+from app.terminal_tools import RiskFreeRate, Underlying
 from app.visual_grammar import ResolvedVisual
 from app.models import (
     ApiModel, Breakdown, MetricId, NewsSentiment, PricePoint, Provenance, RecommendationLabel, TargetRange,
@@ -311,6 +313,50 @@ class BasketCard(CardBase):
     missing_history: list[str] = []  # valeurs dont l'historique n'a pas pu être lu
 
 
+# Avertissement des cartes d'un produit structuré (spec product-structurer), affiché en Texte 3.
+PRODUCT_DISCLAIMER = ("Simulation indicative sur paramètres historiques, ni cotation d'émetteur ni conseil "
+                      "d'investissement. Hors marge de structuration, volatilité implicite, coûts de financement "
+                      "et ajustement quanto.")
+
+
+class ProductCardBase(CardBase):
+    """Carte d'un produit structuré : faits calculés par le moteur déterministe. `productId` relie les trois cartes
+    d'un produit ; `basketId` (absent pour une valeur seule), le panier dont elles suivent les modifications."""
+    epistemic_kind: Literal["facts"] = "facts"
+    product_id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
+    basket_id: str | None = None
+    params: ProductTerms
+    disclaimer: Literal[PRODUCT_DISCLAIMER] = PRODUCT_DISCLAIMER
+
+
+class TermSheetCard(ProductCardBase):
+    """Paramètres, sous-jacents, taux, coupon au pair, indicateurs simulés et échéancier des observations."""
+    type: Literal["TermSheetCard"] = "TermSheetCard"
+    underlyings: list[Underlying] = Field(min_length=1, max_length=MAX_BASKET)
+    rate: RiskFreeRate
+    stats: ProductStats
+    notes: list[str] = []  # paramètres corrigés (bornes, maturité arrondie)
+
+
+class PayoffDiagramCard(ProductCardBase):
+    """Remboursement à maturité selon la performance finale du panier, au coupon de référence."""
+    type: Literal["PayoffDiagramCard"] = "PayoffDiagramCard"
+    reference_coupon_pct: float | None = None
+    participation_pct: float | None = None
+    points: list[PayoffPoint] = Field(min_length=2)
+
+
+class ScenarioStressCard(ProductCardBase):
+    """Cinq scénarios, même graine, au coupon (ou à la participation) de référence."""
+    type: Literal["ScenarioStressCard"] = "ScenarioStressCard"
+    reference_coupon_pct: float | None = None
+    participation_pct: float | None = None
+    rows: list[StressRow] = Field(min_length=1, max_length=8)
+
+
+PRODUCT_CARD_TYPES = ("TermSheetCard", "PayoffDiagramCard", "ScenarioStressCard")
+
+
 # --- Cartes d'opinion -----------------------------------------------------------------
 
 class OpinionSection(StrictModel):
@@ -323,7 +369,7 @@ class ThesisSynthesisCard(CardBase):
     type: Literal["ThesisSynthesisCard"] = "ThesisSynthesisCard"
     epistemic_kind: Literal["opinion"] = "opinion"
     # Les spécialistes ; « analyst » et « economist » restent valides pour relire les vues sauvegardées.
-    agent: Literal["market_strategist", "financial_analyst", "technical_analyst", "analyst", "economist"]
+    agent: Literal["market_strategist", "financial_analyst", "technical_analyst", "structurer", "analyst", "economist"]
     headline: str
     stance: Stance
     sections: list[OpinionSection] = Field(default_factory=list, max_length=4)
@@ -358,7 +404,8 @@ class MentorCritiqueCard(CardBase):
 TerminalCard = Annotated[
     KpiStripCard | FundamentalsTableCard | PriceChartCard | ConsensusCard | FinancialStatementsCard
     | MacroContextCard | MarketBreadthCard | RiskProfileCard | TechnicalSnapshotCard | NewsImpactCard | DropScreenCard
-    | BasketCard | ThesisSynthesisCard | MentorCritiqueCard | AgentVisualCard,
+    | BasketCard | TermSheetCard | PayoffDiagramCard | ScenarioStressCard | ThesisSynthesisCard | MentorCritiqueCard
+    | AgentVisualCard,
     Field(discriminator="type"),
 ]
 CARD_ADAPTER: TypeAdapter[TerminalCard] = TypeAdapter(TerminalCard)
@@ -381,7 +428,12 @@ CARD_PURPOSE = {
     "BasketCard": "custom basket of stocks for a structured product (worst-of, autocall): per-stock volatility, "
                   "fundamentals verdict, all-time high and drawdowns, plus basket dispersion, average correlation, "
                   "basket volatility and upcoming earnings",
-    "ThesisSynthesisCard": "AI specialist opinion: market strategist, financial analyst or technical analyst",
+    "TermSheetCard": "term sheet of a structured product: terms, underlyings, fair coupon, simulated probabilities "
+                     "of early recall, coupon and capital loss, observation schedule",
+    "PayoffDiagramCard": "payoff of a structured product at maturity versus the final basket performance",
+    "ScenarioStressCard": "stress scenarios of a structured product: volatility, correlation, initial shock, rates",
+    "ThesisSynthesisCard": "AI specialist opinion: market strategist, financial analyst, technical analyst or "
+                           "structurer",
     "MentorCritiqueCard": "AI trader mentor critique (legacy saved views only)",
     "AgentVisualCard": "chart or table built by an AI specialist from its visual library",
 }
@@ -416,8 +468,10 @@ DENSITY_CRITERIA = {
 }
 
 
-# Tableaux de valeurs, toujours en tête des cartes d'un tour, dans cet ordre.
-STOCK_TABLE_ORDER = {"DropScreenCard": 0, "BasketCard": 1, "FundamentalsTableCard": 2}
+# Cartes toujours en tête d'un tour, dans cet ordre : la term sheet d'un produit, puis les tableaux de valeurs.
+STOCK_TABLE_ORDER = {"TermSheetCard": 0, "DropScreenCard": 1, "BasketCard": 2, "FundamentalsTableCard": 3}
+# Cartes toujours retenues pour une intention (spec ai-terminal, spec product-structurer).
+ALWAYS_KEPT = {"basket": {"BasketCard"}, "structuring": {"BasketCard", *PRODUCT_CARD_TYPES}}
 
 
 class JevUISelector:
@@ -448,9 +502,9 @@ class JevUISelector:
         }, ensure_ascii=False)
         answers = await self.jev.decide(state, questions)
         include = {c.id: answers.nouls.get(f"include_{c.id}", 0.0) for c in candidates}
-        # Pour l'intention `basket`, la carte du panier est toujours retenue (spec ai-terminal).
-        kept = [c for c in candidates
-                if include[c.id] >= self.threshold or (intent == "basket" and c.type == "BasketCard")]
+        # Pour `basket`, la carte du panier est toujours retenue ; pour `structuring`, aussi celles du produit.
+        forced = ALWAYS_KEPT.get(intent, set())
+        kept = [c for c in candidates if include[c.id] >= self.threshold or c.type in forced]
         if not kept:  # au moins la carte la plus probable
             kept = [max(candidates, key=lambda c: include[c.id])]
         top = len(PRIORITY_RUBRIC) - 1
@@ -461,7 +515,7 @@ class JevUISelector:
                 "priority": round(min(max(answers.scores.get(f"priority_{c.id}", 0.0) / top, 0.0), 1.0), 3),
                 "density": density if density in DENSITY_CRITERIA else "standard",
             }))
-        # Les tableaux de valeurs passent devant tout le reste, quelle que soit leur priorité (spec ai-terminal).
+        # Term sheet et tableaux de valeurs passent devant tout le reste, quelle que soit leur priorité.
         return sorted(out, key=lambda c: (STOCK_TABLE_ORDER.get(c.type, len(STOCK_TABLE_ORDER)), -c.priority))
 
 
