@@ -1,7 +1,9 @@
 /** Ordre du canvas (spec ai-terminal, « Tableau des valeurs en tête du canvas »). */
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { dropScreenCard, fundamentalsCard, kpiCard, thesisCard, visualCard } from '../../terminal-test-utils'
+import {
+  basketCard, dropScreenCard, fundamentalsCard, kpiCard, payoffCard, productSummaryCard, thesisCard, visualCard,
+} from '../../terminal-test-utils'
 import { TerminalCanvas } from './TerminalCanvas'
 
 const noop = () => {}
@@ -15,6 +17,17 @@ describe('canvas du Terminal', () => {
       .toEqual(['Valeurs 2', 'Synthèse IA 1', 'Données vérifiées 1'])
     const titles = screen.getAllByRole('article').map((a) => a.querySelector('h3')?.textContent)
     expect(titles.slice(0, 2)).toEqual([dropScreenCard().title, fundamentalsCard().title])
+  })
+
+  it('Groupe « Produit » : sous « Valeurs », au-dessus de « Synthèse IA »', () => {
+    const cards = [thesisCard(), payoffCard(), productSummaryCard(), basketCard()]
+    render(<TerminalCanvas cards={cards} currentIds={cards.map((c) => c.id)} pruning={[]} skeletons={0}
+      onTogglePin={noop} onRemove={noop} />)
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent))
+      .toEqual(['Valeurs 1', 'Produit 2', 'Synthèse IA 1'])
+    const product = screen.getByRole('region', { name: /Produit/ })
+    expect([...product.querySelectorAll('article h3')].map((h) => h.textContent))
+      .toEqual(['Le produit en clair', payoffCard().title])
   })
 
   it('un visuel en construction occupe la tête de « Données vérifiées », avant les faits du tour', () => {

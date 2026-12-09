@@ -20,6 +20,7 @@ interface Props {
 
 const SECTIONS: { key: keyof CardGroups; title: string }[] = [
   { key: 'stocks', title: 'Valeurs' },
+  { key: 'product', title: 'Produit' },
   { key: 'opinion', title: 'Synthèse IA' },
   { key: 'facts', title: 'Données vérifiées' },
   { key: 'pinned', title: 'Épinglées' },

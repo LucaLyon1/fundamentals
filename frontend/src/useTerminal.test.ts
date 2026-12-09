@@ -1,8 +1,10 @@
 /** État du Terminal : application des événements du flux (fonction pure) et lecture du flux SSE. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseSseBlock, streamTerminal } from './api'
-import { basketCard, dropScreenCard, fundamentalsCard, kpiCard, macroCard, thesisCard, visualCard } from './terminal-test-utils'
-import type { TerminalEvent } from './terminalTypes'
+import {
+  basketCard, dropScreenCard, fundamentalsCard, kpiCard, macroCard, payoffCard, productSummaryCard, thesisCard, visualCard,
+} from './terminal-test-utils'
+import type { TerminalCard, TerminalEvent } from './terminalTypes'
 import { applyEvent, EMPTY_TERMINAL, groupCards, newTurn, type TerminalState } from './useTerminal'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -26,7 +28,8 @@ describe('applyEvent', () => {
     const ids = (g: ReturnType<typeof groupCards>) => Object.fromEntries(
       Object.entries(g).map(([k, list]) => [k, list.map((c: { id: string }) => c.id)]))
     expect(ids(groupCards(cards, ['kpi-msft', 'analyst-asml']))).toEqual({
-      stocks: [], opinion: ['analyst-asml'], facts: ['kpi-msft'], pinned: ['macro-context'], earlier: ['fundamentals-aapl'],
+      stocks: [], product: [], opinion: ['analyst-asml'], facts: ['kpi-msft'], pinned: ['macro-context'],
+      earlier: ['fundamentals-aapl'],
     })
     // Le tableau de valeurs du tour passe en tête ; épinglé et venu d'un tour précédent, il reste dans « Épinglées ».
     expect(ids(groupCards(cards, ['kpi-msft', 'fundamentals-aapl'])).stocks).toEqual(['fundamentals-aapl'])
@@ -36,8 +39,17 @@ describe('applyEvent', () => {
     expect(groupCards(cards, ['macro-context']).facts.map((c) => c.id)).toEqual(['macro-context'])
     // Sans tour (vue rouverte), les non épinglées sont les cartes actuelles.
     expect(ids(groupCards(cards, null))).toEqual({
-      stocks: ['fundamentals-aapl'], opinion: ['analyst-asml'], facts: ['kpi-msft'], pinned: ['macro-context'], earlier: [],
+      stocks: ['fundamentals-aapl'], product: [], opinion: ['analyst-asml'], facts: ['kpi-msft'],
+      pinned: ['macro-context'], earlier: [],
     })
+  })
+
+  it('groupe « Produit » : le produit en clair puis son payoff ; les détails restent des faits', () => {
+    const stress = { ...payoffCard(), id: 'product-x-stress', type: 'ScenarioStressCard' } as unknown as TerminalCard
+    const cards = [thesisCard(), payoffCard(), stress, productSummaryCard()]
+    const groups = groupCards(cards, null)
+    expect(groups.product.map((c) => c.type)).toEqual(['ProductSummaryCard', 'PayoffDiagramCard'])
+    expect(groups.facts.map((c) => c.id)).toEqual(['product-x-stress'])
   })
 
   it('groupe « Valeurs » : screening, panier, puis fondamentaux, quel que soit l’ordre d’arrivée', () => {

@@ -4,7 +4,7 @@ import pytest
 
 from app.structurer import (
     MarketInputs, Paths, ProductParams, autocall_barriers, cashflows, nearest_correlation, observation_months,
-    payoff, resolve_terms, simulate_paths, structure,
+    payoff, payoff_point, resolve_terms, simulate_paths, structure,
 )
 
 MARKET = MarketInputs(tickers=["A", "B", "C"], vols=[0.25, 0.30, 0.22], dividends=[0.01, 0.02, 0.03],
@@ -178,6 +178,22 @@ def test_payoff_americain_seconde_courbe():
     t = terms(archetype="barrier_reverse_convertible", barrier_observation="american")
     point = next(p for p in payoff(t, coupon=8.0, participation=None) if p.performance == -10)
     assert (point.redemption, point.redemption_touched) == pytest.approx((102, 92))
+
+
+def test_point_de_payoff_identique_a_la_courbe():
+    for archetype in ("autocall_phoenix", "athena", "barrier_reverse_convertible", "capital_protected_note"):
+        t = terms(archetype=archetype)
+        for p in payoff(t, coupon=8.0, participation=62.0):
+            assert payoff_point(t, 8.0, 62.0, p.performance) == p
+
+
+def test_exemple_de_perte_hors_grille_et_barriere_touchee():
+    # Spec « Exemple de perte » : 10 points sous la protection, y compris pour une barrière impaire.
+    assert payoff_point(terms(archetype="autocall_phoenix"), 8.0, None, -50).redemption == pytest.approx(50)
+    assert payoff_point(terms(archetype="autocall_phoenix", protection_barrier_pct=65), 8.0, None,
+                        -45).redemption == pytest.approx(55)
+    t = terms(archetype="barrier_reverse_convertible", barrier_observation="american")
+    assert payoff_point(t, 8.0, None, -50).redemption_touched == pytest.approx(52)  # 50 % plus le dernier coupon
 
 
 def test_minimum_par_observation_de_la_barriere_americaine():

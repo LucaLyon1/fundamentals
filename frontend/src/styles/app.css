@@ -1409,18 +1409,20 @@ th.sorted .sort-button {
 .screen-warning { margin: 8px 0 0; color: var(--amber); }
 
 /* --- Macro ------------------------------------------------------------------ */
-/* Sept cartes sur une grille de 4 colonnes et 2 rangées qui occupe la hauteur de l'écran :
-   CAPE, Buffett, Tobin, S&P 500 / M2 ; courbe des taux (2 colonnes), VIX, écart high yield. */
+/* Trois cartes sur une grille de 2 colonnes et 2 rangées qui occupe la hauteur de l'écran :
+   le CAPE en pleine largeur (son historique remonte à 1881), puis la courbe des taux et l'écart high yield. */
 .macro-board {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: repeat(2, minmax(260px, 1fr));
   gap: var(--gutter);
   height: calc(100dvh - 230px);
   min-height: 560px;
 }
 
-.macro-curve { grid-column: span 2; overflow: auto; }
+.macro-board > :first-child { grid-column: span 2; }
+
+.macro-curve { overflow: auto; }
 
 /* Carte : libellé, chiffre, puis la courbe qui prend toute la hauteur restante. */
 .macro-tile {
@@ -1500,9 +1502,6 @@ th.sorted .sort-button {
 .tile-pair dt { margin: 0; }
 .tile-pair dd { margin: 0; font-size: var(--fs-cell); text-align: left; }
 
-/* Estimation à date : une ligne réservée, pour que les jauges des quatre cartes s'alignent. */
-.tile-estimate { margin: 0; min-height: 1.45em; color: var(--text-2); white-space: normal; }
-
 /* Jauge de centile : piste de 4 px en dégradé du bon marché (vert) au cher (rouge), repère Texte 1 au centile. */
 .tile-gauge {
   position: relative;
@@ -1541,10 +1540,9 @@ th.sorted .sort-button {
 .macro-curve .macro-chart .chart { flex: 1; min-height: 160px; }
 .macro-curve .macro-chart-svg { position: absolute; inset: 0; }
 
-/* Sous 1 100 px : 2 colonnes, hauteur libre ; sous 640 px : une seule. */
+/* Sous 1 100 px : 2 colonnes, hauteur libre, le CAPE toujours en pleine largeur ; sous 640 px : une seule. */
 @media (max-width: 1100px) {
   .macro-board {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: none;
     grid-auto-rows: minmax(280px, auto);
     height: auto;
@@ -1554,7 +1552,7 @@ th.sorted .sort-button {
 
 @media (max-width: 640px) {
   .macro-board { grid-template-columns: minmax(0, 1fr); }
-  .macro-curve { grid-column: auto; }
+  .macro-board > :first-child { grid-column: auto; }
 }
 
 /* Courbe : trait neutre, la couleur ne sert qu'à signifier. */
@@ -2511,6 +2509,28 @@ th.sorted .sort-button {
 .term-schedule summary { color: var(--text-2); cursor: pointer; }
 .term-schedule[open] summary { margin-bottom: 6px; }
 .term-disclaimer { margin: 8px 0 0; color: var(--text-3); }
+/* « Le produit en clair » : quatre questions en phrases courtes, chiffres clés de la perte, termes du métier soulignés
+   en pointillé avec leur infobulle. */
+.term-plain { display: flex; flex-direction: column; gap: 12px; }
+.term-plain-line { margin: 0; color: var(--text-2); }
+.term-plain-part { display: flex; flex-direction: column; gap: 6px; }
+.term-plain-part > p { margin: 0; max-width: 72ch; }
+.term-plain-q { margin: 0; font-size: var(--fs-micro); font-weight: 600; color: var(--text-2); }
+.term-explained { cursor: help; border-bottom: 1px dotted var(--text-3); }
+.term-plain-details { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.term-plain-details > .micro { color: var(--text-3); margin-right: 2px; }
+.term-plain-detail {
+  padding: 4px 10px;
+  background: transparent;
+  border: 1px solid var(--rule-strong);
+  border-radius: 5px;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.term-plain-detail:hover:not(:disabled) { color: var(--text-1); border-color: var(--text-3); }
+.term-plain-detail:disabled { color: var(--text-3); cursor: default; }
 .term-stress { display: flex; flex-direction: column; gap: 8px; }
 .term-stress > p { margin: 0; color: var(--text-2); }
 .term-stress .is-central th,

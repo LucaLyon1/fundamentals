@@ -110,3 +110,13 @@ def test_failure_is_reported_not_raised():
     llm = ReplayLLMClient({"TechnicalOutput": LLMRefusalError("Le modèle a décliné cette demande.")})
     result = asyncio.run(run_agent(AGENTS["technical_analyst"], llm, "?", [], FACTS))
     assert result.output is None and result.error == "Le modèle a décliné cette demande."
+
+
+def test_structurer_writes_for_a_non_specialist():
+    # Spec product-structurer, « Avis du Structureur en clair » : verdict, un risque, deux points dont la variante,
+    # mots courants.
+    system = AGENTS["structurer"].system
+    assert "investisseur qui n'est pas structureur" in AGENTS["structurer"].identity
+    for rule in ("ton verdict en une phrase", "un seul risque", "deux points au plus", "une variante à tester",
+                 "« la moins performante des valeurs » plutôt que « worst-of »"):
+        assert rule in system, rule

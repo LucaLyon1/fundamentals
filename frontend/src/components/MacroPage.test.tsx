@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { Macro } from '../api'
 import fixture from '../__fixtures__/macro.json'
+import { ABSENT } from '../format'
 import { MACRO_HELP } from '../help'
 import { MacroPage } from './MacroPage'
 
@@ -18,18 +19,27 @@ function withSeries(patch: (s: Record<string, unknown>) => Record<string, unknow
 }
 
 const tile = (id: string) => document.querySelector<HTMLElement>(`article[data-series="${id}"]`)!
-const SHOWN = ['cape', 'buffett', 'tobin-q', 'sp500-m2', 'vix', 'hy-spread']
+const SHOWN = ['cape', 'hy-spread']
 
 describe('onglet Macro : tableau de bord', () => {
-  it('ouverture : les sept cartes demandées, dans l’ordre, et rien d’autre', () => {
+  it('ouverture : les trois cartes demandées, dans l’ordre, et rien d’autre', () => {
     // Scénario « Ouverture de l'onglet ».
     render(<MacroPage data={MACRO} />)
     const board = document.querySelector<HTMLElement>('.macro-board')!
     const cards = [...board.children].map((c) => c.getAttribute('data-series') ?? c.querySelector('h4')!.textContent)
-    expect(cards).toEqual(['cape', 'buffett', 'tobin-q', 'sp500-m2', 'Courbe des taux américains', 'vix', 'hy-spread'])
-    expect(document.querySelectorAll('article[data-series]')).toHaveLength(6)
+    expect(cards).toEqual(['cape', 'Courbe des taux américains', 'hy-spread'])
+    expect(document.querySelectorAll('article[data-series]')).toHaveLength(2)
     expect(screen.queryAllByRole('heading', { level: 2 })).toHaveLength(0)
     expect(screen.queryByRole('table')).toBeNull()
+  })
+
+  it('séries retirées de l’onglet : ni Buffett, ni Tobin, ni S&P 500 / M2, ni VIX, toujours servies par l’API', () => {
+    // Scénario « Séries retirées de l'onglet ».
+    render(<MacroPage data={MACRO} />)
+    const removed = ['buffett', 'tobin-q', 'sp500-m2', 'vix']
+    for (const id of removed) expect(document.querySelector(`[data-series="${id}"]`)).toBeNull()
+    const served = [...MACRO.valuation, ...MACRO.markets].flatMap((g) => g.series.map((s) => s.id))
+    expect(served).toEqual(expect.arrayContaining(removed))
   })
 
   it('courbe des taux : aujourd’hui, il y a 1 mois et il y a 1 an, une ligne par maturité', async () => {
@@ -43,12 +53,16 @@ describe('onglet Macro : tableau de bord', () => {
     expect(within(table).getAllByRole('rowheader').map((th) => th.textContent)).toEqual(['3 mois', '2 ans', '5 ans', '10 ans', '30 ans'])
   })
 
-  it('premier chargement : VIX rempli, cartes FRED et Shiller en chargement', () => {
+  it('premier chargement : courbe des taux sans le 2 ans (FRED), CAPE et écart high yield en chargement', async () => {
     // Scénario « Premier chargement ».
     const data = withSeries((s) => (s.source === 'yahoo' ? s : { ...s, dataStatus: 'unavailable', last: null, history: [] }),
       { refreshing: true })
     render(<MacroPage data={data} />)
-    expect(tile('vix').querySelector('.tile-value')).not.toHaveTextContent('—')
+    const curve = screen.getByRole('region', { name: 'Courbe des taux américains' })
+    await userEvent.click(within(curve).getByRole('button', { name: 'Voir les données' }))
+    const today = within(curve).getAllByRole('row').slice(1).map((r) => [r.children[0].textContent, r.children[1].textContent])
+    expect(today.map(([m]) => m)).toEqual(['3 mois', '2 ans', '5 ans', '10 ans', '30 ans'])
+    expect(today.filter(([, v]) => v === ABSENT).map(([m]) => m)).toEqual(['2 ans'])
     expect(within(tile('hy-spread')).getAllByLabelText('Chargement').length).toBeGreaterThan(0)
     expect(within(tile('cape')).getAllByLabelText('Chargement').length).toBeGreaterThan(0)
   })

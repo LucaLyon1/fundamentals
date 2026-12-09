@@ -51,7 +51,7 @@ def reading_parts(reading: dict) -> dict:
     canvas = {"edits": [e for e in edits if e not in product_edits]}
     if "needs_new_analysis" in reading:
         canvas["needs_new_analysis"] = reading["needs_new_analysis"]
-    product = {k: reading[k] for k in ("product_params", "product_solve") if k in reading}
+    product = {k: reading[k] for k in ("product_params", "product_solve", "details") if k in reading}
     if product_edits:
         product["product_edit"] = product_edits[0]
     return {"CanvasReading": canvas, "ProductReading": product,
@@ -975,11 +975,11 @@ def test_basket_addition_beyond_ten_is_refused(make_client):
 def test_reading_schemas_stay_within_the_api_grammar():
     # Les tests rejouent les lectures sans l'API : ce garde-fou borne la taille de chaque schéma envoyé. Un schéma
     # unique de 46 propriétés était refusé (« compiled grammar is too large », 7 décembre 2026) ; le plus gros des
-    # trois validés contre l'API en compte 20.
+    # trois validés contre l'API en compte 21 (`ProductReading` avec `details`, 9 décembre 2026).
     from anthropic.lib._parse._transform import transform_schema
 
     from app.terminal_service import CanvasReading, ProductReading, ScreenReading
     for model in (CanvasReading, ScreenReading, ProductReading):
         schema = transform_schema(model)
         count = len(schema["properties"]) + sum(len(d.get("properties", {})) for d in schema.get("$defs", {}).values())
-        assert count <= 20, (model.__name__, count)
+        assert count <= 21, (model.__name__, count)

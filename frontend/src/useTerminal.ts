@@ -162,10 +162,14 @@ export function applyEvent(state: TerminalState, event: TerminalEvent): Terminal
 
 /** Tableaux de valeurs, toujours en tête du canvas (spec ai-terminal), dans cet ordre. */
 const STOCK_TABLES: TerminalCard['type'][] = ['DropScreenCard', 'BasketCard', 'FundamentalsTableCard']
+/** Cartes du groupe « Produit », dans cet ordre ; les autres cartes du produit sont des détails. */
+const PRODUCT_HEAD: TerminalCard['type'][] = ['ProductSummaryCard', 'PayoffDiagramCard']
 
 export interface CardGroups {
   /** Tableaux de valeurs du dernier tour, au-dessus de tout le reste. */
   stocks: TerminalCard[]
+  /** Produit structuré du dernier tour, en clair puis son payoff : lu avant l'avis (spec product-structurer). */
+  product: TerminalCard[]
   /** Opinions IA du dernier tour : la réponse argumentée, lue en premier. */
   opinion: TerminalCard[]
   /** Faits vérifiés du dernier tour. */
@@ -185,10 +189,12 @@ export function groupCards(cards: TerminalCard[], currentIds: string[] | null): 
   const current = cards.filter(isCurrent)
   const rest = cards.filter((c) => !isCurrent(c))
   const isTable = (c: TerminalCard) => STOCK_TABLES.includes(c.type)
+  const isProduct = (c: TerminalCard) => PRODUCT_HEAD.includes(c.type)
   return {
     stocks: current.filter(isTable).sort((a, b) => STOCK_TABLES.indexOf(a.type) - STOCK_TABLES.indexOf(b.type)),
+    product: current.filter(isProduct).sort((a, b) => PRODUCT_HEAD.indexOf(a.type) - PRODUCT_HEAD.indexOf(b.type)),
     opinion: current.filter((c) => c.epistemicKind === 'opinion'),
-    facts: current.filter((c) => c.epistemicKind !== 'opinion' && !isTable(c)),
+    facts: current.filter((c) => c.epistemicKind !== 'opinion' && !isTable(c) && !isProduct(c)),
     pinned: rest.filter((c) => c.pinned),
     earlier: rest.filter((c) => !c.pinned),
   }

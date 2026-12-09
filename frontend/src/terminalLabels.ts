@@ -80,7 +80,8 @@ export function epistemicBadge(card: TerminalCard): string {
   // Produit structuré : chiffres calculés, mais par une simulation sur paramètres historiques (spec product-structurer).
   // Le backtest rejoue l'historique réel (spec product-analytics) : ni simulation, ni fait vérifié au sens strict.
   if (card.type === 'BacktestCard') return 'Backtest historique'
-  if (card.type === 'TermSheetCard' || card.type === 'PayoffDiagramCard' || card.type === 'ScenarioStressCard'
+  if (card.type === 'ProductSummaryCard' || card.type === 'TermSheetCard' || card.type === 'PayoffDiagramCard'
+    || card.type === 'ScenarioStressCard'
     || card.type === 'PricingGridCard' || card.type === 'SensitivityCard') {
     return 'Simulation indicative'
   }

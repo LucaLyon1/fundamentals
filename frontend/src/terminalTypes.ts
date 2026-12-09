@@ -428,6 +428,36 @@ interface ProductCardBase extends CardBase {
   disclaimer: string
 }
 
+/** Mauvais cas chiffré : performance finale 10 points sous la protection, remboursement lu sur le payoff. */
+export interface LossExample {
+  performance: number
+  /** En % du nominal ; dernier coupon compris quand le mécanisme le verse. */
+  redemption: number
+  /** Barrière américaine : remboursement si la barrière a été touchée. */
+  american: boolean
+}
+
+/** Ce que la carte « Le produit en clair » retient du backtest ; fréquences en %. */
+export interface BacktestSummary {
+  launches: number
+  firstLaunch: string
+  lastLaunch: string
+  lossFrequency: number
+  earlyRecallFrequency: number | null
+}
+
+/** « Le produit en clair » (spec product-structurer) : faits du produit, phrases composées par `productSummary.ts`. */
+export interface ProductSummaryCard extends ProductCardBase {
+  type: 'ProductSummaryCard'
+  underlyings: Underlying[]
+  /** Indicateurs simulés, sans l'échéancier des observations. */
+  stats: ProductStats
+  lossExample: LossExample | null
+  backtest: BacktestSummary | null
+  /** Raison de l'absence de backtest. */
+  backtestNote: string | null
+}
+
 export interface TermSheetCard extends ProductCardBase {
   type: 'TermSheetCard'
   underlyings: Underlying[]
@@ -690,7 +720,7 @@ export interface VisualTemplate {
 export type TerminalCard =
   | KpiStripCard | FundamentalsTableCard | PriceChartCard | ConsensusCard | FinancialStatementsCard
   | MacroContextCard | MarketBreadthCard | RiskProfileCard | TechnicalSnapshotCard | NewsImpactCard | DropScreenCard
-  | BasketCard | TermSheetCard | PayoffDiagramCard | ScenarioStressCard | BacktestCard | PricingGridCard
+  | BasketCard | ProductSummaryCard | TermSheetCard | PayoffDiagramCard | ScenarioStressCard | BacktestCard | PricingGridCard
   | SensitivityCard | ThesisSynthesisCard | MentorCritiqueCard | AgentVisualCard
 
 export type CardType = TerminalCard['type']
@@ -698,7 +728,7 @@ export type CardType = TerminalCard['type']
 export const CARD_TYPES: readonly CardType[] = [
   'KpiStripCard', 'FundamentalsTableCard', 'PriceChartCard', 'ConsensusCard', 'FinancialStatementsCard',
   'MacroContextCard', 'MarketBreadthCard', 'RiskProfileCard', 'TechnicalSnapshotCard', 'NewsImpactCard',
-  'DropScreenCard', 'BasketCard', 'TermSheetCard', 'PayoffDiagramCard', 'ScenarioStressCard', 'BacktestCard',
+  'DropScreenCard', 'BasketCard', 'ProductSummaryCard', 'TermSheetCard', 'PayoffDiagramCard', 'ScenarioStressCard', 'BacktestCard',
   'PricingGridCard', 'SensitivityCard', 'ThesisSynthesisCard', 'MentorCritiqueCard', 'AgentVisualCard',
 ]
 

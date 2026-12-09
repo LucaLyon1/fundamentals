@@ -134,9 +134,6 @@ export function ValuationTile({ s, refreshing }: { s: ValuationSeries; refreshin
             <span className="tile-value num"><Value state={state}>{value(s.last)}</Value></span>
             <span className="micro tile-side num"><Value state={state}>{s.period ? formatPeriod(s, s.period) : null}</Value></span>
           </div>
-          <p className="micro tile-estimate num">
-            {state === 'ready' && s.estimate && `≈ ${value(s.estimate.value)} au ${formatDate(s.estimate.date)}`}
-          </p>
           <div className="tile-gauge-slot">
             {state === 'loading' && <Skeleton className="tile-gauge-skeleton" />}
             {state === 'ready' && s.percentile != null && <PercentileGauge percentile={s.percentile} />}

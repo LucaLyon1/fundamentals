@@ -500,32 +500,29 @@ def stats(terms: ProductTerms, flows: Cashflows, fair: float | None) -> ProductS
     )
 
 
+def payoff_point(terms: ProductTerms, coupon: float, participation: float | None, performance: float) -> PayoffPoint:
+    """Remboursement final sans rappel pour une performance finale du panier, en % (coupons mémorisés exclus)."""
+    x = 1 + performance / 100
+    if terms.archetype == "capital_protected_note":
+        return PayoffPoint(performance=performance,
+                           redemption=(terms.capital_protection_floor_pct or 100) + (participation or 0) * max(x - 1, 0))
+    months = observation_months(terms)
+    protection = (terms.protection_barrier_pct or 0) / 100
+    capital = 100.0 if x >= protection else 100 * min(x, 1)
+    touched = 100 * min(x, 1)
+    if terms.archetype == "autocall_phoenix":
+        extra = coupon * months[0] / 12 if x >= terms.coupon_barrier_pct / 100 else 0.0
+    elif terms.archetype == "athena":
+        extra = coupon * months[-1] / 12 if x >= final_autocall_level(terms) / 100 else 0.0
+    else:
+        extra = coupon * months[0] / 12
+    return PayoffPoint(performance=performance, redemption=capital + extra,
+                       redemption_touched=touched + extra if terms.barrier_observation == "american" else None)
+
+
 def payoff(terms: ProductTerms, coupon: float, participation: float | None) -> list[PayoffPoint]:
     """Remboursement final sans rappel, pour une performance finale de −80 % à +60 % (coupons mémorisés exclus)."""
-    months = observation_months(terms)
-    period = months[0] / 12
-    years = months[-1] / 12
-    protection = (terms.protection_barrier_pct or 0) / 100
-    american = terms.barrier_observation == "american"
-    out = []
-    for step in PAYOFF_RANGE:
-        x = 1 + step / 100
-        if terms.archetype == "capital_protected_note":
-            out.append(PayoffPoint(performance=step,
-                                   redemption=(terms.capital_protection_floor_pct or 100) + (participation or 0)
-                                   * max(x - 1, 0)))
-            continue
-        capital = 100.0 if x >= protection else 100 * min(x, 1)
-        touched = 100 * min(x, 1)
-        if terms.archetype == "autocall_phoenix":
-            extra = coupon * period if x >= terms.coupon_barrier_pct / 100 else 0.0
-        elif terms.archetype == "athena":
-            extra = coupon * years if x >= final_autocall_level(terms) / 100 else 0.0
-        else:
-            extra = coupon * period
-        out.append(PayoffPoint(performance=step, redemption=capital + extra,
-                               redemption_touched=touched + extra if american else None))
-    return out
+    return [payoff_point(terms, coupon, participation, step) for step in PAYOFF_RANGE]
 
 
 STRESS = (

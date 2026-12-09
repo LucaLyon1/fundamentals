@@ -255,16 +255,11 @@ export const SCREENER_HELP: Record<MetricId | 'name' | 'market' | 'sector' | 'co
 
 // --- Onglet Macro (spec macro-dashboard) -----------------------------------------
 
-const YAHOO = 'Source : Yahoo Finance, clôture de la dernière séance terminée.'
 const FRED = 'Source : FRED (Réserve fédérale de Saint-Louis).'
 const SHILLER = 'Source : Robert Shiller (shillerdata.com).'
 
 /** Infobulle de chaque série macro : pourquoi les analystes la suivent ; calcul et source. */
 export const MACRO_HELP: Record<string, Help> = {
-  vix: {
-    why: 'L’« indice de la peur » : la volatilité attendue du S&P 500 sur 30 jours, tirée du prix des options. Au-delà de 30, le marché est en stress.',
-    choices: `En points de volatilité annualisée. Variations en %, non colorées : sa hausse n’est ni bonne ni mauvaise en soi. ${YAHOO}`,
-  },
   'hy-spread': {
     why: 'Prime exigée sur les obligations d’entreprises à haut rendement : son élargissement signale une crainte de défauts et précède souvent les baisses d’actions.',
     choices: `Écart ajusté des options de l’indice ICE BofA US High Yield face aux emprunts d’État, en points de base. ${FRED}`,
@@ -273,16 +268,15 @@ export const MACRO_HELP: Record<string, Help> = {
     why: 'Le PER sur 10 ans de Robert Shiller : il lisse le cycle des bénéfices. Élevé, il a précédé des rendements faibles sur la décennie suivante, sans dater les retournements.',
     choices: `Cours du S&P 500 rapporté à la moyenne des bénéfices réels des 10 dernières années, mensuel, depuis 1881. Le centile compare la dernière valeur à tout l’historique. ${SHILLER}`,
   },
-  buffett: {
-    why: 'L’indicateur préféré de Warren Buffett : la valeur du marché actions rapportée à la taille de l’économie.',
-    choices: `Actions des sociétés non financières américaines (comptes financiers de la Fed) rapportées au PIB nominal, en %, trimestriel. Publié avec 3 à 6 mois de retard : l’estimation à date le recale sur l’évolution du S&P 500 depuis la fin du trimestre. ${FRED}`,
-  },
-  'tobin-q': {
-    why: 'Ce que le marché paie pour les actifs des entreprises : au-dessus de 1, il valorise leurs actifs plus cher que leur valeur de remplacement.',
-    choices: `Actions des sociétés non financières américaines rapportées à leur actif net, trimestriel. Publié avec retard : l’estimation à date le recale sur l’évolution du S&P 500 depuis la fin du trimestre. ${FRED}`,
-  },
-  'sp500-m2': {
-    why: 'Le prix des actions rapporté à la quantité de monnaie : il dit si la hausse vient de la création monétaire ou d’une valorisation plus chère.',
-    choices: `Cours mensuel moyen du S&P 500 (fichier de Robert Shiller) divisé par M2 en milliards de dollars (FRED), depuis 1959.`,
-  },
+}
+
+// --- Terminal : produit structuré (spec product-structurer) -----------------------------
+
+/** Termes expliqués dans la carte « Le produit en clair », en langage courant, sans autre terme du métier. */
+export const PRODUCT_TERMS: Record<string, string> = {
+  'barrière': 'Niveau, en % du niveau de départ, sous lequel un coupon n’est pas versé ou le capital n’est plus protégé.',
+  'remboursement anticipé': 'Le produit s’arrête avant son terme : vous récupérez votre mise et le coupon prévu, puis plus rien.',
+  'worst-of': 'Le produit suit la moins performante des valeurs du panier : elle seule décide des coupons et du capital rendu.',
+  'effet mémoire': 'Un coupon non versé n’est pas perdu : il est payé plus tard, à la première date où la condition est de nouveau remplie.',
+  'coupon juste': 'Le coupon que le produit pourrait payer si la banque ne prenait aucune marge, estimé sur les mouvements passés des valeurs. Une offre réelle paie en général moins.',
 }

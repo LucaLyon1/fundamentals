@@ -9,7 +9,7 @@ import {
 } from './cards'
 import { BasketView } from './BasketCard'
 import { BacktestView, PricingGridView, SensitivityView } from './ProductAnalyticsCards'
-import { PayoffView, StressView, TermSheetView } from './ProductCards'
+import { PayoffView, ProductSummaryView, StressView, TermSheetView } from './ProductCards'
 import { StructureMenu } from './StructureMenu'
 import { MAX_STRUCTURED, useTerminalActions, type RowSelection } from './structuring'
 import { AgentVisualView } from './visuals'
@@ -28,6 +28,7 @@ function body(card: TerminalCard, selection?: RowSelection): ReactNode {
     case 'NewsImpactCard': return <NewsImpactView card={card} />
     case 'DropScreenCard': return <DropScreenView card={card} selection={selection} />
     case 'BasketCard': return <BasketView card={card} />
+    case 'ProductSummaryCard': return <ProductSummaryView card={card} />
     case 'TermSheetCard': return <TermSheetView card={card} />
     case 'PayoffDiagramCard': return <PayoffView card={card} />
     case 'ScenarioStressCard': return <StressView card={card} />

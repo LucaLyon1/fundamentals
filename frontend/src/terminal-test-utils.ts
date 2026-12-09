@@ -1,7 +1,9 @@
 /** Outils de test du Terminal : flux SSE rejoué et cartes du catalogue GenUI. */
+import productFixture from './__fixtures__/product.json'
 import type {
-  AgentVisualCard, BasketCard, BasketRow, DropScreenCard, FundamentalsTableCard, KpiStripCard, MacroContextCard, MentorCritiqueCard, ResolvedVisual,
-  TerminalEvent, TerminalStatus, ThesisSynthesisCard, VisualSpec,
+  AgentVisualCard, BasketCard, BasketRow, DropScreenCard, FundamentalsTableCard, KpiStripCard, MacroContextCard, MentorCritiqueCard,
+  PayoffDiagramCard, ProductSummaryCard, ResolvedVisual, TermSheetCard, TerminalEvent, TerminalStatus, ThesisSynthesisCard,
+  VisualSpec,
 } from './terminalTypes'
 
 /** Événements encodés comme le backend : `event:` puis `data:` JSON, blocs séparés par une ligne vide. */
@@ -212,4 +214,20 @@ export function visualCard(overrides: Partial<AgentVisualCard> = {}): AgentVisua
     agent: 'market_strategist', templateId: 'ms-growth-value', templateStatus: 'builtin', visual: resolvedVisual(),
     ...overrides,
   }
+}
+
+/** « Le produit en clair » du Phoenix de la fixture du backend : mêmes faits que sa term sheet. */
+export function productSummaryCard(overrides: Partial<ProductSummaryCard> = {}): ProductSummaryCard {
+  const { rate: _rate, notes: _notes, ...terms } = productFixture.phoenix[0] as unknown as TermSheetCard
+  return {
+    ...terms, type: 'ProductSummaryCard', id: `${terms.productId}-summary`, title: 'Le produit en clair',
+    stats: { ...terms.stats, observations: [] }, lossExample: { performance: -50, redemption: 50, american: false },
+    backtest: null, backtestNote: 'historique commun trop court pour le backtest',
+    ...overrides,
+  }
+}
+
+/** Remboursement à maturité du Phoenix de la fixture. */
+export function payoffCard(overrides: Partial<PayoffDiagramCard> = {}): PayoffDiagramCard {
+  return { ...(productFixture.phoenix[1] as unknown as PayoffDiagramCard), ...overrides }
 }

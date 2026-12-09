@@ -330,6 +330,33 @@ class ProductCardBase(CardBase):
     disclaimer: Literal[PRODUCT_DISCLAIMER] = PRODUCT_DISCLAIMER
 
 
+class LossExample(ApiModel):
+    """Mauvais cas chiffré : performance finale 10 points sous la protection, et remboursement lu sur le payoff."""
+    performance: float
+    redemption: float  # dernier coupon compris s'il est versé ; barrière touchée pour une barrière américaine
+    american: bool = False
+
+
+class BacktestSummary(ApiModel):
+    """Ce que la carte « Le produit en clair » retient du backtest (spec product-structurer, « Le produit dans le
+    passé »)."""
+    launches: int
+    first_launch: date
+    last_launch: date
+    loss_frequency: float
+    early_recall_frequency: float | None = None
+
+
+class ProductSummaryCard(ProductCardBase):
+    """« Le produit en clair » : les faits d'un produit pour un non-spécialiste, mis en phrases par le frontend."""
+    type: Literal["ProductSummaryCard"] = "ProductSummaryCard"
+    underlyings: list[Underlying] = Field(min_length=1, max_length=MAX_BASKET)
+    stats: ProductStats  # sans l'échéancier des observations
+    loss_example: LossExample | None = None  # nul pour la note protégée : le plancher suffit
+    backtest: BacktestSummary | None = None
+    backtest_note: str | None = None  # motif de l'absence du backtest
+
+
 class TermSheetCard(ProductCardBase):
     """Paramètres, sous-jacents, taux, coupon au pair, indicateurs simulés et échéancier des observations."""
     type: Literal["TermSheetCard"] = "TermSheetCard"
@@ -380,8 +407,8 @@ class SensitivityCard(ProductCardBase):
     sensitivities: Sensitivities
 
 
-PRODUCT_CARD_TYPES = ("TermSheetCard", "PayoffDiagramCard", "ScenarioStressCard", "BacktestCard", "PricingGridCard",
-                      "SensitivityCard")
+PRODUCT_CARD_TYPES = ("ProductSummaryCard", "TermSheetCard", "PayoffDiagramCard", "ScenarioStressCard", "BacktestCard",
+                      "PricingGridCard", "SensitivityCard")
 
 
 # --- Cartes d'opinion -----------------------------------------------------------------
@@ -431,7 +458,7 @@ class MentorCritiqueCard(CardBase):
 TerminalCard = Annotated[
     KpiStripCard | FundamentalsTableCard | PriceChartCard | ConsensusCard | FinancialStatementsCard
     | MacroContextCard | MarketBreadthCard | RiskProfileCard | TechnicalSnapshotCard | NewsImpactCard | DropScreenCard
-    | BasketCard | TermSheetCard | PayoffDiagramCard | ScenarioStressCard | BacktestCard | PricingGridCard
+    | BasketCard | ProductSummaryCard | TermSheetCard | PayoffDiagramCard | ScenarioStressCard | BacktestCard | PricingGridCard
     | SensitivityCard | ThesisSynthesisCard | MentorCritiqueCard | AgentVisualCard,
     Field(discriminator="type"),
 ]
@@ -455,6 +482,8 @@ CARD_PURPOSE = {
     "BasketCard": "custom basket of stocks for a structured product (worst-of, autocall): per-stock volatility, "
                   "fundamentals verdict, all-time high and drawdowns, plus basket dispersion, average correlation, "
                   "basket volatility and upcoming earnings",
+    "ProductSummaryCard": "plain-language summary of a structured product: what the investor receives, what they can "
+                          "lose and how likely, the coupon versus its fair value, and how it behaved in the past",
     "TermSheetCard": "term sheet of a structured product: terms, underlyings, fair coupon, simulated probabilities "
                      "of early recall, coupon and capital loss, observation schedule",
     "PayoffDiagramCard": "payoff of a structured product at maturity versus the final basket performance",
@@ -500,12 +529,49 @@ DENSITY_CRITERIA = {
 }
 
 
-# Cartes toujours en tête d'un tour, dans cet ordre : la term sheet d'un produit, puis les tableaux de valeurs.
-STOCK_TABLE_ORDER = {"TermSheetCard": 0, "DropScreenCard": 1, "BasketCard": 2, "FundamentalsTableCard": 3}
-# Puis les autres cartes d'un produit, dans cet ordre (spec product-analytics), devant le reste.
-PRODUCT_ORDER = {t: i for i, t in enumerate(PRODUCT_CARD_TYPES[1:])}
-# Cartes toujours retenues pour une intention (spec ai-terminal, spec product-structurer).
-ALWAYS_KEPT = {"basket": {"BasketCard"}, "structuring": {"BasketCard", *PRODUCT_CARD_TYPES}}
+# Cartes toujours en tête d'un tour, dans cet ordre : les tableaux de valeurs.
+STOCK_TABLE_ORDER = {"DropScreenCard": 0, "BasketCard": 1, "FundamentalsTableCard": 2}
+
+# Détails d'un produit structuré, affichés seulement à la demande (spec product-structurer, « Détails sur demande ») :
+# `analyst` est l'avis du Financial Analyst, les autres une carte du produit ou son panier.
+DetailKind = Literal["terms", "basket", "stress", "backtest", "grid", "sensitivities", "analyst"]
+DETAIL_CARD_TYPES: dict[str, str] = {
+    "terms": "TermSheetCard", "basket": "BasketCard", "stress": "ScenarioStressCard", "backtest": "BacktestCard",
+    "grid": "PricingGridCard", "sensitivities": "SensitivityCard",
+}
+
+
+def structuring_slot(card: TerminalCard) -> str | None:
+    """Place d'une carte dans un tour de structuration : `summary`, `payoff`, `structurer`, un détail, ou None (carte
+    jamais affichée dans ce tour)."""
+    if card.type == "ProductSummaryCard":
+        return "summary"
+    if card.type == "PayoffDiagramCard":
+        return "payoff"
+    if isinstance(card, ThesisSynthesisCard):
+        return {"structurer": "structurer", "financial_analyst": "analyst"}.get(card.agent)
+    return next((kind for kind, t in DETAIL_CARD_TYPES.items() if t == card.type), None)
+
+
+# Ordre d'un tour de structuration : le produit en clair, le payoff, l'avis du Structureur, puis les détails demandés.
+STRUCTURING_ORDER = ["summary", "payoff", "structurer", "terms", "basket", "stress", "backtest", "grid",
+                     "sensitivities", "analyst"]
+
+
+def structuring_cards(candidates: list[TerminalCard], details: list[str]) -> list[TerminalCard]:
+    """Cartes d'un tour de structuration (spec product-structurer, « Sélection des cartes du produit ») : le produit
+    en clair, le payoff et l'avis du Structureur, plus les seuls détails demandés. Sans produit simulé, l'avis du
+    Structureur (qui en dit la raison) et le panier."""
+    allowed = {"summary", "payoff", "structurer", *details}
+    if not any(c.type == "ProductSummaryCard" for c in candidates):
+        allowed |= {"basket"}
+    return [c for c in candidates if structuring_slot(c) in allowed]
+
+
+# Cartes toujours retenues pour une intention (spec ai-terminal, spec product-structurer). Pour `structuring`, les
+# candidates sont déjà filtrées par `structuring_cards` : tout ce qui est proposé est affiché.
+ALWAYS_KEPT = {"basket": {"BasketCard"},
+               "structuring": {"BasketCard", "ThesisSynthesisCard", *PRODUCT_CARD_TYPES}}
 
 
 class JevUISelector:
@@ -549,9 +615,10 @@ class JevUISelector:
                 "priority": round(min(max(answers.scores.get(f"priority_{c.id}", 0.0) / top, 0.0), 1.0), 3),
                 "density": density if density in DENSITY_CRITERIA else "standard",
             }))
-        # Term sheet et tableaux de valeurs passent devant tout le reste, quelle que soit leur priorité.
-        return sorted(out, key=lambda c: (STOCK_TABLE_ORDER.get(c.type, len(STOCK_TABLE_ORDER)),
-                                          PRODUCT_ORDER.get(c.type, len(PRODUCT_ORDER)), -c.priority))
+        if intent == "structuring":
+            return sorted(out, key=lambda c: STRUCTURING_ORDER.index(structuring_slot(c) or "analyst"))
+        # Les tableaux de valeurs passent devant tout le reste, quelle que soit leur priorité.
+        return sorted(out, key=lambda c: (STOCK_TABLE_ORDER.get(c.type, len(STOCK_TABLE_ORDER)), -c.priority))
 
 
 # --- Vues sauvegardées ------------------------------------------------------------------

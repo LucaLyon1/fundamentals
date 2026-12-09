@@ -1,20 +1,24 @@
-/** Cartes d'un produit structuré (spec product-structurer) : term sheet, remboursement à maturité, stress. Chiffres
- * calculés par le moteur déterministe ; chaque carte rappelle qu'il s'agit d'une simulation indicative. */
+/** Cartes d'un produit structuré (spec product-structurer) : « Le produit en clair », term sheet, remboursement à
+ * maturité, stress. Chiffres calculés par le moteur déterministe ; chaque carte rappelle qu'il s'agit d'une
+ * simulation indicative. */
 import type { ReactNode } from 'react'
 import { niceTicks } from '../../chart'
 import { ABSENT, formatDate, formatNumber, formatPercent } from '../../format'
+import { PRODUCT_TERMS } from '../../help'
+import {
+  ARCHETYPE_LABELS, detailButtons, keyFigures, lossSentences, markTerms, maturity, pastSentence, priceSentence,
+  productLine, receiveSentences, type Part,
+} from '../../productSummary'
 import { withCurrency } from '../../terminalLabels'
+import { useTooltip } from '../../useTooltip'
 import type {
-  Archetype, BasketMode, ObservationFrequency, PayoffDiagramCard, ProductStats, ProductTerms, ScenarioStressCard,
-  StressRow, TermSheetCard,
+  BasketMode, ObservationFrequency, PayoffDiagramCard, ProductStats, ProductSummaryCard, ProductTerms,
+  ScenarioStressCard, StressRow, TermSheetCard,
 } from '../../terminalTypes'
+import { useTerminalActions } from './structuring'
 
 const NBSP = ' '
 
-const ARCHETYPE_LABELS: Record<Archetype, string> = {
-  autocall_phoenix: 'Autocall Phoenix', athena: 'Athena', barrier_reverse_convertible: 'Reverse convertible à barrière',
-  capital_protected_note: 'Note à capital protégé',
-}
 const MODE_LABELS: Record<BasketMode, string> = {
   single: 'Valeur seule', worst_of: 'Worst-of', best_of: 'Best-of', equally_weighted: 'Équipondéré',
 }
@@ -36,14 +40,85 @@ function Text({ text }: { text: string | null }) {
 const pct = (v: number | null | undefined, decimals = 1) => formatPercent(v, decimals)
 const years = (v: number) => `${formatNumber(v, 1)}${NBSP}an${v >= 2 ? 's' : ''}`
 
-function maturity(months: number): string {
-  if (months % 12) return `${months}${NBSP}mois`
-  const n = months / 12
-  return `${n}${NBSP}an${n > 1 ? 's' : ''}`
-}
-
 function Disclaimer({ text }: { text: string }) {
   return <p className="term-disclaimer micro">{text}</p>
+}
+
+// --- Le produit en clair ------------------------------------------------------------------
+
+/** Terme du métier souligné, expliqué en infobulle au survol et au focus (Échap ferme). */
+function Term({ term, text }: { term: string; text: string }) {
+  const tip = useTooltip<HTMLSpanElement>()
+  return (
+    <span ref={tip.anchorRef} className="term-explained" tabIndex={0} aria-describedby={tip.id}
+      onMouseEnter={tip.open} onMouseLeave={tip.close} onFocus={tip.open} onBlur={tip.close} onKeyDown={tip.onKeyDown}>
+      {text}
+      <span role="tooltip" id={tip.id} className="tooltip" hidden={!tip.style} style={tip.style ?? undefined}>
+        {PRODUCT_TERMS[term]}
+      </span>
+    </span>
+  )
+}
+
+function Sentence({ parts }: { parts: Part[] }) {
+  return <>{parts.map((p, i) => (typeof p === 'string' ? p : <Term key={i} term={p.term} text={p.text} />))}</>
+}
+
+/** Un bouton par détail du produit absent du canvas ; il envoie sa demande au Terminal, comme une demande tapée.
+ * Inactifs pendant un tour ; absents hors de l'onglet Terminal. */
+function DetailButtons({ card }: { card: ProductSummaryCard }) {
+  const actions = useTerminalActions()
+  const buttons = actions ? detailButtons(card, actions.cards) : []
+  if (!actions || buttons.length === 0) return null
+  return (
+    <div className="term-plain-details" role="group" aria-label="Détails du produit">
+      <span className="micro">Voir aussi</span>
+      {buttons.map((b) => (
+        <button key={b.label} type="button" className="term-plain-detail" disabled={actions.running}
+          onClick={() => actions.submit(b.prompt)}>{b.label}</button>
+      ))}
+    </div>
+  )
+}
+
+/** Quatre questions en phrases courtes (spec product-structurer, « Carte « Le produit en clair » ») : ce que l'on
+ * reçoit, ce que l'on peut perdre (chiffres clés et exemple), le prix du coupon, le produit dans le passé. Chaque
+ * terme du métier est expliqué à sa première occurrence. */
+export function ProductSummaryView({ card }: { card: ProductSummaryCard }) {
+  const receive = receiveSentences(card)
+  const loss = lossSentences(card)
+  const [line, ...rest] = markTerms([productLine(card), ...receive, ...loss, priceSentence(card), pastSentence(card)],
+    Object.keys(PRODUCT_TERMS))
+  const lossAt = receive.length
+  const priceAt = lossAt + loss.length
+  return (
+    <div className="term-plain">
+      <p className="micro term-plain-line"><Sentence parts={line} /></p>
+      <section className="term-plain-part" aria-labelledby={`${card.id}-receive`}>
+        <h4 id={`${card.id}-receive`} className="term-plain-q">Ce que vous recevez</h4>
+        {rest.slice(0, lossAt).map((parts, i) => <p key={i}><Sentence parts={parts} /></p>)}
+      </section>
+      <section className="term-plain-part" aria-labelledby={`${card.id}-loss`}>
+        <h4 id={`${card.id}-loss`} className="term-plain-q">Ce que vous pouvez perdre</h4>
+        <dl className="term-kpis">
+          {keyFigures(card).map(([label, value]) => (
+            <div key={label} className="term-kpi"><dt>{label}</dt><dd className="num">{value}</dd></div>
+          ))}
+        </dl>
+        {rest.slice(lossAt, priceAt).map((parts, i) => <p key={i}><Sentence parts={parts} /></p>)}
+      </section>
+      <section className="term-plain-part" aria-labelledby={`${card.id}-price`}>
+        <h4 id={`${card.id}-price`} className="term-plain-q">Le prix du coupon</h4>
+        <p><Sentence parts={rest[priceAt]} /></p>
+      </section>
+      <section className="term-plain-part" aria-labelledby={`${card.id}-past`}>
+        <h4 id={`${card.id}-past`} className="term-plain-q">Dans le passé</h4>
+        <p><Sentence parts={rest[priceAt + 1]} /></p>
+      </section>
+      <DetailButtons card={card} />
+      <Disclaimer text={card.disclaimer} />
+    </div>
+  )
 }
 
 // --- Term sheet ---------------------------------------------------------------------------

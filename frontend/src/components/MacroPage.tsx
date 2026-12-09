@@ -5,8 +5,8 @@ import { MacroChart, type ChartSeries, type CurveStyle } from './MacroChart'
 import { MarketTile, ValuationTile } from './MacroTiles'
 
 /** Les indicateurs de valorisation et les séries de marché affichés, dans l'ordre (spec « Tableau de bord »). */
-const VALUATION = ['cape', 'buffett', 'tobin-q', 'sp500-m2']
-const MARKETS = ['vix', 'hy-spread']
+const VALUATION = ['cape']
+const MARKETS = ['hy-spread']
 
 const pct2 = (v: number) => formatPercent(v, 2)!
 
@@ -32,7 +32,7 @@ function YieldCurve({ rates, refreshing }: { rates: MarketSeries[]; refreshing: 
   )
 }
 
-/** Onglet Macro (spec macro-dashboard) : sept cartes qui occupent l'écran, puis la mention des sources. */
+/** Onglet Macro (spec macro-dashboard) : trois cartes qui occupent l'écran, puis la mention des sources. */
 export function MacroPage({ data, onInterpret }: { data: Macro; onInterpret?: () => void }) {
   const { refreshing } = data
   const valuation = new Map(data.valuation.flatMap((g) => g.series).map((s) => [s.id, s]))
