@@ -35,5 +35,5 @@
 
 ## Workflow follow-up
 
-- Archiver `add-product-analytics` une fois l'essai réel concluant.
+- Archivé le 2026-12-09 sans l'essai réel 4.2, à la demande de l'utilisateur : l'essai est repris dans `simplify-structuring-response`, qui change l'affichage de ces cartes.
 - Change suivant pressenti : optimiseur de sous-jacents (coupon × fondamentaux).
