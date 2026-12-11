@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { MarketSeries } from './api'
 import {
   formatEconomyChange, formatEconomyValue, formatMarketChange, formatMarketLevel, formatPercentile, formatPeriod,
-  formatValuation, pastCurve,
+  formatQuartilePosition, formatValuation, pastCurve,
 } from './macroFormat'
 
 /** Espaces typographiques de format.ts : fine entre deux chiffres, insécable avant l'unité. */
@@ -115,6 +115,20 @@ describe('valorisation', () => {
     expect(formatPercentile(97)).toBe('97e centile')
     expect(formatPercentile(1)).toBe('1er centile')
     expect(formatPercentile(null)).toBe('—')
+  })
+
+  it('position dans les quartiles, aux bornes', () => {
+    // Scénario « Position dans les quartiles » : Q1, la médiane et Q3 ouvrent leur quartile ; D1 et D9 sont extrêmes.
+    const t = { decile1: 9.6, quartile1: 11.8, median: 16, quartile3: 20.4, decile9: 27 }
+    expect(formatQuartilePosition(39.4, t)).toBe('4e quartile · décile supérieur')
+    expect(formatQuartilePosition(27, t)).toBe('4e quartile · décile supérieur')
+    expect(formatQuartilePosition(20.4, t)).toBe('4e quartile')
+    expect(formatQuartilePosition(16, t)).toBe('3e quartile')
+    expect(formatQuartilePosition(11.8, t)).toBe('2e quartile')
+    expect(formatQuartilePosition(11, t)).toBe('1er quartile')
+    expect(formatQuartilePosition(9.6, t)).toBe('1er quartile · décile inférieur')
+    expect(formatQuartilePosition(null, t)).toBeNull()
+    expect(formatQuartilePosition(20, { ...t, decile9: null })).toBeNull()
   })
 })
 

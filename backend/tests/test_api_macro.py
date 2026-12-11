@@ -77,6 +77,8 @@ def test_full_response(tmp_path):
     assert cape["frequency"] == "monthly" and cape["since"] == "1881-01-01" and cape["estimate"] is None
     assert cape["median"] is not None and cape["percentile"] is not None and cape["decimals"] == 1
     assert cape["sources"] == ["shiller"]
+    # Seuils servis, ordonnés autour de la médiane.
+    assert cape["decile1"] <= cape["quartile1"] <= cape["median"] <= cape["quartile3"] <= cape["decile9"]
 
 
 def test_fresh_data_does_not_refresh(tmp_path):

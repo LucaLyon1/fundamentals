@@ -82,9 +82,13 @@ The `/news` tab SHALL render in **English** using `DESIGN.md` Graphite tokens wi
 - **WHEN** the user opens `/news` while `refreshing` is `true` and cache is empty
 - **THEN** Graphite skeleton cards are shown and the page polls every `2.5s` until `refreshing` becomes `false`
 
-### Requirement: Affected ticker P&L chips and Terminal handoff
-Each news item in `/news` SHALL render clickable `affectedTickers` chips showing ticker, optional cached day change `DayChange` (`▲`/`▼` P&L) navigating to `/valeur/{ticker}`, and an `"Analyze in Terminal"` button passing the story context.
+### Requirement: Affected ticker P&L chips
+Each news item in `/news` SHALL render clickable `affectedTickers` chips showing ticker and optional cached day change `DayChange` (`▲`/`▼` P&L), navigating to `/valeur/{ticker}`. Items SHALL NOT carry an `"Analyze in Terminal"` button while the Terminal is paused.
 
 #### Scenario: Ticker chip with cached day P&L
 - **WHEN** an item has `affectedTickers` with `NVDA` (`dayChangePct: 3.4`)
 - **THEN** the chip displays `NVDA` alongside `▲ +3,4 %` and links to `/valeur/NVDA`
+
+#### Scenario: No Terminal handoff
+- **WHEN** the `/news` tab is displayed
+- **THEN** no item shows an `"Analyze in Terminal"` button

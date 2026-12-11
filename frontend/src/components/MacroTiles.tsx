@@ -4,9 +4,11 @@ import type { MacroPoint, MarketSeries, ValuationSeries } from '../api'
 import { stressTone, valuationTone, type Tone } from '../colorScale'
 import { ABSENT, formatDate } from '../format'
 import { MACRO_HELP } from '../help'
-import { formatMarketChange, formatMarketLevel, formatPercentile, formatPeriod, formatValuation } from '../macroFormat'
+import {
+  formatMarketChange, formatMarketLevel, formatPercentile, formatPeriod, formatQuartilePosition, formatValuation,
+} from '../macroFormat'
 import { useTooltip } from '../useTooltip'
-import { Sparkline } from './Sparkline'
+import { Sparkline, type Level } from './Sparkline'
 
 /** État d'affichage d'une tuile : `loading` (jamais récupérée, rafraîchissement en cours), `empty` (jamais récupérée),
  * `ready` (valeurs `ok` ou `stale`, dont la date dit l'âge). */
@@ -47,12 +49,12 @@ function TileLabel({ id, label, seriesId }: { id: string; label: string; seriesI
   )
 }
 
-function Curve({ state, points, label, height, reference }: {
-  state: TileState; points: MacroPoint[]; label: string; height: number; reference?: number | null
+function Curve({ state, points, label, height, reference, levels }: {
+  state: TileState; points: MacroPoint[]; label: string; height: number; reference?: number | null; levels?: Level[]
 }) {
   if (state === 'loading') return <Skeleton className="tile-curve-skeleton" />
   if (state === 'empty') return <span className="tile-curve-empty" />
-  return <Sparkline points={points} label={label} height={height} fluid reference={reference} />
+  return <Sparkline points={points} label={label} height={height} fluid reference={reference} levels={levels} />
 }
 
 /** Carte ; son ton (`data-tone`) colore le chiffre, la courbe et le liseré du haut. */
@@ -120,11 +122,23 @@ function PercentileGauge({ percentile }: { percentile: number }) {
   )
 }
 
+/** Repères D1, Q1, médiane, Q3 et D9 de la courbe ; sans seuils, la médiane seule, en tirets. */
+function thresholdLevels(s: ValuationSeries): Level[] | undefined {
+  const all: [number | null, string, Level['kind']][] = [
+    [s.decile1, 'D1', 'decile'], [s.quartile1, 'Q1', 'quartile'], [s.median, 'Médiane', 'median'],
+    [s.quartile3, 'Q3', 'quartile'], [s.decile9, 'D9', 'decile'],
+  ]
+  if (all.some(([v]) => v == null)) return undefined
+  return all.map(([v, name, kind]) => ({ value: v!, label: `${name} ${formatValuation(s, v)}`, kind }))
+}
+
 export function ValuationTile({ s, refreshing }: { s: ValuationSeries; refreshing: boolean }) {
   const state = tileState(s, refreshing)
   const value = (v: number | null) => (v == null ? null : formatValuation(s, v))
   const since = s.since?.slice(0, 4)
   const h = s.history
+  const levels = thresholdLevels(s)
+  const position = formatQuartilePosition(s.last, s)
   return (
     <Tile seriesId={s.id} tone={state === 'ready' ? valuationTone(s.percentile) : null}>
       {(labelId) => (
@@ -141,7 +155,8 @@ export function ValuationTile({ s, refreshing }: { s: ValuationSeries; refreshin
           <p className="tile-gauge-legend micro">
             <Value state={state}>{s.percentile == null ? null : `${formatPercentile(s.percentile)}${since ? ` depuis ${since}` : ''}`}</Value>
           </p>
-          <Curve state={state} points={h} height={40} reference={s.median}
+          {state === 'ready' && position && <p className="tile-position micro">{position}</p>}
+          <Curve state={state} points={h} height={40} reference={levels ? null : s.median} levels={levels}
             label={h.length > 1 ? `Historique depuis ${since} : de ${value(h[0].value)} à ${value(h[h.length - 1].value)}, médiane ${value(s.median)}` : ''} />
         </>
       )}

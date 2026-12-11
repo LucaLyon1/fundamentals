@@ -168,17 +168,6 @@ L'utilisateur SHALL pouvoir sauvegarder la vue Terminal courante (titre, fil de 
 - **WHEN** un spécialiste crée un modèle de visuel à la volée
 - **THEN** le flux émet `visual_building` avec un identifiant de construction et le spécialiste, puis `card_ready` avec la carte du même identifiant, ou `visual_failed` si la construction échoue
 
-### Requirement: Passerelles inter-onglets vers Terminal
-Les onglets existants SHALL proposer des raccourcis contextuels vers `/terminal` :
-- sur la page d'une valeur (`/valeur/{ticker}`) : « Analyser dans Terminal » ;
-- sur `Screener` (`/screener`) : « Analyser la sélection dans Terminal » ;
-- sur `Macro` (`/macro`) : « Interpréter le régime macro » ;
-- sur `News` (`/news`) : `"Analyze in Terminal"`.
-
-#### Scenario: Ouverture depuis une fiche valeur
-- **WHEN** l'utilisateur clique sur « Analyser dans Terminal » depuis `/valeur/NVDA`
-- **THEN** l'application navigue vers `/terminal` avec le contexte `NVDA` préchargé et prêt à exécuter
-
 ### Requirement: Adaptateurs déterministes pour les tests automatisés
 Le backend SHALL abstraire les appels externes via des protocoles injectables (`JevDecisionClient`, `LLMProvider`) afin que les suites `pytest` et `vitest` exécutent le routage, l'élagage, la validation GenUI et le flux SSE avec des adaptateurs simulés/rejoués, sans appel réseau ni consommation de crédits API.
 
@@ -319,3 +308,14 @@ Ces tableaux SHALL porter un menu « Structurer » qui propose Autocall Phoenix,
 #### Scenario: Tour en cours
 - **WHEN** un tour du Terminal est en cours
 - **THEN** les choix du menu sont inactifs
+
+### Requirement: Terminal en pause
+Le Terminal SHALL être inaccessible depuis l'interface : pas d'onglet, pas de route `/terminal`, aucun bouton ni lien qui y mène, et aucun appel de l'interface à `/api/terminal/*`. Le backend du Terminal SHALL rester servi et couvert par ses tests, sans être appelé.
+
+#### Scenario: Navigation sans Terminal
+- **WHEN** l'utilisateur parcourt tous les onglets et la page d'une valeur
+- **THEN** aucun onglet, bouton ni lien ne mène au Terminal, et le navigateur n'envoie aucune requête à `/api/terminal/*`
+
+#### Scenario: Backend en sommeil
+- **WHEN** un client appelle `GET /api/terminal/status`
+- **THEN** le serveur répond comme avant la pause

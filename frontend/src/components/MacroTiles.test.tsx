@@ -54,12 +54,38 @@ describe('carte de valorisation', () => {
     expect(within(tile()).getByText('39,4')).toBeInTheDocument()
     expect(within(tile()).getByText('nov 26')).toBeInTheDocument()
     expect(within(tile()).getByText('97e centile depuis 1881')).toBeInTheDocument()
-    expect(within(tile()).queryByText(/Médiane/)).toBeNull()
     expect(tile().querySelector<HTMLElement>('.tile-gauge-mark')!.style.left).toBe('97%')
     const curve = within(tile()).getByRole('img', { name: /^Historique depuis 1881/ })
     expect(curve.querySelector('.sparkline-ref')).not.toBeNull()  // médiane en repère
     expect(tile()).toHaveAttribute('data-tone', 'very-bad')
     expect(within(tile()).queryByText(/≈/)).toBeNull()
+  })
+
+  it('CAPE : position dans les quartiles sous le centile, seuils libellés et zones ombrées sur la courbe', () => {
+    // Scénarios « Position dans les quartiles » et « Repères des seuils sur la courbe du CAPE ».
+    render(<ValuationTile s={find<ValuationSeries>('cape', {
+      last: 39.4, percentile: 97, decile1: 9.6, quartile1: 11.8, median: 16.0, quartile3: 20.4, decile9: 27.0,
+    })} refreshing={false} />)
+    const legend = within(tile()).getByText('97e centile depuis 1881')
+    const position = within(tile()).getByText('4e quartile · décile supérieur')
+    expect(legend.compareDocumentPosition(position) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const labels = within(within(tile()).getByRole('list', { name: 'Seuils historiques' })).getAllByRole('listitem')
+    expect(labels.map((l) => l.textContent)).toEqual(['D1 9,6', 'Q1 11,8', 'Médiane 16,0', 'Q3 20,4', 'D9 27,0'])
+    const curve = within(tile()).getByRole('img', { name: /^Historique depuis 1881/ })
+    expect(curve.querySelectorAll('.sparkline-level')).toHaveLength(4)
+    expect(curve.querySelectorAll('.sparkline-ref')).toHaveLength(1)
+    expect(curve.querySelectorAll('.sparkline-band')).toHaveLength(4)
+    expect(curve.querySelectorAll('.sparkline-band.inner')).toHaveLength(2)  // Q1 à la médiane, la médiane à Q3
+  })
+
+  it('CAPE sans seuils : la médiane seule, sans libellés ni position', () => {
+    render(<ValuationTile s={find<ValuationSeries>('cape', {
+      decile1: null, quartile1: null, quartile3: null, decile9: null,
+    })} refreshing={false} />)
+    expect(within(tile()).queryByRole('list', { name: 'Seuils historiques' })).toBeNull()
+    expect(tile().querySelector('.tile-position')).toBeNull()
+    expect(tile().querySelectorAll('.sparkline-ref')).toHaveLength(1)
+    expect(tile().querySelector('.sparkline-level')).toBeNull()
   })
 
   it('ton selon le centile : bon marché en vert, cher en rouge', () => {

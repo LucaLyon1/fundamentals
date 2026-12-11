@@ -76,6 +76,23 @@ export function formatPercentile(p: number | null): string {
   return `${p}${p === 1 ? 'er' : 'e'} centile`
 }
 
+type Thresholds = Pick<ValuationSeries, 'decile1' | 'quartile1' | 'median' | 'quartile3' | 'decile9'>
+
+/**
+ * Position d'une valeur dans les quartiles de l'historique (spec macro-dashboard) : « 4e quartile · décile supérieur »,
+ * « 2e quartile ». Bornes : Q1, la médiane et Q3 ouvrent leur quartile ; D9 et au-delà, D1 et en deçà, sont des
+ * déciles extrêmes. `null` sans seuils.
+ */
+export function formatQuartilePosition(value: number | null, t: Thresholds): string | null {
+  const { decile1, quartile1, median, quartile3, decile9 } = t
+  if (value == null || decile1 == null || quartile1 == null || median == null || quartile3 == null || decile9 == null) {
+    return null
+  }
+  const quartile = value < quartile1 ? '1er' : value < median ? '2e' : value < quartile3 ? '3e' : '4e'
+  const decile = value >= decile9 ? ' · décile supérieur' : value <= decile1 ? ' · décile inférieur' : ''
+  return `${quartile} quartile${decile}`
+}
+
 // --- Courbe des taux ----------------------------------------------------------------
 
 /** Maturités de la courbe des taux, dans l'ordre des abscisses. La pente 10 ans – 2 ans n'en est pas une. */

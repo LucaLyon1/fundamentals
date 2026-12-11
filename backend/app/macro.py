@@ -390,6 +390,15 @@ def percentile(values: list[float]) -> int | None:
     return round(100 * sum(v < last for v in before) / len(before))
 
 
+def thresholds(values: list[float]) -> tuple[float, float, float, float]:
+    """D1, Q1, Q3 et D9 de tout l'historique, dernière valeur comprise, par interpolation linéaire comme la médiane."""
+    if len(values) == 1:
+        return (values[0],) * 4
+    deciles = statistics.quantiles(values, n=10, method="inclusive")
+    quartiles = statistics.quantiles(values, n=4, method="inclusive")
+    return deciles[0], quartiles[0], quartiles[2], deciles[8]
+
+
 def _estimate(value: float, period: date, sp500: MarketSeriesOut | None) -> ValuationEstimate | None:
     """Valeur officielle × dernière clôture du S&P 500 / clôture au plus tard à la fin du trimestre."""
     if sp500 is None or not sp500.history:
@@ -410,12 +419,14 @@ def valuation_series(defn: ValuationDef, obs: list[Observation], now: datetime,
         raise NoObservationError(defn.id)
     values = [v for _, v in obs]
     period, last = obs[-1]
+    decile1, quartile1, quartile3, decile9 = thresholds(values)
     return ValuationSeriesOut(
         id=defn.id, label=defn.label, sources=defn.sources, unit=defn.unit, frequency=defn.frequency,
         decimals=defn.decimals,
         last=last,
         period=period,
         median=statistics.median(values),
+        decile1=decile1, quartile1=quartile1, quartile3=quartile3, decile9=decile9,
         percentile=percentile(values),
         since=obs[0][0],
         estimate=_estimate(last, period, sp500) if defn.estimate else None,

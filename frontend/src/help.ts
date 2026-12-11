@@ -274,7 +274,7 @@ export const MACRO_HELP: Record<string, Help> = {
   },
   cape: {
     why: 'Le PER sur 10 ans de Robert Shiller : il lisse le cycle des bénéfices. Élevé, il a précédé des rendements faibles sur la décennie suivante, sans dater les retournements.',
-    choices: `Cours du S&P 500 rapporté à la moyenne des bénéfices réels des 10 dernières années, mensuel, depuis 1881. Le centile compare la dernière valeur à tout l’historique. ${SHILLER}`,
+    choices: `Cours du S&P 500 rapporté à la moyenne des bénéfices réels des 10 dernières années, mensuel, depuis 1881. Le centile compare la dernière valeur à tout l’historique. Sur la courbe, les quartiles (Q1, médiane, Q3) et les déciles D1 et D9 sont calculés sur tout l’historique depuis 1881 : un quart des mois passés est sous Q1, un dixième au-dessus de D9. ${SHILLER}`,
   },
 }
 

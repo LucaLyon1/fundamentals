@@ -75,6 +75,7 @@ describe('onglet Macro : tableau de bord', () => {
     expect(tip).toHaveAttribute('role', 'tooltip')
     expect(tip).toBeVisible()
     expect(tip).toHaveTextContent(/Shiller/)
+    expect(tip).toHaveTextContent(/quartiles .* déciles D1 et D9/)
     await userEvent.keyboard('{Escape}')
     expect(tip).not.toBeVisible()
   })

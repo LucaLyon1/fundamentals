@@ -472,6 +472,11 @@ export interface ValuationSeries {
   /** 1er jour du mois ou du trimestre. */
   period: string | null
   median: number | null
+  /** Premier décile, premier et troisième quartiles, neuvième décile de tout l'historique, comme la médiane. */
+  decile1: number | null
+  quartile1: number | null
+  quartile3: number | null
+  decile9: number | null
   /** Part, en %, des valeurs antérieures strictement inférieures à la dernière. */
   percentile: number | null
   /** Première période de l'historique. */

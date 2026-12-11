@@ -514,6 +514,11 @@ class ValuationSeriesOut(ApiModel):
     last: float | None = None
     period: date | None = None  # 1er jour du mois ou du trimestre
     median: float | None = None  # sur tout l'historique
+    # Premier décile, premier et troisième quartiles, neuvième décile de tout l'historique (même règle que la médiane).
+    decile1: float | None = None
+    quartile1: float | None = None
+    quartile3: float | None = None
+    decile9: float | None = None
     percentile: int | None = None  # part, en %, des valeurs antérieures strictement inférieures à la dernière
     since: date | None = None  # première période de l'historique
     estimate: ValuationEstimate | None = None

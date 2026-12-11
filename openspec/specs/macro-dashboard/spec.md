@@ -213,11 +213,11 @@ L'onglet Macro SHALL afficher sous ses cartes la mention « Sources : Yahoo Fina
 - **THEN** la mention des sources apparaît sous les cartes
 
 ### Requirement: Tableau de bord de l'onglet Macro
-L'onglet Macro SHALL afficher trois cartes, sur une grille qui occupe la hauteur de l'écran, dans cet ordre : CAPE de Shiller, courbe des taux américains et écart high yield US. Il n'affiche aucune autre série des données macro, ni titre de section ou de groupe, et aucune série en ligne de tableau. Les autres séries restent servies par l'API, pour le Terminal.
+L'onglet Macro SHALL afficher trois cartes, sur une grille qui occupe la hauteur de l'écran, dans cet ordre : CAPE de Shiller, courbe des taux américains et écart high yield US. Il n'affiche aucune autre série des données macro, ni titre de section ou de groupe, et aucune série en ligne de tableau. Les autres séries restent servies par l'API.
 
 #### Scenario: Ouverture de l'onglet
 - **WHEN** l'utilisateur ouvre `/macro` avec des données fraîches
-- **THEN** l'onglet affiche les trois cartes dans l'ordre, puis la mention des sources, et rien d'autre que le bouton « Interpréter le régime macro »
+- **THEN** l'onglet affiche les trois cartes dans l'ordre, puis la mention des sources, et rien d'autre : pas de bouton « Interpréter le régime macro »
 
 #### Scenario: Écran de bureau
 - **WHEN** l'onglet est affiché sur un écran de 1 440 × 900 px

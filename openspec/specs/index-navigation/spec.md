@@ -7,7 +7,7 @@ Permet à l'utilisateur de choisir le marché puis l'indice qu'il veut consulter
 ## Requirements
 
 ### Requirement: Choix du marché puis de l'indice
-La barre supérieure SHALL proposer un sélecteur de marché puis un sélecteur d'indice (`GET /api/markets`) ; changer d'indice remplace le tableau. Sur les onglets globaux (`Screener`, `Macro`, `News`, `Terminal`), ces sélecteurs sont masqués tout en conservant le choix courant pour le retour aux onglets d'indice.
+La barre supérieure SHALL proposer un sélecteur de marché puis un sélecteur d'indice (`GET /api/markets`) ; changer d'indice remplace le tableau. Sur les onglets globaux (`Screener`, `Macro`, `News`), ces sélecteurs sont masqués tout en conservant le choix courant pour le retour aux onglets d'indice.
 
 #### Scenario: Ouverture de l'écran
 - **WHEN** l'utilisateur ouvre l'application
@@ -34,8 +34,8 @@ La barre supérieure SHALL proposer un sélecteur de marché puis un sélecteur 
 - **THEN** les sélecteurs sont masqués sur News, et Secteurs affiche de nouveau le Nikkei 225
 
 #### Scenario: Onglet Terminal
-- **WHEN** l'utilisateur a choisi l'Euro Stoxx 50, passe à Terminal, puis revient à Secteurs
-- **THEN** les sélecteurs sont masqués sur Terminal, et Secteurs affiche de nouveau l'Euro Stoxx 50
+- **WHEN** l'utilisateur a choisi l'Euro Stoxx 50 puis ouvre `/terminal`
+- **THEN** le Dashboard s'affiche, avec les sélecteurs de marché et d'indice visibles
 
 ### Requirement: Seul l'indice affiché est demandé
 Le frontend SHALL n'interroger que l'indice actuellement sélectionné. Il ne demande jamais les valeurs des autres indices, ni celles des autres marchés, par anticipation.
@@ -102,10 +102,3 @@ On the `News` tab (`/news`), the top bar SHALL display the last successful marke
 #### Scenario: News refresh in progress
 - **WHEN** the `News` tab is active and `refreshing` is `true`
 - **THEN** the top bar displays a loading indicator `"Refreshing market news…"`
-
-### Requirement: État du Terminal dans la barre supérieure
-Sur l'onglet Terminal (`/terminal`), la barre supérieure SHALL afficher l'état de disponibilité des moteurs IA (Laya ou Jev + Claude, ou indication d'une clé manquante ou d'un serveur Laya injoignable) ainsi que le nom de la vue sauvegardée active le cas échéant.
-
-#### Scenario: Terminal prêt sans vue sauvegardée
-- **WHEN** l'onglet Terminal est actif avec les deux moteurs configurés sur un canvas vierge
-- **THEN** la barre supérieure affiche l'état prêt (Laya · Claude, ou Jev · Claude selon le moteur System One) sans sélecteurs marché/indice

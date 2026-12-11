@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from app.macro import (
-    VALUATION_GROUPS, VALUATION_SERIES, NoObservationError, identity_valuation, percentile, shift_months,
+    VALUATION_GROUPS, VALUATION_SERIES, NoObservationError, identity_valuation, percentile, shift_months, thresholds,
     valuation_observations, valuation_series,
 )
 from app.models import MacroPoint, MarketSeriesOut
@@ -83,6 +83,22 @@ def test_all_time_high_is_100th_percentile():
     assert percentile([1.0, 2.0, 3.0]) == 100
     assert percentile([3.0, 1.0, 3.0]) == 50  # égalité : pas strictement inférieure
     assert percentile([2.0]) is None
+
+
+def test_thresholds_of_a_simple_history():
+    # Scénario « Seuils d'un historique simple » : onze valeurs de 10 à 20.
+    values = [float(v) for v in range(10, 21)]
+    assert thresholds(values) == (11.0, 12.5, 17.5, 19.0)
+    assert thresholds([39.4]) == (39.4, 39.4, 39.4, 39.4)
+
+
+def test_series_carries_thresholds():
+    # Les seuils portent sur tout l'historique, dernière valeur comprise ; l'indicateur jamais récupéré n'en a pas.
+    obs = [(shift_months(date(1881, 1, 1), i), float(v)) for i, v in enumerate(range(10, 21))]
+    s = valuation_series(BY_ID["cape"], obs, NOW)
+    assert (s.decile1, s.quartile1, s.median, s.quartile3, s.decile9) == (11.0, 12.5, 15.0, 17.5, 19.0)
+    empty = identity_valuation(BY_ID["cape"])
+    assert (empty.decile1, empty.quartile1, empty.quartile3, empty.decile9) == (None, None, None, None)
 
 
 def test_estimate_after_quarter_end():

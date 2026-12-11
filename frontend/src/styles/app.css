@@ -1433,6 +1433,14 @@ th.sorted .sort-button {
 /* La courbe s'étire sur la hauteur libre de la carte ; le trait garde son épaisseur. */
 .macro-tile .sparkline { flex: 1 1 0; min-height: 48px; height: auto; margin-top: 8px; }
 .tile-curve-skeleton { display: block; flex: 1 1 0; width: 100%; min-height: 48px; }
+
+/* CAPE : seuils historiques sur la courbe, libellés dans une gouttière à droite du tracé. */
+.macro-tile .sparkline-levels { position: relative; flex: 1 1 0; min-height: 72px; margin-top: 8px; }
+.macro-tile .sparkline-levels .sparkline { position: absolute; inset: 0 84px 0 0; width: calc(100% - 84px); height: 100%; margin: 0; }
+.sparkline-level-labels { position: absolute; top: 0; right: 0; bottom: 0; width: 80px; margin: 0; padding: 0; list-style: none; }
+.sparkline-level-labels li { position: absolute; left: 0; transform: translateY(-50%); white-space: nowrap; color: var(--text-3); }
+.sparkline-level-labels .level-median { color: var(--text-2); }
+.tile-position { margin: 0; color: var(--text-2); }
 .tile-curve-empty { flex: 1 1 0; }
 
 /* Pied : la variation sur 1 an, et la date d'une série périmée. */
@@ -1526,6 +1534,10 @@ th.sorted .sort-button {
 .sparkline-end { vector-effect: non-scaling-stroke; }
 .sparkline-end { fill: none; stroke: var(--text-1); stroke-width: 3; stroke-linecap: round; }
 .sparkline-ref { stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 3 3; }
+/* Seuils : quartiles et déciles en pointillés fins, zones ombrées plus soutenues entre Q1 et Q3. */
+.sparkline-level { stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 1 3; vector-effect: non-scaling-stroke; opacity: 0.7; }
+.sparkline-band { fill: var(--text-3); opacity: 0.05; }
+.sparkline-band.inner { opacity: 0.1; }
 
 /* --- Graphiques de l'onglet Macro (MacroChart) ------------------------------- */
 .macro-chart { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
