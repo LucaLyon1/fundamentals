@@ -216,6 +216,20 @@ def test_barriere_americaine_franchie_en_seance():
     assert {p.launch: p for p in european.points}[date(2016, 10, 3)].total_pct == pytest.approx(105)
 
 
+def test_degressivite_annuelle_dans_le_backtest():
+    # Lancé à 100, la valeur tombe à 98,5 avant la première observation et y reste. Par constat (2 points), la
+    # barrière de 98 % du 2e constat rappelle le produit au mois 6 ; annuelle, il faut attendre le mois 15.
+    dates = business_days(date(2015, 1, 1), date(2020, 12, 31))
+    closes = np.full((len(dates), 1), 100.0)
+    closes[dates.index(date(2016, 10, 10)):] = 98.5
+    launch = date(2016, 10, 3)
+    for frequency, total in (("observation", 100 + 2 * 2.0), ("annual", 100 + 5 * 2.0)):
+        t = terms(1, archetype="autocall_phoenix", autocall_step_down_pct=2, autocall_step_down_frequency=frequency)
+        b = backtest(t, dates, closes, 8.0, structure(t, SINGLE).stats)
+        point = {p.launch: p for p in b.points}[launch]
+        assert point.outcome == "called" and point.total_pct == pytest.approx(total)
+
+
 def test_frequences_et_indicateurs_du_phoenix():
     dates = business_days(date(2005, 1, 3), date(2020, 12, 31))
     t = terms(archetype="autocall_phoenix")

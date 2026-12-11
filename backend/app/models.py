@@ -630,3 +630,11 @@ class TerminalStreamRequest(ApiModel):
     history: list[TerminalMessage] = Field(default_factory=list, max_length=40)
     cards: list[TerminalCardState] = Field(default_factory=list, max_length=60)
     context: TerminalContext | None = None
+
+
+class SearchResultOut(ApiModel):
+    """Action trouvée par la recherche de valeurs (spec ticker-search)."""
+    ticker: str
+    name: str
+    exchange: str | None = None  # place de cotation, telle que Yahoo l'affiche (« Paris », « NASDAQ »)
+    in_universe: bool  # la valeur appartient à un indice de l'application

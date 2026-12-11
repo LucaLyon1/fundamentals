@@ -1,8 +1,10 @@
+# product-builder Specification
+
 ## Purpose
 
 Permet au structureur de composer un produit structuré dans un formulaire (sous-jacents, mécanisme, paramètres), d'en obtenir le coupon au pair et l'échéancier, et de le garder sous la main pour le diagnostiquer puis en tirer un rapport.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Onglet Structuration
 L'onglet global « Structuration » SHALL porter, sous la navigation par onglets, une navigation par sous-onglets. Le sous-onglet « Produit » a l'URL `/structuration` ; un sous-onglet suivant a l'URL `/structuration/<sous-onglet>`. Changer de sous-onglet ajoute une entrée à l'historique, sans recharger la page.
@@ -41,7 +43,7 @@ Chaque sous-jacent SHALL afficher son nom, son ticker, sa place, sa devise, son 
 Une valeur absente des indices de l'application SHALL être acceptée : le backend récupère auprès de Yahoo sa fiche et son historique complet de clôtures, une valeur à la fois, et les garde en cache 24 h. Pendant la récupération, sa ligne est en chargement. Si la récupération échoue, la ligne le dit et le produit n'est pas calculé.
 
 #### Scenario: Valeur cotée hors des indices
-- **WHEN** l'utilisateur ajoute RMS.PA, absente des cinq indices
+- **WHEN** l'utilisateur ajoute HO.PA, absente des cinq indices
 - **THEN** sa ligne est en chargement, puis affiche les données de sa fiche Yahoo, et le produit est calculé
 
 #### Scenario: Récupération en échec

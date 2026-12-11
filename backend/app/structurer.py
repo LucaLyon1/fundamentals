@@ -16,6 +16,7 @@ Archetype = Literal["autocall_phoenix", "athena", "barrier_reverse_convertible",
 BasketMode = Literal["single", "worst_of", "equally_weighted", "best_of"]
 Frequency = Literal["monthly", "quarterly", "semi_annual", "annual"]
 BarrierObservation = Literal["european", "american"]
+StepDownFrequency = Literal["observation", "annual"]
 
 SEED = 42
 PATHS = 5_000
@@ -38,6 +39,7 @@ class ProductParams(ApiModel):
     observation_frequency: Frequency | None = None
     autocall_barrier_pct: float | None = None
     autocall_step_down_pct: float | None = None
+    autocall_step_down_frequency: StepDownFrequency | None = None
     coupon_barrier_pct: float | None = None
     memory_coupon: bool | None = None
     protection_barrier_pct: float | None = None
@@ -54,6 +56,8 @@ class ProductTerms(ApiModel):
     observation_frequency: Frequency | None = None  # nul : note protégée, observée à maturité seulement
     autocall_barrier_pct: float | None = None
     autocall_step_down_pct: float | None = None
+    # Dégressivité « par constat » (à chaque observation) ou « annuelle » (une fois par an).
+    autocall_step_down_frequency: StepDownFrequency | None = None
     coupon_barrier_pct: float | None = None
     memory_coupon: bool | None = None
     protection_barrier_pct: float | None = None
@@ -67,11 +71,12 @@ class ProductTerms(ApiModel):
 DEFAULTS: dict[str, dict[str, object]] = {
     "autocall_phoenix": {
         "maturity_months": 36, "observation_frequency": "quarterly", "autocall_barrier_pct": 100.0,
-        "autocall_step_down_pct": 0.0, "coupon_barrier_pct": 70.0, "memory_coupon": True,
+        "autocall_step_down_pct": 0.0, "autocall_step_down_frequency": "observation", "coupon_barrier_pct": 70.0, "memory_coupon": True,
         "protection_barrier_pct": 60.0, "barrier_observation": "european"},
     "athena": {
         "maturity_months": 36, "observation_frequency": "annual", "autocall_barrier_pct": 100.0,
-        "autocall_step_down_pct": 0.0, "protection_barrier_pct": 60.0, "barrier_observation": "european"},
+        "autocall_step_down_pct": 0.0, "autocall_step_down_frequency": "observation", "protection_barrier_pct": 60.0,
+        "barrier_observation": "european"},
     "barrier_reverse_convertible": {
         "maturity_months": 12, "observation_frequency": "quarterly", "protection_barrier_pct": 60.0,
         "barrier_observation": "european"},
@@ -86,7 +91,7 @@ BOUNDS: dict[str, tuple[float, float]] = {
 FIELD_LABELS = {
     "basket_mode": "mode de panier", "maturity_months": "maturité", "observation_frequency": "fréquence d'observation",
     "autocall_barrier_pct": "barrière de rappel", "autocall_step_down_pct": "dégressivité",
-    "coupon_barrier_pct": "barrière de coupon", "memory_coupon": "effet mémoire",
+    "autocall_step_down_frequency": "fréquence de la dégressivité", "coupon_barrier_pct": "barrière de coupon", "memory_coupon": "effet mémoire",
     "protection_barrier_pct": "barrière de protection", "barrier_observation": "observation de la barrière",
     "capital_protection_floor_pct": "plancher", "coupon_rate_annual_pct": "coupon",
 }
@@ -151,6 +156,7 @@ MODE_LABELS = {"single": "valeur seule", "worst_of": "worst-of", "best_of": "bes
 FREQUENCY_LABELS = {"monthly": "mensuelle", "quarterly": "trimestrielle", "semi_annual": "semestrielle",
                     "annual": "annuelle"}
 OBSERVATION_LABELS = {"european": "à maturité", "american": "continue"}
+STEP_DOWN_FREQUENCY_LABELS = {"observation": "par constat", "annual": "annuelle"}
 
 
 def term_value(name: str, value: object) -> str:
@@ -165,6 +171,8 @@ def term_value(name: str, value: object) -> str:
         return FREQUENCY_LABELS[value]
     if name == "barrier_observation":
         return OBSERVATION_LABELS[value]
+    if name == "autocall_step_down_frequency":
+        return STEP_DOWN_FREQUENCY_LABELS[value]
     if name == "memory_coupon":
         return "oui" if value else "non"
     if name == "maturity_months":
@@ -206,20 +214,30 @@ def observation_months(terms: ProductTerms) -> list[int]:
     return list(range(period, terms.maturity_months + 1, period))
 
 
+def _step_downs(terms: ProductTerms, k: int, month: int) -> int:
+    """Nombre de baisses de la barrière de rappel à l'observation `k` (de 0), au mois `month` : une par constat, ou une
+    par année entamée après la première (le constat du mois 12 appartient encore à la première année)."""
+    return (month - 1) // 12 if terms.autocall_step_down_frequency == "annual" else k
+
+
+def _autocall_level(terms: ProductTerms, k: int, month: int) -> float:
+    return terms.autocall_barrier_pct - _step_downs(terms, k, month) * (terms.autocall_step_down_pct or 0.0)
+
+
 def autocall_barriers(terms: ProductTerms) -> list[float | None]:
     """Barrière de rappel de chaque observation ; nulle à maturité et pour les mécanismes sans rappel."""
     months = observation_months(terms)
     if terms.autocall_barrier_pct is None:
         return [None] * len(months)
-    step = terms.autocall_step_down_pct or 0.0
-    return [terms.autocall_barrier_pct - k * step for k in range(len(months) - 1)] + [None]
+    return [_autocall_level(terms, k, m) for k, m in enumerate(months[:-1])] + [None]
 
 
 def final_autocall_level(terms: ProductTerms) -> float | None:
     """Niveau de la barrière de rappel prolongé à maturité (coupon cumulé de l'Athena)."""
     if terms.autocall_barrier_pct is None:
         return None
-    return terms.autocall_barrier_pct - (len(observation_months(terms)) - 1) * (terms.autocall_step_down_pct or 0.0)
+    months = observation_months(terms)
+    return _autocall_level(terms, len(months) - 1, months[-1])
 
 
 # --- Données de marché et corrélation ------------------------------------------------------

@@ -22,11 +22,16 @@ interface Props {
   macro?: { status: MacroStatus | null }
   /** News tab (spec index-navigation): selectors hidden, market news freshness in English. */
   news?: { status: MarketNewsStatus | null }
+  /** Onglet Structuration (spec index-navigation) : sélecteurs masqués, le choix courant conservé pour le retour. */
+  structuring?: boolean
   /** Onglet Terminal (spec index-navigation) : sélecteurs masqués, état des moteurs IA et vue sauvegardée active. */
   terminal?: { status: TerminalStatus | null; viewTitle: string | null }
 }
 
-export function TopBar({ markets, market, index, data, error, onMarketChange, onIndexChange, onRetry, universe, macro, news, terminal }: Props) {
+export function TopBar({
+  markets, market, index, data, error, onMarketChange, onIndexChange, onRetry, universe, macro, news, structuring = false,
+  terminal,
+}: Props) {
   // Clôture et progression viennent de l'API : elles portent sur tout l'indice, pas sur les lignes chargées.
   const close = data?.lastCloseDate ?? null
   const status = universe?.status ?? null
@@ -35,7 +40,7 @@ export function TopBar({ markets, market, index, data, error, onMarketChange, on
     <header className="topbar">
       <span className="topbar-name">{APP_NAME}</span>
 
-      {!universe && !macro && !news && !terminal && (
+      {!universe && !macro && !news && !structuring && !terminal && (
         <>
           <label className="topbar-select">
             <span>Marché</span>

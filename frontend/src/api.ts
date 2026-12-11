@@ -1,6 +1,6 @@
 /** Contrat de l'API (specs market-universe, stock-snapshot, market-data-refresh). */
 import type {
-  TerminalEvent, TerminalStatus, TerminalStreamRequest, TerminalView, TerminalViewInput, TerminalViewSummary, VisualTemplate,
+  Provenance, TerminalEvent, TerminalStatus, TerminalStreamRequest, TerminalView, TerminalViewInput, TerminalViewSummary, VisualTemplate,
 } from './terminalTypes'
 
 export interface IndexInfo {
@@ -508,6 +508,118 @@ export interface Macro extends MacroStatus {
 
 export function fetchMacro(signal?: AbortSignal): Promise<Macro> {
   return getJson<Macro>('/api/macro', signal)
+}
+
+// --- Structuration (specs ticker-search, product-builder) --------------------------
+
+/** Action trouvée par la recherche de valeurs auprès de Yahoo Finance. */
+export interface SearchResult {
+  ticker: string
+  name: string
+  /** Place de cotation, telle que Yahoo l'affiche (« Paris », « NASDAQ »). */
+  exchange: string | null
+  inUniverse: boolean
+}
+
+/** Au plus 8 actions ; liste vide sous 2 caractères. `ApiError` de statut 503 si Yahoo ne répond pas. */
+export function searchTickers(q: string, signal?: AbortSignal): Promise<SearchResult[]> {
+  return getJson<SearchResult[]>(`/api/search?${new URLSearchParams({ q })}`, signal)
+}
+
+export type BuilderArchetype = 'autocall_phoenix' | 'athena'
+export type ProductBasketMode = 'single' | 'worst_of' | 'equally_weighted'
+export type ProductFrequency = 'monthly' | 'quarterly' | 'semi_annual' | 'annual'
+export type StepDownFrequency = 'observation' | 'annual'
+export type BarrierObservation = 'european' | 'american'
+
+/** Paramètres envoyés au moteur ; un champ absent prend la valeur par défaut du mécanisme. */
+export interface ProductParams {
+  archetype: BuilderArchetype
+  basketMode?: ProductBasketMode
+  maturityMonths?: number
+  observationFrequency?: ProductFrequency
+  autocallBarrierPct?: number
+  autocallStepDownPct?: number
+  autocallStepDownFrequency?: StepDownFrequency
+  couponBarrierPct?: number
+  memoryCoupon?: boolean
+  protectionBarrierPct?: number
+  barrierObservation?: BarrierObservation
+  couponRateAnnualPct?: number
+}
+
+/** Bornes et défauts du moteur, servis par l'API : le formulaire n'en garde pas de copie. */
+export interface ProductConfig {
+  bounds: Record<string, [number, number]>
+  defaults: Record<BuilderArchetype, Record<string, string | number | boolean>>
+}
+
+export function fetchProductConfig(signal?: AbortSignal): Promise<ProductConfig> {
+  return getJson<ProductConfig>('/api/products/config', signal)
+}
+
+export interface ProductUnderlying {
+  ticker: string
+  name: string
+  market: string | null
+  inUniverse: boolean
+  status: 'ok' | 'unavailable'
+  currency: string | null
+  sector: string | null
+  initialLevel: number | null
+  initialDate: string | null
+  peg: number | null
+  /** Volatilité 1 an (historique), en %. */
+  vol252: number | null
+  dividendYield: number | null
+  upsidePct: number | null
+}
+
+export interface ScheduleRow {
+  index: number
+  month: number
+  maturity: boolean
+  autocallBarrierPct: number | null
+  couponBarrierPct: number | null
+}
+
+export interface ProductTerms {
+  archetype: BuilderArchetype
+  basketMode: ProductBasketMode
+  maturityMonths: number
+  observationFrequency: ProductFrequency
+  autocallBarrierPct: number | null
+  autocallStepDownPct: number | null
+  autocallStepDownFrequency: StepDownFrequency | null
+  couponBarrierPct: number | null
+  memoryCoupon: boolean | null
+  protectionBarrierPct: number | null
+  barrierObservation: BarrierObservation | null
+  couponRateAnnualPct: number | null
+}
+
+export interface RiskFreeRate {
+  currency: string | null
+  rate: number
+  label: string
+  note: string | null
+}
+
+export interface ProductPrice {
+  underlyings: ProductUnderlying[]
+  terms: ProductTerms
+  schedule: ScheduleRow[]
+  /** Raison d'un produit impossible à calculer. */
+  error: string | null
+  fairCouponPct: number | null
+  noFairValue: boolean
+  valueAtCouponPct: number | null
+  rate: RiskFreeRate | null
+  provenance: Provenance | null
+}
+
+export function priceProduct(tickers: string[], params: ProductParams, signal?: AbortSignal): Promise<ProductPrice> {
+  return postJson<ProductPrice>('/api/products/price', { tickers, params }, signal)
 }
 
 // --- Market-wide News (spec market-news) ----------------------------------------

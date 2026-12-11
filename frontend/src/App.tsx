@@ -14,6 +14,7 @@ import { ScreensMenu } from './components/ScreensMenu'
 import { SectorsTable } from './components/SectorsTable'
 import { StockPage } from './components/StockPage'
 import { StocksTable } from './components/StocksTable'
+import { StructuringPage } from './components/StructuringPage'
 import { SummaryBand } from './components/SummaryBand'
 import { TableFooter } from './components/TableFooter'
 import { TabNav } from './components/TabNav'
@@ -28,6 +29,7 @@ import { useIndexStocks } from './useIndexStocks'
 import { useMacro } from './useMacro'
 import { useMarketNews } from './useMarketNews'
 import { useNavigation } from './useNavigation'
+import { useProduct } from './useProduct'
 
 interface SectorsTabProps {
   market: string
@@ -82,6 +84,9 @@ export default function App() {
   const onScreener = route.name === 'screener'
   const onMacro = route.name === 'macro'
   const onNews = route.name === 'news'
+  const onStructuring = route.name === 'structuring'
+  // Produit en cours : conservé au changement d'onglet et dans le navigateur (spec product-builder).
+  const product = useProduct(onStructuring)
   const macro = useMacro(onMacro)
   const [newsCategories, setNewsCategories] = useState<NewsCategory[]>([])
   const [newsMinImportance, setNewsMinImportance] = useState(3)
@@ -169,7 +174,9 @@ export default function App() {
 
   // Changer d'indice rouvre le dernier onglet de l'indice ; le Screener et Macro n'ont pas d'indice : Dashboard.
   const indexTabPath = isIndexTab(parseRoute(lastTabPath)) ? lastTabPath : '/'
-  const backLabels: Record<string, string> = { '/screener': 'Screener', '/macro': 'Macro', '/news': 'News' }
+  const backLabels: Record<string, string> = {
+    '/screener': 'Screener', '/macro': 'Macro', '/news': 'News', '/structuration': 'Structuration',
+  }
 
   return (
     <div className="app">
@@ -185,6 +192,7 @@ export default function App() {
         universe={onScreener ? { status: screener.data?.universe ?? null } : undefined}
         macro={onMacro ? { status: macro.data } : undefined}
         news={onNews ? { status: marketNews.data } : undefined}
+        structuring={onStructuring}
       />
       {route.name === 'stock' && (
         <main>
@@ -247,6 +255,22 @@ export default function App() {
             onCategoriesChange={setNewsCategories}
             onMinImportanceChange={setNewsMinImportance}
             onRetry={marketNews.retry}
+          />
+        </main>
+      )}
+      {route.name === 'structuring' && (
+        <main>
+          <TabNav current="structuring" />
+          <StructuringPage
+            sub={route.sub}
+            config={product.config}
+            configError={product.configError}
+            onRetryConfig={product.retryConfig}
+            state={product.state}
+            onAdd={product.add}
+            onRemove={product.remove}
+            onDraftChange={product.setDraft}
+            onReset={product.reset}
           />
         </main>
       )}

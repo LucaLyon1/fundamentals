@@ -1,0 +1,50 @@
+[
+ {
+  "symbol": "MC.PA",
+  "shortname": "LVMH",
+  "longname": "LVMH Moët Hennessy - Louis Vuitton, Société Européenne",
+  "quoteType": "EQUITY",
+  "exchange": "PAR",
+  "exchDisp": "Paris"
+ },
+ {
+  "symbol": "LVMUY",
+  "shortname": "LVMH-Moet Hennessy Louis Vuitto",
+  "longname": "LVMH Moët Hennessy - Louis Vuitton, Société Européenne",
+  "quoteType": "EQUITY",
+  "exchange": "PNK",
+  "exchDisp": "OTC Markets"
+ },
+ {
+  "symbol": "LVMHF",
+  "shortname": "LVMH-Moet Hennessy Louis Vuitto",
+  "longname": "LVMH Moët Hennessy - Louis Vuitton, Société Européenne",
+  "quoteType": "EQUITY",
+  "exchange": "PNK",
+  "exchDisp": "OTC Markets"
+ },
+ {
+  "symbol": "MC.VI",
+  "shortname": "LVMH SE",
+  "longname": "LVMH Moët Hennessy - Louis Vuitton, Société Européenne",
+  "quoteType": "EQUITY",
+  "exchange": "VIE",
+  "exchDisp": "Vienna"
+ },
+ {
+  "symbol": "MOH.DE",
+  "shortname": "LVMH  EO 0,3",
+  "longname": "LVMH Moët Hennessy - Louis Vuitton, Société Européenne",
+  "quoteType": "EQUITY",
+  "exchange": "GER",
+  "exchDisp": "XETRA"
+ },
+ {
+  "symbol": "MOH.HA",
+  "shortname": "LVMH MOET HENNESSY VUITTON SE",
+  "longname": "LVMH Moet Hennessy Louis Vuitton SE",
+  "quoteType": "EQUITY",
+  "exchange": "HAN",
+  "exchDisp": "Hanover"
+ }
+]

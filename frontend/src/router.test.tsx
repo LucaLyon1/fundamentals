@@ -58,7 +58,16 @@ describe('routeur', () => {
   it('Terminal en pause : /terminal mène au Dashboard, comme tout chemin inconnu', () => {
     expect(parseRoute('/terminal')).toEqual({ name: 'table' })
     expect(parseRoute('/terminal/')).toEqual({ name: 'table' })
-    expect(TABS.map((t) => t.label)).toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News'])
+    expect(TABS.map((t) => t.label)).toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News', 'Structuration'])
+  })
+
+  it('Structuration : sous-onglet Produit par défaut, sous-onglet inconnu ramené à Produit', () => {
+    // Scénarios « Ouverture de l'onglet » et « Sous-onglet inconnu ».
+    expect(parseRoute('/structuration')).toEqual({ name: 'structuring', sub: 'product' })
+    expect(parseRoute('/structuration/')).toEqual({ name: 'structuring', sub: 'product' })
+    expect(parseRoute('/structuration/inconnu')).toEqual({ name: 'structuring', sub: 'product' })
+    expect(isIndexTab({ name: 'structuring', sub: 'product' })).toBe(false)
+    expect(TABS.at(-1)).toEqual({ route: 'structuring', path: '/structuration', label: 'Structuration' })
   })
 
   it('encode le ticker dans le chemin', () => {

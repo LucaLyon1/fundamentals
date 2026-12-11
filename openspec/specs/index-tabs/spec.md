@@ -7,18 +7,18 @@ Organise l'écran d'un indice en onglets, qui offrent plusieurs vues sur le mêm
 ## Requirements
 
 ### Requirement: Onglets de l'écran d'un indice
-L'écran SHALL proposer six onglets dans cet ordre : « Dashboard », « Screener », « Secteurs », « Calendrier corporate », « Macro » et « News ». Dashboard, Secteurs et Calendrier corporate dépendent de l'indice choisi ; Screener, Macro et News sont globaux. L'onglet courant est signalé visuellement et au clavier.
+L'écran SHALL proposer sept onglets dans cet ordre : « Dashboard », « Screener », « Secteurs », « Calendrier corporate », « Macro », « News » et « Structuration ». Dashboard, Secteurs et Calendrier corporate dépendent de l'indice choisi ; Screener, Macro, News et Structuration sont globaux. L'onglet courant est signalé visuellement et au clavier.
 
 #### Scenario: Ouverture de l'application
 - **WHEN** l'utilisateur ouvre l'application à l'adresse `/`
-- **THEN** les onglets Dashboard, Screener, Secteurs, Calendrier corporate, Macro et News sont affichés, sans onglet Terminal, Dashboard est l'onglet courant, et le tableau des valeurs est visible
+- **THEN** les onglets Dashboard, Screener, Secteurs, Calendrier corporate, Macro, News et Structuration sont affichés, sans onglet Terminal, Dashboard est l'onglet courant, et le tableau des valeurs est visible
 
 #### Scenario: Changement d'onglet
 - **WHEN** l'utilisateur clique sur l'onglet Secteurs
 - **THEN** le tableau des secteurs remplace le tableau des valeurs, et Secteurs devient l'onglet courant
 
 ### Requirement: URL des onglets
-Chaque onglet SHALL avoir sa propre URL : `/` pour le Dashboard, `/screener` pour le Screener, `/secteurs` pour Secteurs, `/calendrier` pour Calendrier corporate, `/macro` pour Macro et `/news` pour News. Changer d'onglet ajoute une entrée à l'historique, sans recharger la page. Ouvrir ou recharger une de ces URL affiche l'onglet correspondant.
+Chaque onglet SHALL avoir sa propre URL : `/` pour le Dashboard, `/screener` pour le Screener, `/secteurs` pour Secteurs, `/calendrier` pour Calendrier corporate, `/macro` pour Macro, `/news` pour News et `/structuration` pour Structuration, dont les sous-onglets ont des URL sous `/structuration/`. Changer d'onglet ajoute une entrée à l'historique, sans recharger la page. Ouvrir ou recharger une de ces URL affiche l'onglet correspondant.
 
 #### Scenario: Rechargement
 - **WHEN** l'utilisateur recharge la page alors que l'onglet Secteurs est affiché
@@ -48,8 +48,12 @@ Chaque onglet SHALL avoir sa propre URL : `/` pour le Dashboard, `/screener` pou
 - **WHEN** l'utilisateur ouvre `/terminal` dans un nouvel onglet du navigateur
 - **THEN** le Dashboard s'affiche, comme pour tout chemin inconnu
 
+#### Scenario: Ouverture directe de Structuration
+- **WHEN** l'utilisateur ouvre `/structuration` dans un nouvel onglet du navigateur
+- **THEN** l'onglet Structuration s'affiche, sur son sous-onglet Produit
+
 ### Requirement: Ordre des zones
-Les onglets d'un indice (Dashboard, Secteurs, Calendrier corporate) SHALL empiler, de haut en bas : la barre supérieure, la synthèse, la navigation par onglets, la barre de recherche et de filtres, puis le contenu de l'onglet. La synthèse, les onglets et la barre de filtres sont les mêmes dans ces trois onglets. Les onglets Screener, Macro et News empilent la barre supérieure, la navigation par onglets, puis leur propre contenu.
+Les onglets d'un indice (Dashboard, Secteurs, Calendrier corporate) SHALL empiler, de haut en bas : la barre supérieure, la synthèse, la navigation par onglets, la barre de recherche et de filtres, puis le contenu de l'onglet. La synthèse, les onglets et la barre de filtres sont les mêmes dans ces trois onglets. Les onglets Screener, Macro, News et Structuration empilent la barre supérieure, la navigation par onglets, puis leur propre contenu.
 
 #### Scenario: Onglet Secteurs
 - **WHEN** l'onglet Secteurs est affiché
@@ -70,6 +74,10 @@ Les onglets d'un indice (Dashboard, Secteurs, Calendrier corporate) SHALL empile
 #### Scenario: Onglet Terminal
 - **WHEN** l'utilisateur ouvre `/terminal`
 - **THEN** le Dashboard s'affiche avec ses zones d'onglet d'indice : synthèse, onglets, barre de filtres et tableau
+
+#### Scenario: Onglet Structuration
+- **WHEN** l'onglet Structuration est affiché
+- **THEN** ni la synthèse de l'indice ni la barre de filtres ne sont affichées, et les onglets suivent directement la barre supérieure, puis les sous-onglets
 
 ### Requirement: Synthèse commune aux onglets
 La synthèse SHALL porter sur toutes les valeurs de l'indice, quel que soit l'onglet d'indice affiché, et ne dépend pas des filtres.
@@ -96,6 +104,10 @@ Les filtres, le marché et l'indice SHALL être conservés au changement d'ongle
 #### Scenario: Aller-retour par Terminal
 - **WHEN** l'utilisateur a choisi le Nasdaq 100 et filtré sur Consensus BUY, puis cherche l'onglet Terminal dans la navigation
 - **THEN** aucun onglet Terminal n'est proposé, et le Dashboard reste sur le Nasdaq 100, filtré sur BUY
+
+#### Scenario: Aller-retour par Structuration
+- **WHEN** l'utilisateur a choisi le Nasdaq 100 et filtré sur Consensus BUY, passe à Structuration, puis revient au Dashboard
+- **THEN** le Dashboard affiche le Nasdaq 100, filtré sur BUY
 
 ### Requirement: Changement d'indice dans un onglet
 Changer de marché ou d'indice dans la barre supérieure SHALL garder l'onglet affiché.

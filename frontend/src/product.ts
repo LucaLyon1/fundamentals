@@ -1,0 +1,188 @@
+/**
+ * Produit de l'onglet Structuration (spec product-builder) : brouillon du formulaire, défauts et bornes servis par
+ * l'API, validation, paramètres envoyés, et conservation dans le navigateur.
+ */
+import type {
+  BarrierObservation, BuilderArchetype, ProductBasketMode, ProductConfig, ProductFrequency, ProductParams,
+  StepDownFrequency,
+} from './api'
+
+export const MAX_UNDERLYINGS = 10
+
+/** Sous-jacent retenu : la place vient du résultat de recherche (l'API du produit ne la connaît pas). */
+export interface UnderlyingPick {
+  ticker: string
+  name: string
+  exchange: string | null
+}
+
+/** Champs numériques saisis en texte : une frappe partielle (« 1 », « 2, ») n'est pas perdue. */
+export type NumericField =
+  | 'maturityMonths' | 'autocallBarrierPct' | 'autocallStepDownPct' | 'couponBarrierPct' | 'protectionBarrierPct'
+  | 'couponRateAnnualPct'
+
+export interface ProductDraft {
+  archetype: BuilderArchetype
+  basketMode: Exclude<ProductBasketMode, 'single'>
+  observationFrequency: ProductFrequency
+  autocallStepDownFrequency: StepDownFrequency
+  memoryCoupon: boolean
+  barrierObservation: BarrierObservation
+  values: Record<NumericField, string>
+}
+
+export interface ProductState {
+  underlyings: UnderlyingPick[]
+  draft: ProductDraft
+}
+
+export const FREQUENCY_LABELS: Record<ProductFrequency, string> = {
+  monthly: 'Mensuelle', quarterly: 'Trimestrielle', semi_annual: 'Semestrielle', annual: 'Annuelle',
+}
+export const PER_YEAR: Record<ProductFrequency, number> = { monthly: 12, quarterly: 4, semi_annual: 2, annual: 1 }
+/** « soit 0,70 % par mois » */
+export const PERIOD_NOUNS: Record<ProductFrequency, string> = {
+  monthly: 'mois', quarterly: 'trimestre', semi_annual: 'semestre', annual: 'an',
+}
+
+const fmt = (n: number) => String(n).replace('.', ',')
+
+/** Nombre saisi à la française (« 7,5 ») ; `null` si vide, `NaN` si illisible. */
+export function parseNumber(text: string): number | null {
+  const t = text.trim().replace(/\s/g, '').replace(',', '.')
+  if (t === '') return null
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN
+}
+
+/** Brouillon par défaut d'un mécanisme, depuis les défauts du moteur ; coupon vide (au pair). */
+export function defaultDraft(config: ProductConfig, archetype: BuilderArchetype = 'autocall_phoenix'): ProductDraft {
+  const d = config.defaults[archetype]
+  const phoenix = config.defaults.autocall_phoenix
+  const text = (v: unknown) => (v == null ? '' : fmt(Number(v)))
+  return {
+    archetype,
+    basketMode: 'worst_of',
+    observationFrequency: d.observationFrequency as ProductFrequency,
+    autocallStepDownFrequency: (d.autocallStepDownFrequency ?? 'observation') as StepDownFrequency,
+    memoryCoupon: Boolean(phoenix.memoryCoupon),
+    barrierObservation: d.barrierObservation as BarrierObservation,
+    values: {
+      maturityMonths: text(d.maturityMonths),
+      autocallBarrierPct: text(d.autocallBarrierPct),
+      autocallStepDownPct: text(d.autocallStepDownPct),
+      couponBarrierPct: text(phoenix.couponBarrierPct),
+      protectionBarrierPct: text(d.protectionBarrierPct),
+      couponRateAnnualPct: '',
+    },
+  }
+}
+
+/** Passage à un autre mécanisme : la fréquence prend son défaut, les autres paramètres saisis restent. */
+export function switchArchetype(draft: ProductDraft, config: ProductConfig, archetype: BuilderArchetype): ProductDraft {
+  if (draft.archetype === archetype) return draft
+  return {
+    ...draft, archetype,
+    observationFrequency: config.defaults[archetype].observationFrequency as ProductFrequency,
+  }
+}
+
+const UNITS: Record<NumericField, string> = {
+  maturityMonths: 'mois', autocallBarrierPct: '%', autocallStepDownPct: 'points', couponBarrierPct: '%',
+  protectionBarrierPct: '%', couponRateAnnualPct: '%',
+}
+
+/** Champs en jeu pour le mécanisme : la barrière de coupon n'existe que pour le Phoenix. */
+export function fieldsOf(archetype: BuilderArchetype): NumericField[] {
+  return ['maturityMonths', 'autocallBarrierPct', 'autocallStepDownPct',
+    ...(archetype === 'autocall_phoenix' ? ['couponBarrierPct' as const] : []), 'protectionBarrierPct',
+    'couponRateAnnualPct']
+}
+
+/**
+ * Erreurs de saisie, par champ (spec product-builder, « Bornes et cohérence des paramètres ») : mêmes bornes que le
+ * moteur, maturité multiple de la période, barrière de coupon sous la barrière de rappel. Le coupon peut rester vide.
+ */
+export function draftErrors(draft: ProductDraft, config: ProductConfig): Partial<Record<NumericField, string>> {
+  const errors: Partial<Record<NumericField, string>> = {}
+  const values: Partial<Record<NumericField, number>> = {}
+  for (const field of fieldsOf(draft.archetype)) {
+    const value = parseNumber(draft.values[field])
+    if (value == null) {
+      if (field !== 'couponRateAnnualPct') errors[field] = 'Valeur requise'
+      continue
+    }
+    if (Number.isNaN(value)) {
+      errors[field] = 'Nombre attendu'
+      continue
+    }
+    const [lo, hi] = config.bounds[field] ?? [-Infinity, Infinity]
+    if (value < lo || value > hi) {
+      errors[field] = `De ${fmt(lo)} à ${fmt(hi)} ${UNITS[field]}`
+      continue
+    }
+    values[field] = value
+  }
+  const months = values.maturityMonths
+  const period = 12 / PER_YEAR[draft.observationFrequency]
+  if (months != null && (!Number.isInteger(months) || months % period)) {
+    errors.maturityMonths = `Un multiple de ${period} mois`
+  }
+  if (draft.archetype === 'autocall_phoenix' && values.couponBarrierPct != null && values.autocallBarrierPct != null
+    && values.couponBarrierPct > values.autocallBarrierPct) {
+    errors.couponBarrierPct = 'Ne peut dépasser la barrière de rappel'
+  }
+  return errors
+}
+
+/** Paramètres envoyés, d'un brouillon valide. */
+export function toParams(draft: ProductDraft, underlyings: number): ProductParams {
+  const num = (field: NumericField) => parseNumber(draft.values[field]) ?? undefined
+  const phoenix = draft.archetype === 'autocall_phoenix'
+  return {
+    archetype: draft.archetype,
+    basketMode: underlyings > 1 ? draft.basketMode : 'single',
+    maturityMonths: num('maturityMonths'),
+    observationFrequency: draft.observationFrequency,
+    autocallBarrierPct: num('autocallBarrierPct'),
+    autocallStepDownPct: num('autocallStepDownPct'),
+    autocallStepDownFrequency: draft.autocallStepDownFrequency,
+    ...(phoenix ? { couponBarrierPct: num('couponBarrierPct'), memoryCoupon: draft.memoryCoupon } : {}),
+    protectionBarrierPct: num('protectionBarrierPct'),
+    barrierObservation: draft.barrierObservation,
+    couponRateAnnualPct: num('couponRateAnnualPct'),
+  }
+}
+
+// --- Conservation dans le navigateur ---------------------------------------------------------
+
+export const STORAGE_KEY = 'fundamentals.product.v1'
+
+const ARCHETYPES: BuilderArchetype[] = ['autocall_phoenix', 'athena']
+const MODES = ['worst_of', 'equally_weighted']
+const FREQUENCIES = Object.keys(PER_YEAR)
+const NUMERIC_FIELDS = Object.keys(UNITS) as NumericField[]
+
+/** Produit enregistré ; `null` s'il manque, est illisible ou d'une autre forme (on repart alors du défaut). */
+export function loadProduct(storage: Storage = localStorage): ProductState | null {
+  try {
+    const raw = JSON.parse(storage.getItem(STORAGE_KEY) ?? 'null') as ProductState | null
+    if (!raw || !Array.isArray(raw.underlyings) || raw.underlyings.length > MAX_UNDERLYINGS) return null
+    const d = raw.draft
+    const ok = raw.underlyings.every((u) => typeof u?.ticker === 'string' && typeof u.name === 'string')
+      && ARCHETYPES.includes(d?.archetype) && MODES.includes(d.basketMode) && FREQUENCIES.includes(d.observationFrequency)
+      && ['observation', 'annual'].includes(d.autocallStepDownFrequency) && typeof d.memoryCoupon === 'boolean'
+      && ['european', 'american'].includes(d.barrierObservation)
+      && NUMERIC_FIELDS.every((f) => typeof d.values?.[f] === 'string')
+    return ok ? raw : null
+  } catch {
+    return null
+  }
+}
+
+export function saveProduct(state: ProductState, storage: Storage = localStorage): void {
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(state))
+  } catch {
+    // Stockage indisponible (navigation privée, quota) : le produit vit le temps de la session.
+  }
+}

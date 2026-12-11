@@ -7,7 +7,7 @@ Permet à l'utilisateur de choisir le marché puis l'indice qu'il veut consulter
 ## Requirements
 
 ### Requirement: Choix du marché puis de l'indice
-La barre supérieure SHALL proposer un sélecteur de marché puis un sélecteur d'indice (`GET /api/markets`) ; changer d'indice remplace le tableau. Sur les onglets globaux (`Screener`, `Macro`, `News`), ces sélecteurs sont masqués tout en conservant le choix courant pour le retour aux onglets d'indice.
+La barre supérieure SHALL proposer un sélecteur de marché puis un sélecteur d'indice (`GET /api/markets`) ; changer d'indice remplace le tableau. Sur les onglets globaux (`Screener`, `Macro`, `News`, `Structuration`), ces sélecteurs sont masqués tout en conservant le choix courant pour le retour aux onglets d'indice.
 
 #### Scenario: Ouverture de l'écran
 - **WHEN** l'utilisateur ouvre l'application
@@ -36,6 +36,10 @@ La barre supérieure SHALL proposer un sélecteur de marché puis un sélecteur 
 #### Scenario: Onglet Terminal
 - **WHEN** l'utilisateur a choisi l'Euro Stoxx 50 puis ouvre `/terminal`
 - **THEN** le Dashboard s'affiche, avec les sélecteurs de marché et d'indice visibles
+
+#### Scenario: Onglet Structuration
+- **WHEN** l'utilisateur a choisi l'Euro Stoxx 50, passe à Structuration, puis revient au Dashboard
+- **THEN** les sélecteurs sont masqués sur Structuration, et le Dashboard affiche de nouveau l'Euro Stoxx 50
 
 ### Requirement: Seul l'indice affiché est demandé
 Le frontend SHALL n'interroger que l'indice actuellement sélectionné. Il ne demande jamais les valeurs des autres indices, ni celles des autres marchés, par anticipation.

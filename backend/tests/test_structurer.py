@@ -3,8 +3,8 @@ import numpy as np
 import pytest
 
 from app.structurer import (
-    MarketInputs, Paths, ProductParams, autocall_barriers, cashflows, nearest_correlation, observation_months,
-    payoff, payoff_point, resolve_terms, simulate_paths, structure,
+    MarketInputs, Paths, ProductParams, autocall_barriers, cashflows, final_autocall_level, nearest_correlation,
+    observation_months, payoff, payoff_point, resolve_terms, simulate_paths, structure, term_value,
 )
 
 MARKET = MarketInputs(tickers=["A", "B", "C"], vols=[0.25, 0.30, 0.22], dividends=[0.01, 0.02, 0.03],
@@ -53,6 +53,30 @@ def test_maturite_arrondie_aux_periodes_et_champs_sans_objet():
 def test_degressivite():
     t = terms(archetype="autocall_phoenix", autocall_step_down_pct=5, observation_frequency="annual")
     assert autocall_barriers(t) == [100, 95, None]
+
+
+def test_degressivite_par_constat_et_annuelle():
+    # Scénarios « Dégressivité par constat », « Dégressivité annuelle » et « Niveau final de l'Athena ».
+    quarterly = terms(archetype="autocall_phoenix", autocall_step_down_pct=2)
+    assert quarterly.autocall_step_down_frequency == "observation"
+    assert autocall_barriers(quarterly)[:3] == [100, 98, 96]
+    annual = terms(archetype="autocall_phoenix", autocall_step_down_pct=2, autocall_step_down_frequency="annual")
+    assert autocall_barriers(annual)[:8] == [100, 100, 100, 100, 98, 98, 98, 98]
+    athena = terms(archetype="athena", observation_frequency="quarterly", autocall_step_down_pct=5,
+                   autocall_step_down_frequency="annual")
+    assert final_autocall_level(athena) == 90
+    yearly = dict(archetype="athena", autocall_step_down_pct=3, maturity_months=48)
+    assert autocall_barriers(terms(**yearly)) == autocall_barriers(terms(**yearly, autocall_step_down_frequency="annual"))
+    assert final_autocall_level(terms(**yearly)) == final_autocall_level(
+        terms(**yearly, autocall_step_down_frequency="annual"))
+
+
+def test_frequence_de_degressivite_par_defaut_nommee():
+    # Scénario « Fréquence absente ».
+    t = terms(archetype="autocall_phoenix", autocall_step_down_pct=2)
+    assert "autocall_step_down_frequency" in t.defaults
+    assert term_value("autocall_step_down_frequency", t.autocall_step_down_frequency) == "par constat"
+    assert terms(archetype="barrier_reverse_convertible").autocall_step_down_frequency is None
 
 
 # --- Paiements -----------------------------------------------------------------------------

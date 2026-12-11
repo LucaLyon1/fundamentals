@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { IndexSectors } from './api'
 import App from './App'
 import { navigate } from './router'
-import { MARKETS, mockApi, sectorStats, serveIndex, stock, stockPage } from './test-utils'
+import { MARKETS, mockApi, PRODUCT_CONFIG, sectorStats, serveIndex, stock, stockPage } from './test-utils'
 
 const SP100 = '/api/markets/us/indices/sp100/stocks'
 const NQ100 = '/api/markets/us/indices/nasdaq100/stocks'
@@ -39,6 +39,7 @@ function openAt(path: string, extra: Record<string, unknown> = {}) {
     [NQ100_SECTORS]: sectorsOf('nasdaq100'),
     '/api/markets/us/indices/sp100/calendar': { market: 'us', index: 'sp100', refreshing: false, from: '2026-11-30', to: '2026-12-29', events: [] },
     '/api/stocks/AAPL': stockPage(),
+    '/api/products/config': PRODUCT_CONFIG,
     ...extra,
   })
   render(<App />)
@@ -64,10 +65,10 @@ async function check(menu: string, name: string) {
 }
 
 describe('onglets de l’écran d’un indice', () => {
-  it('ouverture : Dashboard, Screener, Secteurs, Calendrier corporate, Macro et News, Dashboard courant, tableau des valeurs visible', async () => {
+  it('ouverture : Dashboard, Screener, Secteurs, Calendrier corporate, Macro, News et Structuration, Dashboard courant, tableau des valeurs visible', async () => {
     openAt('/')
     await waitFor(() => expect(stocksTable()).not.toBeNull())
-    expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News'])
+    expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News', 'Structuration'])
     expect(tab('Dashboard')).toHaveAttribute('aria-current', 'page')
     expect(tab('Secteurs')).not.toHaveAttribute('aria-current')
   })
@@ -78,6 +79,37 @@ describe('onglets de l’écran d’un indice', () => {
     expect(tab('Dashboard')).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('combobox', { name: 'Marché' })).toBeInTheDocument()
     expect(fetchMock.mock.calls.some((c) => String(c[0]).startsWith('/api/terminal'))).toBe(false)
+  })
+
+  it('Structuration : sous-onglet Produit, sans synthèse ni filtres ni sélecteurs', async () => {
+    // Scénarios « Ouverture de l'onglet », « Onglet Structuration » (zones et sélecteurs) et URL des onglets.
+    openAt('/')
+    await waitFor(() => expect(stocksTable()).not.toBeNull())
+    await userEvent.click(tab('Structuration'))
+    expect(window.location.pathname).toBe('/structuration')
+    expect(tab('Structuration')).toHaveAttribute('aria-current', 'page')
+    const subtabs = screen.getByRole('navigation', { name: 'Étapes de la structuration' })
+    expect(within(subtabs).getByRole('link', { name: 'Produit' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('heading', { name: 'Mécanisme' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Synthèse de l’indice' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Recherche et filtres' })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Marché' })).toBeNull()
+    expect(nav().compareDocumentPosition(subtabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('aller-retour par Structuration : Nasdaq 100 filtré sur BUY conservé', async () => {
+    // Scénarios « Aller-retour par Structuration » et « Onglet Structuration » (sélecteurs).
+    const fetchMock = openAt('/')
+    await waitFor(() => expect(stocksTable()).not.toBeNull())
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Indice' }), 'nasdaq100')
+    await waitFor(() => expect(calls(fetchMock, NQ100).length).toBeGreaterThan(0))
+    await check('Consensus', 'Buy')
+    await userEvent.click(tab('Structuration'))
+    await screen.findByRole('heading', { name: 'Mécanisme' })
+    await userEvent.click(tab('Dashboard'))
+    await waitFor(() => expect(stocksTable()).not.toBeNull())
+    expect(screen.getByRole('combobox', { name: 'Indice' })).toHaveValue('nasdaq100')
+    expect(lastParams(fetchMock, NQ100).getAll('consensus')).toEqual(['buy'])
   })
 
   it('ordre des zones : synthèse, onglets, filtres, contenu', async () => {

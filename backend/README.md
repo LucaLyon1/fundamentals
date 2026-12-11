@@ -253,6 +253,37 @@ Les marchés et leurs indices :
 
 Le détail des champs d'une fiche est dans `/docs`, et le comportement attendu dans `openspec/` (specs `market-universe`, `stock-snapshot`, `market-data-refresh`, `universe-quotes` et `deep-data-trickle`).
 
+### Structuration
+
+L'onglet Structuration s'appuie sur trois endpoints (specs `ticker-search` et `product-builder`).
+
+| Endpoint | Réponse |
+|---|---|
+| `GET /api/search?q=…` | Actions trouvées par Yahoo Finance : `[{ ticker, name, exchange, inUniverse }]`, 8 au plus, sans les marchés OTC. Moins de 2 caractères : `[]`. Résultat gardé 24 h dans `on_demand_cache` (clé `search:{q}`) ; si Yahoo ne répond pas, le dernier résultat gardé est servi, sinon 503 « Recherche indisponible, réessayez ». |
+| `GET /api/products/config` | `{ bounds, defaults }` : bornes de chaque paramètre numérique (`[min, max]`) et défauts de l'Autocall Phoenix et de l'Athena. |
+| `POST /api/products/price` | Coupon au pair, valeur au coupon saisi et échéancier d'un produit (voir ci-dessous). |
+
+**Corps de `POST /api/products/price`** : `{ tickers, params }`.
+- `tickers` : de 1 à 10 tickers, dans l'ordre de la liste. Une valeur hors univers est acceptée : sa fiche et son historique complet sont récupérés à la demande, gardés 24 h, une valeur à la fois.
+- `params` : les champs de `ProductParams` en camelCase (`archetype`, `basketMode`, `maturityMonths`, `observationFrequency`, `autocallBarrierPct`, `autocallStepDownPct`, `autocallStepDownFrequency` = `observation` ou `annual`, `couponBarrierPct`, `memoryCoupon`, `protectionBarrierPct`, `barrierObservation`, `couponRateAnnualPct`). Un champ absent prend le défaut du mécanisme ; un coupon absent vaut le coupon au pair.
+
+**Réponse** : `{ underlyings, terms, schedule, error, fairCouponPct, noFairValue, valueAtCouponPct, rate, provenance }`.
+- `underlyings` : une ligne par valeur (`ticker`, `name`, `market`, `inUniverse`, `status`, `currency`, `sector`, `initialLevel`, `initialDate`, `peg`, `vol252`, `dividendYield`, `upsidePct`) ; `status` vaut `unavailable` si ses données manquent.
+- `schedule` : une ligne par observation (`index`, `month`, `maturity`, `autocallBarrierPct`, `couponBarrierPct`) ; la dernière, à l'échéance, porte `maturity: true`.
+- `error` : une phrase quand le produit ne peut être calculé (aucun sous-jacent, données manquantes, volatilité inconnue, corrélation impossible faute de 60 rendements communs) ; les chiffres sont alors nuls.
+
+**Erreurs 422** : `detail` est une liste `[{ field, message }]`, par exemple `{ "field": "maturityMonths", "message": "maturité : de 12 à 96 mois" }`. Sont refusés : un paramètre hors bornes, une maturité qui n'est pas un multiple de la période d'observation, une barrière de coupon au-dessus de la barrière de rappel, un mécanisme autre que Phoenix ou Athena.
+
+Phoenix worst-of trimestriel sur ASML.AS, SAP.DE et HO.PA (hors univers), le 2026-12-11 : coupon au pair de 37,97 % par an (la volatilité 1 an d'ASML est de 47 %). La même demande en Athena avec une dégressivité annuelle de 5 points donne 114,37 % et l'échéancier 100 % (4 observations), 95 % (4), 90 % (3), puis l'échéance. Premier calcul en 11,8 s (récupérations Yahoo), puis 1,2 à 1,4 s :
+
+```powershell
+$body = @{ tickers = @("ASML.AS", "SAP.DE", "HO.PA"); params = @{
+  archetype = "athena"; basketMode = "worst_of"; observationFrequency = "quarterly"
+  autocallStepDownPct = 5; autocallStepDownFrequency = "annual"
+} } | ConvertTo-Json -Depth 4
+Invoke-RestMethod -Method Post "http://127.0.0.1:8000/api/products/price" -ContentType "application/json" -Body $body
+```
+
 ## Terminal IA
 
 L'onglet Terminal (spec `ai-terminal`) combine deux moteurs :

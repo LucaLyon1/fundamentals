@@ -264,6 +264,21 @@ On l’ouvre en cliquant sur le nom ou le ticker dans le tableau ; elle a sa pro
 
 Les seuils de couleur des données approfondies et des révisions sont fixés par la spec `stock-page`. Une variation du BPA attendu de +5 % ou plus est très favorable, de −5 % ou moins très défavorable, et reste neutre entre −1 % et +1 %. Par exemple, une marge opérationnelle de 25 % ou plus est très favorable, et une dette / fonds propres au-delà de 3 est très défavorable. La marge brute, trop dépendante du secteur, n’est pas colorée.
 
+## Structuration
+
+L’onglet Structuration (`/structuration`, dernier onglet) sert au structureur à composer un produit et à en lire le coupon au pair. Il empile la barre supérieure, les onglets, puis son propre contenu. La barre supérieure masque les sélecteurs de marché et d’indice ; le choix est conservé pour le retour aux autres onglets.
+
+1. **Sous-onglets** — sous les onglets, une seconde navigation plus discrète : libellés à la taille des cellules, graisse 600, Texte 2, 24 px entre deux ; le sous-onglet courant passe en Texte 1, souligné d’un filet de 2 px. « Produit » (`/structuration`) est le seul pour l’instant ; un sous-onglet inconnu y ramène. À droite, le bouton « Nouveau produit » (rendu des menus de filtre) vide la liste et remet le mécanisme par défaut.
+2. **Sous-jacents** — un panneau pleine largeur. Le titre porte le décompte en micro (« 3 sur 10 »). Dessous, le champ de recherche (360 px, même rendu que celui de l’indice) : liste de résultats de 480 px sous le champ, au rendu des panneaux de filtre, avec le nom en Texte 1 et « ticker · place » en micro ; flèches, Entrée et Échap au clavier. Un doublon ou la limite de dix valeurs s’annoncent en ambre sous le champ.
+   - Le tableau suit les règles des tableaux, lignes de 48 px : Société (nom, puis ticker et place en micro), Devise, Secteur, Niveau initial (dernière clôture), PEG (cran de couleur du tableau des valeurs), « Vol. 1 an (historique) », DIV% (non coloré), Potentiel (coloré) et la croix de retrait.
+   - Une valeur hors univers montre une ligne squelette pendant sa récupération, puis ses données, ou « Données indisponibles » en ambre avec « Réessayer ».
+   - Sans valeur, une phrase en Texte 2 remplace le tableau : « Ajoutez de 1 à 10 valeurs ».
+3. **Mécanisme et résultat** — deux panneaux côte à côte (5/12, 7/12), alignés en haut ; une seule colonne sous 1 100 px.
+   - **Mécanisme** : une ligne par paramètre, libellé en Texte 2 dans une colonne de 150 px, puis la commande. Produit (Autocall Phoenix ou Athena) et Panier (Worst-of ou Équipondéré, affiché à partir de deux valeurs) sont des groupes de boutons dont le choix est cerclé en Texte 1. Les nombres sont des champs de 88 px alignés à droite, suivis de leur unité en micro (« mois », « % », « points »), puis du réglage associé : fréquence de la dégressivité (Par constat ou Annuelle), case « Effet mémoire » (Phoenix seulement), observation de la protection (À maturité ou Continue). Une aide en micro Texte 3 sous le champ ; une erreur la remplace, en ambre. « Coupon annuel » vide vaut le coupon au pair (texte d’attente « au pair »).
+   - **Résultat** : « Coupon au pair » en micro, le coupon annuel en chiffre clé, aligné à droite, et en micro dessous le coupon par période (« soit 9,21 % par trimestre »). Si un coupon est saisi, sa valeur pour 100 suit. Puis le taux sans risque (source et niveau), l’échéancier (une ligne par observation : n°, mois, barrière de rappel, barrière de coupon pour le Phoenix ; la dernière ligne, en Texte 1 et graisse 550, rappelle la protection), la date des historiques et l’avertissement en micro Texte 3. Pendant un recalcul, le résultat précédent reste affiché à 50 % d’opacité ; une erreur de saisie le remplace par une phrase en Texte 2.
+
+Le produit se recalcule 400 ms après la dernière modification et se garde dans le navigateur : il est là au retour sur l’onglet et après un rechargement.
+
 ## Terminal
 
 **En pause depuis le 11 décembre 2026** (change `pause-terminal`) : l’application n’a plus d’onglet Terminal, `/terminal` mène au Dashboard, et les boutons qui y menaient (« Analyser dans Terminal », « Analyser la sélection dans Terminal », « Interpréter le régime macro », « Analyze in Terminal ») sont retirés. Le code reste en place ; cette section décrit le Terminal tel qu’il reviendra.

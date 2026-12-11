@@ -1,7 +1,8 @@
 import { vi } from 'vitest'
 import type {
   Criterion, MetricId, ScreenerQuery, ScreenerResult, ScreenerStock, UniverseStatus,
-  IndexStocks, IndexSummary, Market, RecommendationLabel, Sector, SectorStats, SortKey, Stock, StockPageData,
+  IndexStocks, IndexSummary, Market, ProductConfig, ProductPrice, ProductUnderlying, RecommendationLabel, Sector,
+  SectorStats, SortKey, Stock, StockPageData,
 } from './api'
 import markets from './__fixtures__/markets.json'
 import { METRICS } from './screenerCatalog'
@@ -203,4 +204,54 @@ export function screenerBodies(fetchMock: ReturnType<typeof mockApi>): ScreenerQ
   return fetchMock.mock.calls
     .filter((c) => (c[0] as string) === '/api/screener')
     .map((c) => JSON.parse(String((c[1] as RequestInit).body)) as ScreenerQuery)
+}
+
+// --- Structuration (spec product-builder) ---------------------------------------------------
+
+/** Bornes et défauts du moteur, tels que `GET /api/products/config` les sert. */
+export const PRODUCT_CONFIG: ProductConfig = {
+  bounds: {
+    maturityMonths: [12, 96], autocallBarrierPct: [50, 150], autocallStepDownPct: [0, 10], couponBarrierPct: [10, 150],
+    protectionBarrierPct: [10, 100], couponRateAnnualPct: [0, 50], capitalProtectionFloorPct: [50, 100],
+  },
+  defaults: {
+    autocall_phoenix: {
+      maturityMonths: 36, observationFrequency: 'quarterly', autocallBarrierPct: 100, autocallStepDownPct: 0,
+      autocallStepDownFrequency: 'observation', couponBarrierPct: 70, memoryCoupon: true, protectionBarrierPct: 60,
+      barrierObservation: 'european',
+    },
+    athena: {
+      maturityMonths: 36, observationFrequency: 'annual', autocallBarrierPct: 100, autocallStepDownPct: 0,
+      autocallStepDownFrequency: 'observation', protectionBarrierPct: 60, barrierObservation: 'european',
+    },
+  },
+}
+
+export function productUnderlying(ticker: string, overrides: Partial<ProductUnderlying> = {}): ProductUnderlying {
+  return {
+    ticker, name: `${ticker} SA`, market: 'europe', inUniverse: true, status: 'ok', currency: 'EUR',
+    sector: 'Technology', initialLevel: 100, initialDate: '2026-12-10', peg: 1.2, vol252: 28.4, dividendYield: 1.5,
+    upsidePct: 12, ...overrides,
+  }
+}
+
+/** Réponse de `POST /api/products/price` : Phoenix trimestriel de 3 ans au pair de 8,40 %, sauf surcharge. */
+export function productPrice(tickers: string[], overrides: Partial<ProductPrice> = {}): ProductPrice {
+  return {
+    underlyings: tickers.map((t) => productUnderlying(t)),
+    terms: {
+      archetype: 'autocall_phoenix', basketMode: tickers.length > 1 ? 'worst_of' : 'single', maturityMonths: 36,
+      observationFrequency: 'quarterly', autocallBarrierPct: 100, autocallStepDownPct: 0,
+      autocallStepDownFrequency: 'observation', couponBarrierPct: 70, memoryCoupon: true, protectionBarrierPct: 60,
+      barrierObservation: 'european', couponRateAnnualPct: null,
+    },
+    schedule: Array.from({ length: 12 }, (_, i) => ({
+      index: i + 1, month: 3 * (i + 1), maturity: i === 11, autocallBarrierPct: i === 11 ? null : 100,
+      couponBarrierPct: 70,
+    })),
+    error: null, fairCouponPct: 8.4, noFairValue: false, valueAtCouponPct: null,
+    rate: { currency: 'EUR', rate: 2.5, label: 'Taux de dépôt de la BCE', note: null },
+    provenance: { sources: ['yahoo:history'], asOf: '2026-12-10T18:00:00Z', stale: false },
+    ...overrides,
+  }
 }

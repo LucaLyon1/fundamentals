@@ -2608,3 +2608,162 @@ th.sorted .sort-button {
 
 /* Spécialistes (spec terminal-specialists) : la pastille de tendance reste sur une ligne dans les tableaux. */
 .term-table .sentiment-pill { white-space: nowrap; }
+
+/* --- Structuration (spec product-builder) ------------------------------------ */
+/* Sous-onglets : le rendu des onglets, un cran plus petit, sur un filet ; « Nouveau produit » à droite. */
+.structuring-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--gutter);
+  margin-bottom: var(--section-gap);
+  border-bottom: 1px solid var(--rule);
+}
+
+.subtabs { display: flex; gap: 24px; }
+
+.subtab {
+  margin-bottom: -1px;
+  padding: 0 0 10px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-2);
+  font-size: var(--fs-cell);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.subtab:hover { color: var(--text-1); }
+.subtab[aria-current='page'] { color: var(--text-1); border-bottom-color: var(--text-1); }
+.structuring-head .filter-trigger { margin-bottom: 8px; }
+
+.product-builder { display: flex; flex-direction: column; gap: var(--section-gap); }
+
+/* Formulaire à gauche, résultat à droite ; une colonne sous 1 100 px. */
+.product-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--section-gap);
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .product-columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+.product-panel-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: var(--gutter); }
+.product-panel-head .section-title { margin: 0; }
+.product-empty { margin-top: 4px; }
+
+/* Champ de recherche de valeur et sa liste de résultats. */
+.ticker-search { position: relative; width: 360px; margin-bottom: var(--gutter); }
+.ticker-search-input { width: 100%; margin-right: 0; }
+.ticker-search-input:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.ticker-search-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 480px;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+
+.ticker-search-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.ticker-search-option[aria-selected='true'] { background: var(--hover); }
+.ticker-search-name { color: var(--text-1); font-size: var(--fs-cell); font-weight: 550; }
+.ticker-search-empty { padding: 8px 12px; }
+.ticker-search-notice { margin: 6px 0 0; color: var(--amber); }
+
+/* Liste des sous-jacents : nom puis ticker et place, en micro dessous. */
+.product-table td,
+.product-table th { height: 48px; padding-top: 0; padding-bottom: 0; vertical-align: middle; white-space: nowrap; }
+.product-name .company { flex-direction: column; align-items: flex-start; gap: 1px; line-height: 1.25; }
+.product-sector { color: var(--text-2); max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.product-table .product-remove { width: 1%; padding-right: 0; text-align: right; }
+.product-unavailable { display: inline-flex; align-items: center; gap: var(--gutter); color: var(--amber); }
+
+.product-unavailable button {
+  background: transparent;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  padding: 4px 10px;
+  color: var(--text-1);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Formulaire : libellé à gauche (150 px), champ et unité, erreur ou aide dessous. */
+.product-form { display: flex; flex-direction: column; gap: 14px; }
+.product-form .section-title { margin-bottom: 2px; }
+
+.product-field {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--gutter);
+}
+
+.product-label { color: var(--text-2); font-size: var(--fs-cell); }
+.product-control { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.product-input { width: 88px; text-align: right; }
+.product-select { width: auto; min-width: 150px; }
+.product-field .criterion-error,
+.product-hint { grid-column: 2; margin: 4px 0 0; }
+.product-hint { color: var(--text-3); }
+.product-check { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; color: var(--text-2); font-size: var(--fs-cell); }
+.product-check input { margin: 0; accent-color: var(--text-1); }
+
+/* Résultat : coupon au pair en chiffre clé ; atténué tant qu'il ne correspond plus au formulaire. */
+.product-result { transition: opacity 150ms; }
+.product-result.is-stale { opacity: 0.5; }
+.product-result .group-title { margin-top: 0; }
+.product-figures { margin-bottom: var(--gutter); }
+.product-figures p { margin: 0; }
+.product-coupon { margin: 4px 0 2px; font-size: var(--fs-key); font-weight: 600; color: var(--text-1); }
+.product-figures .micro { color: var(--text-2); }
+
+.product-pair {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gutter);
+  margin: 0;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+  color: var(--text-2);
+}
+
+.product-pair .num { color: var(--text-1); font-weight: 550; }
+.product-figures .product-pair { margin-top: 12px; border-top: 1px solid var(--rule); }
+.product-note { margin: 6px 0 0; color: var(--amber); }
+.product-impossible { margin: 0 0 var(--gutter); color: var(--amber); }
+.product-schedule-title { margin-top: var(--section-gap) !important; margin-bottom: 2px; }
+.product-schedule-legend { margin: 0 0 8px; }
+.product-schedule .product-maturity td { color: var(--text-1); font-weight: 550; }
+.product-source,
+.product-disclaimer { margin: 12px 0 0; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .product-result { transition: none; }
+}

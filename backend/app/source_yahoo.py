@@ -129,6 +129,30 @@ def fetch_raw(ticker: str) -> RawQuote:
     return normalize(download(ticker), datetime.now(timezone.utc))
 
 
+# --- Recherche de valeurs (spec ticker-search) ---------------------------------------
+
+SEARCH_FIELDS = ("symbol", "shortname", "longname", "quoteType", "exchange", "exchDisp")
+OTC_EXCHANGES = frozenset({"PNK", "OQB", "OQX", "OEM", "OGM", "OBB"})  # hors marché réglementé
+SEARCH_LIMIT = 8
+
+
+def download_search(query: str) -> list[dict]:
+    """Résultats bruts de la recherche Yahoo (20 au plus), réduits aux champs utiles. Lève si Yahoo échoue."""
+    found = yf.Search(query, max_results=20, news_count=0, lists_count=0, recommended=0, raise_errors=True)
+    return [{k: q.get(k) for k in SEARCH_FIELDS} for q in found.quotes]
+
+
+def normalize_search(quotes: list[dict]) -> list[dict]:
+    """Actions cotées sur un marché réglementé, dans l'ordre de Yahoo, 8 au plus : `{ticker, name, exchange}`."""
+    out = []
+    for q in quotes:
+        if q.get("quoteType") != "EQUITY" or q.get("exchange") in OTC_EXCHANGES or not q.get("symbol"):
+            continue
+        out.append({"ticker": q["symbol"], "name": q.get("longname") or q.get("shortname") or q["symbol"],
+                     "exchange": q.get("exchDisp") or q.get("exchange")})
+    return out[:SEARCH_LIMIT]
+
+
 def _frame(df: Any) -> dict:
     """DataFrame Yahoo (lignes = postes, colonnes = exercices) → `{columns: [dates ISO], rows: {poste: [valeurs]}}`."""
     if df is None or df.empty:

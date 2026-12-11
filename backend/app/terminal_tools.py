@@ -23,27 +23,24 @@ from app.basket import (
     correlation_method, filter_candidates, fundamental_tests, fundamentals_of, log_returns, pair_correlation,
     select_basket, verdict,
 )
+from app.basket_data import (  # noqa: F401  (noms repris par le Terminal et ses tests)
+    BASKET_PERIOD, FRESH_FOR, LONG_PERIODS, TREASURIES, BasketData, BasketFacts, ProductMarket, RiskFreeRate, Underlying,
+)
 from app.cache import MACRO_KEY, MARKET_NEWS_KEY, UNIVERSE_KEY, Cache
 from app.market_news import UniverseMatcher
-from app.markets import MARKETS, Constituent, Universe
+from app.markets import MARKETS, Universe
 from app.metrics import TRADING_DAYS
 from app.models import (
     ApiModel, ConsensusMonth, EconomySeriesOut, MarketNewsItemOut, MarketSeriesOut, PricePoint, Provenance,
     RecommendationLabel, ScreenerQuery, ScreenerStock, StockDetails, StockSnapshot, TargetRange,
 )
 from app.refresh import Refresher, utcnow
-from app.retry import with_retry
 from app.screener import screen, screener_rows, sort_rows
 from app.source_yahoo import download_financials, download_history, normalize_financials
-from app.structurer import FALLBACK_RATE, MarketInputs
 from app.technicals import TechnicalSnapshot, snapshot as technical_indicators
-from app.universe import members
 
-FRESH_FOR = timedelta(hours=24)  # fiche complète, cache à la demande, macro
 MAX_TICKERS = 5  # valeurs analysées par tour : borne aussi les appels Yahoo
-LONG_PERIODS = ("1y", "2y", "5y", "max")
 CHART_PERIODS = ("1y", "2y", "5y")  # historiques lus par le graphique, le risque et les indicateurs techniques
-BASKET_PERIOD = "max"  # historique complet d'une valeur d'un panier construit (spec basket-analytics)
 TECHNICAL_SESSIONS = 504  # indicateurs techniques d'un panier : 2 ans de séances
 # Séries macro transmises aux agents et à la carte de contexte macro.
 MACRO_IDS = (
@@ -288,48 +285,6 @@ class TechnicalFacts(TechnicalSnapshot):
     provenance: Provenance
 
 
-class BasketFacts(ApiModel):
-    """Panier construit (spec basket-analytics) : analyse, critères en clair et provenance."""
-    basket_id: str
-    mode: Literal["named", "criteria"]
-    criteria: list[str] = []
-    analysis: BasketAnalysis
-    missing_history: list[str] = []  # valeurs dont l'historique n'a pas pu être lu
-    provenance: Provenance
-
-
-class Underlying(ApiModel):
-    """Sous-jacent d'un produit structuré : niveau initial (dernière clôture) et paramètres de la simulation, en %."""
-    ticker: str
-    name: str
-    currency: str | None = None
-    initial_level: float
-    initial_date: date
-    vol252: float
-    dividend_yield: float
-
-
-class RiskFreeRate(ApiModel):
-    """Taux sans risque de la devise du produit, en % ; `label` dit la série lue, `note` un repli."""
-    currency: str | None = None
-    rate: float
-    label: str
-    note: str | None = None
-
-
-class ProductMarket(ApiModel):
-    """Données de marché d'un produit structuré (spec product-structurer), prêtes pour la simulation."""
-    underlyings: list[Underlying]
-    rate: RiskFreeRate
-    inputs: MarketInputs
-    provenance: Provenance
-
-
-# Taux sans risque en USD : rendement du Trésor américain le plus proche de la maturité (années).
-TREASURIES = ((2, "us2y", "Trésor américain 2 ans"), (5, "us5y", "Trésor américain 5 ans"),
-              (10, "us10y", "Trésor américain 10 ans"))
-
-
 MARKET_LABELS = {"us": "États-Unis", "europe": "Europe", "asia": "Asie"}
 CORRELATION_LABELS = {"low": "Peu corrélées", "high": "Très corrélées"}
 
@@ -402,7 +357,9 @@ def max_drawdown(closes: list[float]) -> float | None:
     return worst * 100
 
 
-class TerminalTools:
+class TerminalTools(BasketData):
+    """Outils du Terminal ; la lecture d'un panier et de son produit vient de `BasketData`."""
+
     def __init__(
         self,
         universe: Universe,
@@ -415,13 +372,9 @@ class TerminalTools:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], datetime] = utcnow,
     ):
-        self.universe, self.cache, self.refresher = universe, cache, refresher
-        self.fetch_financials, self.fetch_history = fetch_financials, fetch_history
-        self.attempts, self.backoff, self.sleep, self.clock = attempts, backoff, sleep, clock
-        self._constituents: dict[str, tuple[str, Constituent]] = {c.ticker: (m, c) for m, c in members(universe)}
+        super().__init__(universe, cache, fetch_history, attempts, backoff, sleep, clock)
+        self.refresher, self.fetch_financials = refresher, fetch_financials
         self._matcher = UniverseMatcher(universe)
-        self._locks: dict[str, threading.Lock] = {}
-        self._locks_guard = threading.Lock()
 
     # --- Résolution des valeurs ------------------------------------------------------
 
@@ -457,17 +410,10 @@ class TerminalTools:
 
     # --- Récupération à la demande ---------------------------------------------------
 
-    def _fresh(self, as_of: datetime | None) -> bool:
-        return as_of is not None and self.clock() - as_of <= FRESH_FOR
-
     def _stock_fresh(self, ticker: str) -> bool:
         market, _ = self._constituents[ticker]
         snap = self.cache.read_market(market).get(ticker)
         return snap is not None and snap.data_status == "ok" and self._fresh(snap.as_of)
-
-    def _on_demand_fresh(self, key: str) -> bool:
-        entry = self.cache.read_on_demand(key)
-        return entry is not None and self._fresh(entry.as_of)
 
     def fetch_plan(self, tickers: list[str], financials: bool = False,
                    long_history: str | None = None) -> list[FetchTask]:
@@ -482,10 +428,6 @@ class TerminalTools:
             if long_history in LONG_PERIODS and not self._on_demand_fresh(f"history_long:{t}:{long_history}"):
                 tasks.append(FetchTask("history_long", t, long_history))
         return tasks
-
-    def _lock(self, key: str) -> threading.Lock:
-        with self._locks_guard:
-            return self._locks.setdefault(key, threading.Lock())
 
     def run_fetch(self, task: FetchTask) -> bool:
         """Exécute une récupération (bloquant). Un seul appel Yahoo par clé, même sur appels simultanés :
@@ -510,9 +452,6 @@ class TerminalTools:
             if ok:
                 self.cache.write_on_demand(task.key, task.kind, payload, self.clock())
             return ok
-
-    def _retry(self, call: Callable):
-        return with_retry(call, self.attempts, self.backoff, self.sleep)
 
     # --- Lecture du cache -------------------------------------------------------------
 
@@ -564,13 +503,6 @@ class TerminalTools:
             stocks=matched[query.offset:query.offset + query.limit],
             provenance=Provenance(sources=["yahoo:cotation"], as_of=last, stale=not self._fresh(last)),
         )
-
-    def stock_rows(self, tickers: list[str]) -> dict[str, ScreenerStock]:
-        """Lignes fusionnées (tous les indicateurs du catalogue) des valeurs demandées, lues dans le cache."""
-        wanted = set(tickers)
-        rows = screener_rows(self.universe, self.cache.read_universe(), self.cache.read_all_snapshots(),
-                             self.cache.read_all_details())
-        return {r.ticker: r for r in rows if r.ticker in wanted}
 
     def screen_drops(self, params: DropScreenParams) -> DropScreen:
         """Screening de tout l'univers en cache (aucun appel réseau), avec les actualités liées de chaque valeur."""
@@ -670,16 +602,6 @@ class TerminalTools:
 
     # --- Panier construit (spec basket-analytics) ----------------------------------
 
-    def long_series(self, ticker: str) -> tuple[str, list[PricePoint], Provenance] | None:
-        """Historique récupéré le plus long en cache : complet (`max`), puis 5 ans, 2 ans, 1 an. None sans
-        historique récupéré : les 6 mois de la fiche donneraient un faux plus haut historique."""
-        for period in reversed(LONG_PERIODS):
-            entry = self.cache.read_on_demand(f"history_long:{ticker}:{period}")
-            if entry is not None:
-                return period, [PricePoint(date=d, close=c) for d, c in entry.payload], Provenance(
-                    sources=["yahoo:history"], as_of=entry.as_of, stale=not self._fresh(entry.as_of))
-        return None
-
     def basket_history(self, ticker: str) -> tuple[tuple[str, list[PricePoint], Provenance],
                                                      tuple[str, list[PricePoint], Provenance]]:
         """Fenêtres d'une valeur d'un panier lues dans sa série complète : 1 an (graphique et jeu `history`) et
@@ -695,43 +617,6 @@ class TerminalTools:
     def basket_fetch_plan(self, tickers: list[str]) -> list[FetchTask]:
         """Historiques complets absents ou de plus de 24 h ; la fiche n'est pas récupérée (cache de l'univers)."""
         return [t for t in self.fetch_plan(tickers, False, BASKET_PERIOD) if t.kind == "history_long"]
-
-    def _basket_inputs(self, tickers: list[str]) -> tuple[list[StockInputs], list[Provenance]]:
-        rows = self.stock_rows(tickers)
-        quotes = self.cache.read_universe()
-        inputs, provenances = [], []
-        for t in tickers:
-            if t not in rows:
-                continue
-            market, _ = self._constituents[t]
-            record = self.cache.read_details(market, t)
-            snap = self.cache.read_market(market).get(t)
-            quote = quotes.get(t)
-            found = self.long_series(t)
-            inputs.append(StockInputs(
-                stock=rows[t],
-                free_cashflow=record.details.free_cashflow if record else None,
-                next_earnings_date=(quote.next_earnings_date if quote else None)
-                or (snap.next_earnings_date if snap else None),
-                history=found[1] if found else []))
-            if found:
-                provenances.append(found[2])
-        return inputs, provenances
-
-    def build_basket(self, tickers: list[str], basket_id: str, mode: Literal["named", "criteria"] = "named",
-                     criteria: list[str] | None = None) -> BasketFacts:
-        """Panier équipondéré des valeurs données (10 au plus), lu dans le cache : aucun appel réseau."""
-        inputs, provenances = self._basket_inputs(list(dict.fromkeys(tickers))[:MAX_BASKET])
-        last = self.cache.last_refreshed_at(UNIVERSE_KEY)
-        provenances.append(Provenance(sources=["yahoo:cotation"], as_of=last, stale=not self._fresh(last)))
-        dates = [p.as_of for p in provenances if p.as_of is not None]
-        return BasketFacts(
-            basket_id=basket_id, mode=mode, criteria=criteria or [],
-            analysis=analyze(inputs, today=self.clock().date()),
-            missing_history=[i.stock.ticker for i in inputs if len(i.history) < 2],
-            provenance=Provenance(sources=sorted({s for p in provenances for s in p.sources}),
-                                  as_of=min(dates, default=None), stale=any(p.stale for p in provenances)),
-        )
 
     def basket_candidates(self, params: BasketParams) -> list[str]:
         """Candidates d'un panier par critères (aucun appel réseau) : les 15 plus grandes capitalisations qui
@@ -772,83 +657,3 @@ class TerminalTools:
         return self.build_basket(chosen, basket_id, "criteria", basket_criteria(params))
 
     # --- Produit structuré (spec product-structurer) ------------------------------------
-
-    def risk_free_rate(self, currency: str | None, maturity_months: int) -> RiskFreeRate:
-        """USD : Trésor américain le plus proche de la maturité ; EUR : taux de dépôt de la BCE ; sinon 3,0 %."""
-        markets, economy, _ = self.cache.read_macro()
-        found: tuple[float | None, str] = (None, "")
-        if currency == "USD":
-            years = maturity_months / 12
-            _, sid, label = min(TREASURIES, key=lambda t: abs(t[0] - years))
-            series = markets.get(sid)
-            found = (series.last if series else None, label)
-        elif currency == "EUR":
-            series = economy.get("ecb-deposit")
-            found = (series.last if series else None, "Taux de dépôt de la BCE")
-        if found[0] is not None:
-            return RiskFreeRate(currency=currency, rate=found[0], label=found[1])
-        reason = f"taux {found[1]} indisponible" if found[1] else f"pas de taux suivi pour la devise {currency or 'inconnue'}"
-        return RiskFreeRate(currency=currency, rate=FALLBACK_RATE, label="Taux de repli",
-                            note=f"Taux sans risque de repli à {FALLBACK_RATE:g} % : {reason}.")
-
-    def product_rates(self, currency: str | None, months: list[int]) -> dict[int, float]:
-        """Taux sans risque continu de chaque maturité (spec product-analytics), comme `product_market` : une lecture du
-        cache macro par série (Trésor 2, 5 ou 10 ans en USD, une seule ailleurs)."""
-        by_series: dict[str, float] = {}
-        out = {}
-        for m in months:
-            key = min(TREASURIES, key=lambda t: abs(t[0] - m / 12))[1] if currency == "USD" else str(currency)
-            if key not in by_series:
-                by_series[key] = math.log(1 + self.risk_free_rate(currency, m).rate / 100)
-            out[m] = by_series[key]
-        return out
-
-    def product_closes(self, built: BasketFacts) -> tuple[list[date], np.ndarray] | str:
-        """Clôtures quotidiennes des sous-jacents (séances × sous-jacents, dans l'ordre du panier), restreintes aux
-        séances où toutes ont une clôture : historique complet en cache, aucun appel réseau (spec product-analytics).
-        Rend le motif d'un refus."""
-        series = []
-        for r in built.analysis.rows:
-            found = self.long_series(r.ticker)
-            if found is None or not found[1]:
-                return f"historique indisponible pour {r.ticker}"
-            series.append({p.date: p.close for p in found[1] if p.close > 0})
-        common = sorted(set.intersection(*(set(s) for s in series)))
-        return common, np.array([[s[d] for s in series] for d in common], dtype=float).reshape(len(common), len(series))
-
-    def product_market(self, built: BasketFacts, maturity_months: int) -> ProductMarket | str:
-        """Données de marché d'un produit sur un panier construit (une valeur ou plus), lues dans le cache. Rend le
-        motif du refus quand une volatilité 1 an ou une corrélation manque."""
-        rows = built.analysis.rows
-        unknown = [r.ticker for r in rows if r.vol252 is None]
-        if unknown:
-            return f"volatilité sur 1 an inconnue pour {', '.join(unknown)} (historique trop court)"
-        corr = built.analysis.correlation
-        pairs = [f"{corr.tickers[i]} et {corr.tickers[j]}" for i in range(len(corr.tickers))
-                 for j in range(i + 1, len(corr.tickers)) if corr.matrix[i][j] is None]
-        if pairs:
-            return (f"corrélation inconnue entre {', '.join(pairs)} : moins de {MIN_COMMON_RETURNS} rendements "
-                    f"communs")
-        underlyings = []
-        for r in rows:
-            found = self.long_series(r.ticker)
-            if found is None or not found[1]:
-                return f"historique indisponible pour {r.ticker}"
-            last = found[1][-1]
-            underlyings.append(Underlying(ticker=r.ticker, name=r.name, currency=r.currency, initial_level=last.close,
-                                          initial_date=last.date, vol252=r.vol252,
-                                          dividend_yield=r.dividend_yield or 0.0))
-        rate = self.risk_free_rate(rows[0].currency, maturity_months)
-        by_ticker = {t: i for i, t in enumerate(corr.tickers)}
-        order = [by_ticker[r.ticker] for r in rows]
-        matrix = [[corr.matrix[i][j] for j in order] for i in order]
-        last = self.cache.last_refreshed_at(MACRO_KEY)
-        sources = sorted(set(built.provenance.sources) | ({"yahoo:macro", "fred"} if rate.note is None else set()))
-        dates = [d for d in (built.provenance.as_of, last if rate.note is None else None) if d is not None]
-        return ProductMarket(
-            underlyings=underlyings, rate=rate,
-            inputs=MarketInputs(tickers=[u.ticker for u in underlyings], vols=[u.vol252 / 100 for u in underlyings],
-                                dividends=[u.dividend_yield / 100 for u in underlyings], correlation=matrix,
-                                rate=math.log(1 + rate.rate / 100)),
-            provenance=Provenance(sources=sources, as_of=min(dates, default=None),
-                                  stale=built.provenance.stale or (rate.note is None and not self._fresh(last))))

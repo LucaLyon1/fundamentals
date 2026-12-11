@@ -975,11 +975,12 @@ def test_basket_addition_beyond_ten_is_refused(make_client):
 def test_reading_schemas_stay_within_the_api_grammar():
     # Les tests rejouent les lectures sans l'API : ce garde-fou borne la taille de chaque schéma envoyé. Un schéma
     # unique de 46 propriétés était refusé (« compiled grammar is too large », 7 décembre 2026) ; le plus gros des
-    # trois validés contre l'API en compte 21 (`ProductReading` avec `details`, 9 décembre 2026).
+    # trois validés contre l'API en compte 21 (`ProductReading` avec `details`, 9 décembre 2026). La fréquence de la
+    # dégressivité (add-product-builder, 11 décembre 2026) le porte à 22, non revalidé contre l'API : Terminal en pause.
     from anthropic.lib._parse._transform import transform_schema
 
     from app.terminal_service import CanvasReading, ProductReading, ScreenReading
     for model in (CanvasReading, ScreenReading, ProductReading):
         schema = transform_schema(model)
         count = len(schema["properties"]) + sum(len(d.get("properties", {})) for d in schema.get("$defs", {}).values())
-        assert count <= 21, (model.__name__, count)
+        assert count <= 22, (model.__name__, count)

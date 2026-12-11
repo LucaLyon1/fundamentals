@@ -3,14 +3,21 @@ import { useSyncExternalStore } from 'react'
 /**
  * Écrans : les onglets d'un indice, Dashboard (`/`), Secteurs (`/secteurs`) et Calendrier corporate
  * (`/calendrier`), l'onglet Screener (`/screener`), sur tous les marchés, les onglets Macro (`/macro`) et News
- * (`/news`), et la page d'une valeur (`/valeur/{ticker}`). Tout autre chemin mène au Dashboard, `/terminal` compris :
- * le Terminal est en pause (spec ai-terminal).
+ * (`/news`), l'onglet Structuration (`/structuration` et ses sous-onglets) et la page d'une valeur (`/valeur/{ticker}`).
+ * Tout autre chemin mène au Dashboard, `/terminal` compris : le Terminal est en pause (spec ai-terminal).
  */
 export type Route =
   | { name: 'table' } | { name: 'screener' } | { name: 'sectors' } | { name: 'calendar' } | { name: 'macro' }
-  | { name: 'news' } | { name: 'stock'; ticker: string }
+  | { name: 'news' } | { name: 'structuring'; sub: StructuringTab } | { name: 'stock'; ticker: string }
 export type TabRoute = Exclude<Route, { name: 'stock' }>
-export type IndexTabRoute = Exclude<TabRoute, { name: 'screener' } | { name: 'macro' } | { name: 'news' }>
+export type IndexTabRoute = Exclude<
+  TabRoute, { name: 'screener' } | { name: 'macro' } | { name: 'news' } | { name: 'structuring' }>
+
+/** Sous-onglets de Structuration (spec product-builder), dans l'ordre de leur navigation. */
+export const STRUCTURING_TABS = [
+  { id: 'product', path: '/structuration', label: 'Produit' },
+] as const
+export type StructuringTab = (typeof STRUCTURING_TABS)[number]['id']
 
 /** Onglets, dans l'ordre de la navigation (spec index-tabs). */
 export const TABS: { route: TabRoute['name']; path: string; label: string }[] = [
@@ -20,6 +27,7 @@ export const TABS: { route: TabRoute['name']; path: string; label: string }[] = 
   { route: 'calendar', path: '/calendrier', label: 'Calendrier corporate' },
   { route: 'macro', path: '/macro', label: 'Macro' },
   { route: 'news', path: '/news', label: 'News' },
+  { route: 'structuring', path: '/structuration', label: 'Structuration' },
 ]
 
 /** Un des onglets : cible du lien de retour de la page d'une valeur. */
@@ -38,6 +46,7 @@ const CALENDAR_PATH = /^\/calendrier\/?$/
 const SCREENER_PATH = /^\/screener\/?$/
 const MACRO_PATH = /^\/macro\/?$/
 const NEWS_PATH = /^\/news\/?$/
+const STRUCTURING_PATH = /^\/structuration(?:\/([^/]*))?\/?$/
 
 export function parseRoute(pathname: string): Route {
   if (SECTORS_PATH.test(pathname)) return { name: 'sectors' }
@@ -45,6 +54,12 @@ export function parseRoute(pathname: string): Route {
   if (SCREENER_PATH.test(pathname)) return { name: 'screener' }
   if (MACRO_PATH.test(pathname)) return { name: 'macro' }
   if (NEWS_PATH.test(pathname)) return { name: 'news' }
+  const structuring = STRUCTURING_PATH.exec(pathname)
+  if (structuring) {
+    // Sous-onglet inconnu : Produit.
+    const sub = STRUCTURING_TABS.find((t) => t.path === `/structuration/${structuring[1]}`)?.id ?? 'product'
+    return { name: 'structuring', sub }
+  }
   const match = STOCK_PATH.exec(pathname)
   if (!match) return { name: 'table' }
   try {

@@ -26,9 +26,13 @@ from app.markets import MARKETS, Index, Universe, find_market, load_universe
 from app.models import (
     IndexCalendarOut, IndexOut, IndexSectorsOut, IndexStocksOut, MarketNewsItemOut, MarketNewsOut, MarketOut,
     NewsCategory, NewsTickerOut, RecommendationLabel, RevisionsOut, StockPageOut, StockSnapshot, DeepCoverageOut, EconomyGroupOut, MacroOut, MarketGroupOut, ValuationGroupOut,
-    ScreenerOut, ScreenerQuery, TerminalStreamRequest, UniverseOut, UniverseStatusOut,
+    ScreenerOut, ScreenerQuery, SearchResultOut, TerminalStreamRequest, UniverseOut, UniverseStatusOut,
 )
+from app.basket_data import BasketData
 from app.news import NewsFetcher
+from app.product_service import (
+    ProductConfigOut, ProductPriceIn, ProductPriceOut, ProductService, field_errors, product_config,
+)
 from app.revisions import month_score_change_pct, vote_changes
 from app.refresh import MacroRefresher, MarketNewsRefresher, Refresher, UniverseRefresher, utcnow
 from app.screener import screen, screener_rows, sort_rows
@@ -38,6 +42,7 @@ from app.sorting import SortKey, SortOrder, sort_stocks
 from app.summary import index_summary
 from app.terminal_service import TerminalService, sse
 from app.terminal_tools import TerminalTools
+from app.ticker_search import SearchUnavailable, TickerSearch
 from app.terminal_ui import (
     TerminalStatusOut, TerminalViewIn, TerminalViewOut, TerminalViewPatch, TerminalViewSummaryOut, dump_card,
 )
@@ -96,6 +101,8 @@ def create_app(
     market_news_refresher: MarketNewsRefresher | None = None,
     ai_settings: AISettings | None = None,
     terminal: TerminalService | None = None,
+    ticker_search: TickerSearch | None = None,
+    products: ProductService | None = None,
 ) -> FastAPI:
     universe = universe or load_universe()
     cache = cache or Cache()
@@ -105,6 +112,8 @@ def create_app(
     macro_refresher = macro_refresher or MacroRefresher(cache)
     market_news_refresher = market_news_refresher or MarketNewsRefresher(universe, cache)
     ai_settings = ai_settings or AISettings.from_env()
+    ticker_search = ticker_search or TickerSearch(cache, {c.ticker for _, c in universe_members(universe)})
+    products = products or ProductService(BasketData(universe, cache, clock=clock))
     if terminal is None:
         terminal = TerminalService(
             TerminalTools(universe, cache, refresher, clock=clock),
@@ -300,6 +309,27 @@ def create_app(
             ),
             stocks=matched[query.offset:query.offset + query.limit],
         )
+
+    @app.get("/api/search", response_model=list[SearchResultOut])
+    def search(q: str = Query("", max_length=100)) -> list[SearchResultOut]:
+        """Actions trouvées par Yahoo Finance (spec ticker-search) ; 503 si Yahoo ne répond pas."""
+        try:
+            return ticker_search.search(q)
+        except SearchUnavailable:
+            raise HTTPException(status_code=503, detail="Recherche indisponible, réessayez")
+
+    @app.get("/api/products/config", response_model=ProductConfigOut)
+    def products_config() -> ProductConfigOut:
+        """Bornes et défauts des paramètres du formulaire de l'onglet Structuration (spec product-builder)."""
+        return product_config()
+
+    @app.post("/api/products/price", response_model=ProductPriceOut)
+    def products_price(request: ProductPriceIn) -> ProductPriceOut:
+        """Coupon au pair, valeur au coupon saisi et échéancier d'un produit ; 422 qui nomme les champs en cause."""
+        errors = field_errors(request.params)
+        if errors:
+            raise HTTPException(status_code=422, detail=[e.model_dump(by_alias=True) for e in errors])
+        return products.price(request)
 
     @app.get("/api/macro", response_model=MacroOut)
     def macro() -> MacroOut:
