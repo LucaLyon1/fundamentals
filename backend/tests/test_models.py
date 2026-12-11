@@ -5,9 +5,9 @@ from app.summary import index_summary
 
 SPEC_FIELDS = {
     "ticker", "name", "sector", "currency", "financialCurrency", "indices",
-    "pe", "eps", "peg", "marketCap",
+    "pe", "eps", "peg", "evToEbitda", "priceToCf", "marketCap",
     "dividendYield", "exDividendDate",
-    "recommendationScore", "recommendationLabel", "analystCount", "recommendationBreakdown",
+    "recommendationScore", "recommendationLabel", "analystCount", "recommendationBreakdown", "recommendationScoreChangePct",
     "targetPrice", "lastClose", "lastCloseDate", "dayChange", "dayChangePct", "upside", "upsidePct",
     "vol10", "vol20", "vol30", "vol50",
     "nextEarningsDate",

@@ -49,6 +49,8 @@ class StockSnapshot(ApiModel):
     pe: float | None = None
     eps: float | None = None
     peg: float | None = None
+    ev_to_ebitda: float | None = None  # valeur d'entreprise / EBITDA, ratio de Yahoo
+    price_to_cf: float | None = None  # capitalisation / flux de trésorerie opérationnel, en euros si les devises diffèrent
     market_cap: float | None = None
     # Dividende
     dividend_yield: float | None = None
@@ -58,6 +60,9 @@ class StockSnapshot(ApiModel):
     recommendation_label: RecommendationLabel | None = None
     analyst_count: int | None = None
     recommendation_breakdown: Breakdown | None = None
+    # Variation relative du score depuis -1m, en % ; négative = amélioration (spec analyst-revisions).
+    # Calculée à la lecture (liste d'un indice) sur les votes en cache ; jamais écrite dans la fiche.
+    recommendation_score_change_pct: float | None = None
     # Prix
     target_price: float | None = None
     last_close: float | None = None

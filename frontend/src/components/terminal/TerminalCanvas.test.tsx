@@ -2,7 +2,8 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import {
-  basketCard, dropScreenCard, fundamentalsCard, kpiCard, payoffCard, productSummaryCard, thesisCard, visualCard,
+  basketCard, dropScreenCard, fundamentalsCard, kpiCard, payoffCard, productSummaryCard, stressCard, termSheetCard,
+  thesisCard, visualCard,
 } from '../../terminal-test-utils'
 import { TerminalCanvas } from './TerminalCanvas'
 
@@ -19,15 +20,23 @@ describe('canvas du Terminal', () => {
     expect(titles.slice(0, 2)).toEqual([dropScreenCard().title, fundamentalsCard().title])
   })
 
-  it('Groupe « Produit » : sous « Valeurs », au-dessus de « Synthèse IA »', () => {
-    const cards = [thesisCard(), payoffCard(), productSummaryCard(), basketCard()]
+  it('Groupe « Produit » : sous « Valeurs », au-dessus de « Synthèse IA », la term sheet en tête', () => {
+    const cards = [thesisCard(), payoffCard(), stressCard(), termSheetCard(), basketCard()]
     render(<TerminalCanvas cards={cards} currentIds={cards.map((c) => c.id)} pruning={[]} skeletons={0}
       onTogglePin={noop} onRemove={noop} />)
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent))
-      .toEqual(['Valeurs 1', 'Produit 2', 'Synthèse IA 1'])
+      .toEqual(['Valeurs 1', 'Produit 3', 'Synthèse IA 1'])
     const product = screen.getByRole('region', { name: /Produit/ })
     expect([...product.querySelectorAll('article h3')].map((h) => h.textContent))
-      .toEqual(['Le produit en clair', payoffCard().title])
+      .toEqual([termSheetCard().title, payoffCard().title, stressCard().title])
+  })
+
+  it('Carte en clair dans le groupe : la dernière du groupe « Produit »', () => {
+    const cards = [productSummaryCard(), payoffCard(), termSheetCard()]
+    render(<TerminalCanvas cards={cards} currentIds={cards.map((c) => c.id)} pruning={[]} skeletons={0}
+      onTogglePin={noop} onRemove={noop} />)
+    const product = screen.getByRole('region', { name: /Produit/ })
+    expect([...product.querySelectorAll('article h3')].map((h) => h.textContent).at(-1)).toBe('Le produit en clair')
   })
 
   it('un visuel en construction occupe la tête de « Données vérifiées », avant les faits du tour', () => {

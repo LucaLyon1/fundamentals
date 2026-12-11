@@ -55,11 +55,15 @@ L'en-tête SHALL afficher le nom (titre d'écran, 24 px), le ticker en micro, le
 - **THEN** l'en-tête montre « Apple Inc. », « AAPL », « Technology », « 355,58 USD », « ▲ +0,4 % » et « Clôture du 25 nov 26 »
 
 ### Requirement: Indicateurs de la valeur
-La page SHALL reprendre, groupés par famille, les indicateurs du tableau, dans l'ordre de ses familles : Cap. ; PER, EPS, PEG ; Consensus, Objectif, Potentiel ; volatilités 10, 30 et 50 j ; DIV%, EX-DIV ; Résultats. Formats, précision, cellule de consensus, valeurs absentes et échelle de couleur sont ceux du tableau. Les montants sont suivis du code de la devise de la valeur.
+La page SHALL reprendre, groupés par famille, les indicateurs du tableau, dans cet ordre : Marché (Cap., DIV%, EX-DIV, Résultats) ; Valorisation (PER, EPS, PEG) ; Analystes (Consensus, Objectif, Potentiel) ; Volatilité (10, 30 et 50 j). Formats, précision, cellule de consensus, valeurs absentes et échelle de couleur sont ceux du tableau. Les montants sont suivis du code de la devise de la valeur.
 
 #### Scenario: Indicateurs colorés
 - **WHEN** la page d'une valeur au PEG de 0,8 est affichée
 - **THEN** son PEG s'affiche « 0,8 » dans le cran « très favorable »
+
+#### Scenario: Dividende et agenda dans la famille Marché
+- **WHEN** la page d'une valeur est affichée
+- **THEN** la famille Marché liste Cap., DIV%, EX-DIV puis Résultats, et ni famille Dividende ni famille Agenda n'est affichée
 
 ### Requirement: Graphique de cours
 La page SHALL tracer les clôtures de `history` en une ligne de 2 px, avec un lavis à 10 % dessous. La ligne est verte Hausse `#4CCB8A` si la dernière clôture est supérieure ou égale à la première, rouge Baisse `#F26B5E` sinon. Le titre du graphique indique la variation sur la période, par exemple « +12,4 % sur 6 mois ».
@@ -97,15 +101,8 @@ La section Consensus SHALL afficher, pour chaque mois de `consensusTrend`, une b
 - **WHEN** `consensusTrend` contient 4 mois
 - **THEN** la section affiche 4 barres, de « −3 mois » à « Mois en cours »
 
-### Requirement: Fourchette des objectifs
-La section Consensus SHALL représenter `targetRange` sur un axe horizontal allant de l'objectif bas à l'objectif haut, avec un repère pour l'objectif moyen et un pour la dernière clôture, chacun étiqueté de sa valeur. Si la fourchette est incomplète, elle n'est pas tracée et les valeurs connues sont listées.
-
-#### Scenario: Clôture dans la fourchette
-- **WHEN** `targetRange` vaut 250 / 345,63 / 355 / 425 et la clôture 355,58
-- **THEN** l'axe va de 250 à 425, avec un repère « Objectif moyen 345,63 » et un repère « Clôture 355,58 »
-
 ### Requirement: Données approfondies
-La section Données approfondies SHALL afficher les champs de `details`, groupés en Croissance (CA, bénéfices), Rentabilité (marges brute, opérationnelle, nette ; ROE), Bilan (CA total, dette, trésorerie, dette / fonds propres, free cash flow) et Risque (bêta, plus haut et plus bas 52 semaines). Les montants s'affichent en milliards, à 1 décimale, avec le code de la devise des comptes.
+La section Données approfondies SHALL afficher les champs de `details`, groupés dans cet ordre : Bilan (CA total, dette, trésorerie, dette / fonds propres, free cash flow), Rentabilité (marges brute, opérationnelle, nette ; ROE), Croissance (CA, bénéfices) et Risque (bêta, plus haut et plus bas 52 semaines). Les montants s'affichent en milliards, à 1 décimale, avec le code de la devise des comptes.
 
 #### Scenario: Données affichées
 - **WHEN** `details.totalRevenue` vaut 478 834 000 000 et la devise des comptes est USD
@@ -114,6 +111,10 @@ La section Données approfondies SHALL afficher les champs de `details`, groupé
 #### Scenario: Données indisponibles
 - **WHEN** `details` vaut `null`
 - **THEN** la section affiche « Données indisponibles jusqu'au prochain rafraîchissement du marché »
+
+#### Scenario: Ordre des groupes
+- **WHEN** la section Données approfondies est affichée
+- **THEN** ses groupes se suivent dans l'ordre Bilan, Rentabilité, Croissance, Risque
 
 ### Requirement: Seuils de la croissance et des marges
 La croissance du CA et des bénéfices, la marge opérationnelle, la marge nette et le ROE SHALL être colorés selon ces seuils (en %). La marge brute n'est pas colorée.
@@ -149,7 +150,7 @@ La dette / fonds propres, le free cash flow et le bêta SHALL être colorés ain
 - **THEN** il s'affiche dans le cran « très défavorable »
 
 ### Requirement: Actualités
-La section Actualités SHALL lister `news.items`. Chaque article montre son titre en lien (nouvel onglet, `rel="noopener noreferrer"`), sa source, sa date et heure locales (« JJ mmm AA HH:MM ») et son résumé tronqué à deux lignes. Pendant une récupération, la section indique « Chargement des actualités… ». Sans article, elle indique « Aucune actualité récente ».
+La section Actualités SHALL lister les cinq premiers articles de `news.items`, dans l'ordre servi. Chaque article montre son titre en lien (nouvel onglet, `rel="noopener noreferrer"`), sa source, sa date et heure locales (« JJ mmm AA HH:MM ») et son résumé tronqué à deux lignes. Pendant une récupération, la section indique « Chargement des actualités… ». Sans article, elle indique « Aucune actualité récente ».
 
 #### Scenario: Article
 - **WHEN** `news.items` contient un article de « Yahoo Finance » publié le 2026-11-27 à 13:41 UTC
@@ -158,6 +159,10 @@ La section Actualités SHALL lister `news.items`. Chaque article montre son titr
 #### Scenario: Liste vide
 - **WHEN** `news.items` est vide et `news.refreshing` vaut `false`
 - **THEN** la section indique « Aucune actualité récente »
+
+#### Scenario: Plus de cinq articles
+- **WHEN** `news.items` contient huit articles
+- **THEN** la section n'affiche que les cinq premiers
 
 ### Requirement: Chargement de la page
 Tant que la dernière réponse a `refreshing` = `true` ou `news.refreshing` = `true`, la page SHALL redemander l'endpoint de la valeur toutes les 2,5 s, et mettre à jour ses sections. L'interrogation s'arrête quand les deux valent `false`, ou quand l'utilisateur quitte la page.

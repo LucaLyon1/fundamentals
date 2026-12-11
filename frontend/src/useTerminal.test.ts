@@ -2,9 +2,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseSseBlock, streamTerminal } from './api'
 import {
-  basketCard, dropScreenCard, fundamentalsCard, kpiCard, macroCard, payoffCard, productSummaryCard, thesisCard, visualCard,
+  basketCard, dropScreenCard, fundamentalsCard, kpiCard, macroCard, payoffCard, productSummaryCard, stressCard,
+  termSheetCard, thesisCard, visualCard,
 } from './terminal-test-utils'
-import type { TerminalCard, TerminalEvent } from './terminalTypes'
+import type { TerminalEvent } from './terminalTypes'
 import { applyEvent, EMPTY_TERMINAL, groupCards, newTurn, type TerminalState } from './useTerminal'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -44,12 +45,12 @@ describe('applyEvent', () => {
     })
   })
 
-  it('groupe « Produit » : le produit en clair puis son payoff ; les détails restent des faits', () => {
-    const stress = { ...payoffCard(), id: 'product-x-stress', type: 'ScenarioStressCard' } as unknown as TerminalCard
-    const cards = [thesisCard(), payoffCard(), stress, productSummaryCard()]
+  it('groupe « Produit » : term sheet en tête, stress compris, carte en clair en dernier', () => {
+    const cards = [thesisCard(), productSummaryCard(), payoffCard(), stressCard(), termSheetCard(), kpiCard()]
     const groups = groupCards(cards, null)
-    expect(groups.product.map((c) => c.type)).toEqual(['ProductSummaryCard', 'PayoffDiagramCard'])
-    expect(groups.facts.map((c) => c.id)).toEqual(['product-x-stress'])
+    expect(groups.product.map((c) => c.type)).toEqual(
+      ['TermSheetCard', 'PayoffDiagramCard', 'ScenarioStressCard', 'ProductSummaryCard'])
+    expect(groups.facts.map((c) => c.id)).toEqual(['kpi-msft'])
   })
 
   it('groupe « Valeurs » : screening, panier, puis fondamentaux, quel que soit l’ordre d’arrivée', () => {

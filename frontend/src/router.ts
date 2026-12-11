@@ -2,14 +2,15 @@ import { useSyncExternalStore } from 'react'
 
 /**
  * Écrans : les onglets d'un indice, Dashboard (`/`), Secteurs (`/secteurs`) et Calendrier corporate
- * (`/calendrier`), l'onglet Screener (`/screener`), sur tous les marchés, les onglets Macro (`/macro`), News (`/news`)
- * et Terminal (`/terminal`), et la page d'une valeur (`/valeur/{ticker}`). Tout autre chemin mène au Dashboard.
+ * (`/calendrier`), l'onglet Screener (`/screener`), sur tous les marchés, les onglets Macro (`/macro`) et News
+ * (`/news`), et la page d'une valeur (`/valeur/{ticker}`). Tout autre chemin mène au Dashboard, `/terminal` compris :
+ * le Terminal est en pause (spec ai-terminal).
  */
 export type Route =
   | { name: 'table' } | { name: 'screener' } | { name: 'sectors' } | { name: 'calendar' } | { name: 'macro' }
-  | { name: 'news' } | { name: 'terminal' } | { name: 'stock'; ticker: string }
+  | { name: 'news' } | { name: 'stock'; ticker: string }
 export type TabRoute = Exclude<Route, { name: 'stock' }>
-export type IndexTabRoute = Exclude<TabRoute, { name: 'screener' } | { name: 'macro' } | { name: 'news' } | { name: 'terminal' }>
+export type IndexTabRoute = Exclude<TabRoute, { name: 'screener' } | { name: 'macro' } | { name: 'news' }>
 
 /** Onglets, dans l'ordre de la navigation (spec index-tabs). */
 export const TABS: { route: TabRoute['name']; path: string; label: string }[] = [
@@ -19,7 +20,6 @@ export const TABS: { route: TabRoute['name']; path: string; label: string }[] = 
   { route: 'calendar', path: '/calendrier', label: 'Calendrier corporate' },
   { route: 'macro', path: '/macro', label: 'Macro' },
   { route: 'news', path: '/news', label: 'News' },
-  { route: 'terminal', path: '/terminal', label: 'Terminal' },
 ]
 
 /** Un des onglets : cible du lien de retour de la page d'une valeur. */
@@ -38,7 +38,6 @@ const CALENDAR_PATH = /^\/calendrier\/?$/
 const SCREENER_PATH = /^\/screener\/?$/
 const MACRO_PATH = /^\/macro\/?$/
 const NEWS_PATH = /^\/news\/?$/
-const TERMINAL_PATH = /^\/terminal\/?$/
 
 export function parseRoute(pathname: string): Route {
   if (SECTORS_PATH.test(pathname)) return { name: 'sectors' }
@@ -46,7 +45,6 @@ export function parseRoute(pathname: string): Route {
   if (SCREENER_PATH.test(pathname)) return { name: 'screener' }
   if (MACRO_PATH.test(pathname)) return { name: 'macro' }
   if (NEWS_PATH.test(pathname)) return { name: 'news' }
-  if (TERMINAL_PATH.test(pathname)) return { name: 'terminal' }
   const match = STOCK_PATH.exec(pathname)
   if (!match) return { name: 'table' }
   try {

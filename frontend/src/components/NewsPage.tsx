@@ -298,13 +298,15 @@ function NewsCard({
             {item.tickers.map((quote) => <TickerChip key={quote.ticker} quote={quote} />)}
           </div>
         ) : <span />}
-        <button
-          type="button"
-          className="news-terminal-btn"
-          onClick={() => onAnalyzeInTerminal?.(item)}
-        >
-          Analyze in Terminal
-        </button>
+        {onAnalyzeInTerminal && (
+          <button
+            type="button"
+            className="news-terminal-btn"
+            onClick={() => onAnalyzeInTerminal(item)}
+          >
+            Analyze in Terminal
+          </button>
+        )}
       </div>
     </li>
   )

@@ -8,6 +8,8 @@ export type Tone = 'very-good' | 'good' | 'neutral' | 'bad' | 'very-bad'
 /** Bornes basses des crans favorable, neutre, défavorable et très défavorable (ratio « plus bas = mieux »). */
 export const PE_BANDS = [12, 18, 25, 40] as const
 export const PEG_BANDS = [1, 1.5, 2, 3] as const
+export const EV_EBITDA_BANDS = [6, 10, 14, 20] as const
+export const P_CF_BANDS = [8, 12, 20, 30] as const
 /** Potentiel (%) : très favorable dès 20, favorable dès 5, défavorable à −5, très défavorable à −20. */
 export const UPSIDE_BANDS = { veryGood: 20, good: 5, bad: -5, veryBad: -20 } as const
 
@@ -24,6 +26,8 @@ function lowerIsBetter(v: number | null, [good, neutral, bad, veryBad]: readonly
 
 export const peTone = (v: number | null) => lowerIsBetter(v, PE_BANDS)
 export const pegTone = (v: number | null) => lowerIsBetter(v, PEG_BANDS)
+export const evToEbitdaTone = (v: number | null) => lowerIsBetter(v, EV_EBITDA_BANDS)
+export const priceToCfTone = (v: number | null) => lowerIsBetter(v, P_CF_BANDS)
 
 export function epsTone(v: number | null): Tone | null {
   if (v == null) return null

@@ -32,8 +32,7 @@ export function TerminalPage({ terminal }: { terminal: TerminalHandle }) {
   const question = lastUser >= 0 ? state.messages[lastUser].content : null
   const answer = state.messages.slice(split).findLast((m) => m.role === 'assistant')?.content ?? null
   const { submit } = terminal
-  const actions = useMemo<TerminalActions>(
-    () => ({ submit: (text) => void submit(text), running, cards: state.cards }), [submit, running, state.cards])
+  const actions = useMemo<TerminalActions>(() => ({ submit: (text) => void submit(text), running }), [submit, running])
 
   const send = (e?: FormEvent) => {
     e?.preventDefault()

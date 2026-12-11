@@ -42,11 +42,11 @@ async function chooseIndex(market: string, index: string) {
 }
 
 describe('onglet Macro', () => {
-  it('ouverture directe de /macro : sept onglets, Macro courant', async () => {
+  it('ouverture directe de /macro : six onglets, Macro courant', async () => {
     openAt('/macro')
     await waitFor(() => expect(nav()).toBeInTheDocument())
     expect(within(nav()).getAllByRole('link').map((l) => l.textContent))
-      .toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News', 'Terminal'])
+      .toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News'])
     expect(tab('Macro')).toHaveAttribute('aria-current', 'page')
     expect(tab('Macro')).toHaveAttribute('href', '/macro')
   })

@@ -1,7 +1,7 @@
 /** Phrases de la carte « Le produit en clair » (spec product-structurer) : fonctions pures, une par question et par
  * mécanisme, à partir des faits du produit. Aucun chiffre n'est calculé ici, sauf l'arrondi d'affichage. */
 import { formatNumber, formatPercent } from './format'
-import type { Archetype, BasketMode, CardType, ObservationFrequency, ProductSummaryCard, TerminalCard } from './terminalTypes'
+import type { Archetype, BasketMode, ObservationFrequency, ProductSummaryCard } from './terminalTypes'
 
 const NBSP = ' '
 
@@ -197,25 +197,4 @@ export function markTerms(texts: string[], terms: string[]): Part[][] {
     if (rest) parts.push(rest)
     return parts
   })
-}
-
-/** Boutons de détail (spec product-structurer, « Boutons de détail ») : carte ajoutée et demande envoyée telle quelle. */
-const DETAILS: { label: string; type: CardType; prompt: string }[] = [
-  { label: 'Term sheet', type: 'TermSheetCard', prompt: 'Montre la term sheet de ce produit' },
-  { label: 'Panier', type: 'BasketCard', prompt: 'Montre le panier de ce produit' },
-  { label: 'Stress test', type: 'ScenarioStressCard', prompt: 'Montre le stress test de ce produit' },
-  { label: 'Backtest', type: 'BacktestCard', prompt: 'Montre le backtest de ce produit' },
-  { label: 'Grille des coupons', type: 'PricingGridCard', prompt: 'Montre la grille des coupons de ce produit' },
-  { label: 'Sensibilités', type: 'SensitivityCard', prompt: 'Montre les sensibilités de ce produit' },
-]
-
-/** Détails du produit absents du canvas ; Panier seulement avec un panier, Backtest seulement s'il existe. */
-export function detailButtons(card: ProductSummaryCard, canvas: TerminalCard[]): { label: string; prompt: string }[] {
-  const shown = (type: CardType) => canvas.some((c) => c.type === type && (type === 'BasketCard'
-    ? card.basketId != null && 'basketId' in c && c.basketId === card.basketId
-    : 'productId' in c && c.productId === card.productId))
-  return DETAILS
-    .filter((d) => (d.type !== 'BasketCard' || card.basketId != null) && (d.type !== 'BacktestCard' || card.backtest))
-    .filter((d) => !shown(d.type))
-    .map(({ label, prompt }) => ({ label, prompt }))
 }

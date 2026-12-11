@@ -112,11 +112,9 @@ def test_failure_is_reported_not_raised():
     assert result.output is None and result.error == "Le modèle a décliné cette demande."
 
 
-def test_structurer_writes_for_a_non_specialist():
-    # Spec product-structurer, « Avis du Structureur en clair » : verdict, un risque, deux points dont la variante,
-    # mots courants.
+def test_structurer_writes_for_a_structurer():
+    # Spec product-structurer, « Spécialiste Structureur » : avis d'expert à expert, sans consigne de vulgarisation.
     system = AGENTS["structurer"].system
-    assert "investisseur qui n'est pas structureur" in AGENTS["structurer"].identity
-    for rule in ("ton verdict en une phrase", "un seul risque", "deux points au plus", "une variante à tester",
-                 "« la moins performante des valeurs » plutôt que « worst-of »"):
-        assert rule in system, rule
+    assert "comme tu le ferais avant de le proposer à un client" in AGENTS["structurer"].identity
+    assert "investisseur qui n'est pas structureur" not in system and "un seul risque" not in system
+    assert "Points : le verdict sur l'équilibre coupon / risque" in system

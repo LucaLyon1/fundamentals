@@ -11,7 +11,7 @@ import { structuringPrompt, TerminalActionsContext } from './structuring'
 function renderWithTerminal(card: TerminalCard, running = false) {
   const submit = vi.fn()
   render(
-    <TerminalActionsContext.Provider value={{ submit, running, cards: [] }}>
+    <TerminalActionsContext.Provider value={{ submit, running }}>
       <GenUIRenderer card={card} />
     </TerminalActionsContext.Provider>,
   )

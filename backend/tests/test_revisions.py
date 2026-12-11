@@ -1,6 +1,8 @@
 """Révisions des analystes (spec analyst-revisions) : variation et score des votes."""
+import pytest
+
 from app.models import ConsensusMonth
-from app.revisions import vote_changes
+from app.revisions import month_score_change_pct, vote_changes
 
 
 def month(period, sb, b, h, s, ss):
@@ -33,3 +35,16 @@ def test_month_without_votes():
                                 month("0m", 10, 20, 8, 1, 0)])
     assert change.since == "-3m" and change.score_from is None and change.score_change is None
     assert change.score_to == 2.00
+
+
+# --- Variation du score sur un mois (colonne Consensus du tableau) -----------------
+
+def test_month_score_change_pct():
+    trend = [month("-3m", 5, 20, 10, 1, 0), month("-1m", 8, 20, 10, 1, 0), month("0m", 10, 20, 8, 1, 0)]
+    assert month_score_change_pct(trend) == pytest.approx(-0.10 / 2.10 * 100)
+
+
+def test_month_score_change_pct_unavailable():
+    assert month_score_change_pct(None) is None
+    assert month_score_change_pct([month("-3m", 5, 20, 10, 1, 0), month("0m", 10, 20, 8, 1, 0)]) is None
+    assert month_score_change_pct([month("-1m", 0, 0, 0, 0, 0), month("0m", 10, 20, 8, 1, 0)]) is None

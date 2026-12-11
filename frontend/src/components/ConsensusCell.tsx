@@ -1,6 +1,6 @@
 import type { Breakdown, RecommendationLabel, Stock } from '../api'
 import { groupVotes } from '../consensus'
-import { formatNumber } from '../format'
+import { formatNumber, formatPercent } from '../format'
 
 /** Score moyen des analystes (1 à 5) : 1 décimale, dans le tableau comme dans la synthèse. */
 export const SCORE_DECIMALS = 1
@@ -27,7 +27,17 @@ export function ConsensusBar({ breakdown, width }: { breakdown: Breakdown; width
   )
 }
 
-/** Barre, libellé en pastille colorée selon le cran, score moyen de 1 à 5. */
+/** Variation du score sur un mois : le score baisse quand l'avis s'améliore, donc négatif en vert. */
+function ScoreChange({ pct }: { pct: number }) {
+  const tone = pct < 0 ? 'good' : pct > 0 ? 'bad' : null
+  return (
+    <span className={`num score-change${tone ? ` tone-${tone}` : ''}`} title="Variation du score sur un mois">
+      {formatPercent(pct, 1, true)}
+    </span>
+  )
+}
+
+/** Barre, libellé en pastille colorée selon le cran, score moyen de 1 à 5 et sa variation sur un mois. */
 export function ConsensusCell({ stock }: { stock: Stock }) {
   const label = stock.recommendationLabel
   if (!label) return null
@@ -37,6 +47,7 @@ export function ConsensusCell({ stock }: { stock: Stock }) {
       {stock.recommendationBreakdown && <ConsensusBar breakdown={stock.recommendationBreakdown} />}
       <span className={`consensus-label cons-pill cons-${label}`}>{CONSENSUS_LABELS[label]}</span>
       {stock.recommendationScore != null && <span className="num">{formatNumber(stock.recommendationScore, SCORE_DECIMALS)}</span>}
+      {stock.recommendationScoreChangePct != null && <ScoreChange pct={stock.recommendationScoreChangePct} />}
     </span>
   )
 }

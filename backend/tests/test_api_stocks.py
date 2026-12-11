@@ -1,6 +1,7 @@
 import time
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.cache import Cache
@@ -119,3 +120,18 @@ def test_progressive_visibility_during_cold_start(tmp_path, base_quote):
     assert sorted(statuses.values()) == ["ok", "ok", "unavailable"]
     fetch.release.set()
     wait_idle(refresher)
+
+
+def test_score_change_computed_from_cached_votes(tmp_path, base_quote):
+    """Variation du score sur un mois, calculée à la lecture sur les votes en cache (fixture AAPL : 2,51 → 2,49)."""
+    client, _, refresher = setup(tmp_path, FakeFetch(base_quote))
+    refresher.refresh_now("us")
+    stocks = get(client)["stocks"]
+    assert stocks and all(
+        s["recommendationScoreChangePct"] == pytest.approx((2.49 - 2.51) / 2.51 * 100) for s in stocks)
+
+
+def test_score_change_absent_without_cached_votes(tmp_path, base_quote):
+    client, cache, _ = setup(tmp_path, FakeFetch(base_quote))
+    seed(cache, timedelta(hours=1))  # fiches seules, sans données approfondies
+    assert all(s["recommendationScoreChangePct"] is None for s in get(client)["stocks"])

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  betaTone, debtToEquityTone, epsTone, fcfTone, growthTone, operatingMarginTone, peTone, pegTone, profitMarginTone,
-  roeTone, upsideTone,
+  betaTone, debtToEquityTone, epsTone, evToEbitdaTone, fcfTone, growthTone, operatingMarginTone, peTone, pegTone, priceToCfTone,
+  profitMarginTone, roeTone, upsideTone,
 } from './colorScale'
 
 describe('échelle de couleur', () => {
@@ -14,6 +14,15 @@ describe('échelle de couleur', () => {
     [0.8, 'very-good'], [1, 'good'], [1.49, 'good'], [1.5, 'neutral'], [2, 'bad'], [2.99, 'bad'],
     [3, 'very-bad'], [-1.2, 'very-bad'], [null, null],
   ])('PEG %s → %s', (v, tone) => expect(pegTone(v)).toBe(tone))
+
+  it.each([
+    [4, 'very-good'], [6, 'good'], [10, 'neutral'], [14, 'bad'], [19.9, 'bad'], [20, 'very-bad'],
+    [-2, 'very-bad'], [null, null],
+  ])('EV/EBITDA %s → %s', (v, tone) => expect(evToEbitdaTone(v)).toBe(tone))
+
+  it.each([
+    [6, 'very-good'], [8, 'good'], [12, 'neutral'], [20, 'bad'], [29.9, 'bad'], [30, 'very-bad'], [-12, 'very-bad'], [null, null],
+  ])('P/CF %s → %s', (v, tone) => expect(priceToCfTone(v)).toBe(tone))
 
   it.each([[-0.42, 'bad'], [0, 'neutral'], [3.5, 'neutral'], [null, null]])(
     'EPS %s → %s', (v, tone) => expect(epsTone(v)).toBe(tone))

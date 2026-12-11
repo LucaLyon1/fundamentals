@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { SortKey, SortOrder, Stock } from './api'
-import { epsTone, peTone, pegTone, upsideTone, type Tone } from './colorScale'
+import { epsTone, evToEbitdaTone, peTone, pegTone, priceToCfTone, upsideTone, type Tone } from './colorScale'
 import { ConsensusCell } from './components/ConsensusCell'
 import { DayChange } from './components/DayChange'
 import {
@@ -13,7 +13,7 @@ export type Family = 'Identité' | 'Marché' | 'Valorisation' | 'Analystes' | 'V
 
 export type ColumnId =
   | 'name' | 'sector' | 'lastClose' | 'dayChangePct' | 'marketCap' | 'vol10' | 'vol30' | 'vol50'
-  | 'pe' | 'eps' | 'peg' | 'dividendYield' | 'exDividendDate'
+  | 'pe' | 'eps' | 'peg' | 'evToEbitda' | 'priceToCf' | 'dividendYield' | 'exDividendDate'
   | 'consensus' | 'targetPrice' | 'upside' | 'nextEarningsDate'
 
 /** Devises de l'indice affiché : cotation (en-têtes Clôture, Objectif) et comptes (Cap., EPS). */
@@ -58,7 +58,13 @@ function amount(text: string | null, currency: string | null, reference: string)
   return code ? <>{text} <span className="micro">{code}</span></> : text
 }
 
-const quoteAmount = (v: number | null, s: Stock, ctx: CurrencyContext) =>
+/** Multiple de valorisation, suivi de « x » : « 12,0x ». */
+function multiple(v: number | null): string | null {
+  const text = formatNumber(v, 1)
+  return text == null ? null : `${text}x`
+}
+
+const quoteAmount =(v: number | null, s: Stock, ctx: CurrencyContext) =>
   amount(formatNumber(v, 2), s.currency, ctx.quote)
 
 /** Volatilité : non colorée ; le surtitre « Volatilité » porte le sens, l'en-tête la période. */
@@ -115,6 +121,14 @@ export const COLUMNS: Column[] = [
   {
     id: 'peg', family: 'Valorisation', header: 'PEG', align: 'right',
     render: (s) => formatNumber(s.peg, 1), sortKey: 'peg', tone: (s) => pegTone(s.peg),
+  },
+  {
+    id: 'evToEbitda', family: 'Valorisation', header: 'EV/EBITDA', align: 'right',
+    render: (s) => multiple(s.evToEbitda), sortKey: 'evToEbitda', tone: (s) => evToEbitdaTone(s.evToEbitda),
+  },
+  {
+    id: 'priceToCf', family: 'Valorisation', header: 'P/CF', align: 'right',
+    render: (s) => multiple(s.priceToCf), sortKey: 'priceToCf', tone: (s) => priceToCfTone(s.priceToCf),
   },
   {
     id: 'consensus', family: 'Analystes', header: 'Consensus', align: 'left',

@@ -31,9 +31,9 @@ export const MARKETS = markets as Market[]
 export function stock(overrides: Partial<Stock> = {}): Stock {
   return {
     ticker: 'AAA', name: 'Alpha Corp', sector: 'Technology', currency: 'USD', financialCurrency: 'USD',
-    indices: ['sp100'], pe: 20, eps: 5, peg: 1.5, marketCap: 1e11, dividendYield: 1.2,
+    indices: ['sp100'], pe: 20, eps: 5, peg: 1.5, evToEbitda: 12, priceToCf: 22, marketCap: 1e11, dividendYield: 1.2,
     exDividendDate: '2026-11-12', recommendationScore: 2.1, recommendationLabel: 'buy', analystCount: 10,
-    recommendationBreakdown: { strongBuy: 2, buy: 5, hold: 2, sell: 1, strongSell: 0 },
+    recommendationBreakdown: { strongBuy: 2, buy: 5, hold: 2, sell: 1, strongSell: 0 }, recommendationScoreChangePct: null,
     targetPrice: 120, lastClose: 100, lastCloseDate: '2026-11-26', dayChange: 0.5, dayChangePct: 0.5,
     upside: 20, upsidePct: 20,
     vol10: 20, vol20: 21, vol30: 22, vol50: 23, nextEarningsDate: '2027-01-28',

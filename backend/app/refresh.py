@@ -131,7 +131,7 @@ class Refresher:
     def _refresh_one(self, market: str, c: Constituent, previous: StockSnapshot | None) -> FetchOutcome:
         try:
             quote = self._fetch_with_retry(c.ticker)
-            snapshot = build_snapshot(c, quote, self.clock())
+            snapshot = build_snapshot(c, quote, self.clock(), self.cache.read_fx())
             details = build_details(quote)
         except Exception as exc:
             log.warning("Échec de récupération de %s : %r", c.ticker, exc)

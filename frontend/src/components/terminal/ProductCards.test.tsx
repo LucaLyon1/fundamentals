@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import fixture from '../../__fixtures__/product.json'
 import type {
-  PayoffDiagramCard, ProductSummaryCard, ScenarioStressCard, TermSheetCard, TerminalCard, ThesisSynthesisCard,
+  PayoffDiagramCard, ScenarioStressCard, TermSheetCard, ThesisSynthesisCard,
 } from '../../terminalTypes'
-import { basketCard, productSummaryCard } from '../../terminal-test-utils'
+import { productSummaryCard } from '../../terminal-test-utils'
 import { GenUIRenderer } from './GenUIRenderer'
 import { TerminalActionsContext } from './structuring'
 
@@ -164,54 +164,14 @@ describe('ProductSummaryCard', () => {
     expect(screen.getByText('Simulation indicative')).toBeInTheDocument()
     expect(screen.getByText(productSummaryCard().disclaimer)).toHaveClass('term-disclaimer')
   })
-})
 
-describe('Boutons de détail', () => {
-  function renderWithTerminal(card: ProductSummaryCard, canvas: TerminalCard[] = [card], running = false) {
-    const submit = vi.fn()
+  it('sans bouton de détail, même dans l’onglet Terminal : les cartes du produit sont déjà affichées', () => {
     render(
-      <TerminalActionsContext.Provider value={{ submit, running, cards: canvas }}>
-        <GenUIRenderer card={card} />
+      <TerminalActionsContext.Provider value={{ submit: vi.fn(), running: false }}>
+        <GenUIRenderer card={productSummaryCard()} />
       </TerminalActionsContext.Provider>,
     )
-    return submit
-  }
-  const buttons = () => within(screen.getByRole('group', { name: 'Détails du produit' }))
-    .getAllByRole('button').map((b) => b.textContent)
-  const backtest = { launches: 900, firstLaunch: '2008-01-07', lastLaunch: '2023-12-04', lossFrequency: 12,
-    earlyRecallFrequency: 71 }
-
-  it('Bouton Stress test : la demande part telle quelle', async () => {
-    const submit = renderWithTerminal(productSummaryCard({ backtest }))
-    expect(buttons()).toEqual(['Term sheet', 'Panier', 'Stress test', 'Backtest', 'Grille des coupons', 'Sensibilités'])
-    await userEvent.click(screen.getByRole('button', { name: 'Stress test' }))
-    expect(submit).toHaveBeenCalledWith('Montre le stress test de ce produit')
-  })
-
-  it('Détail déjà affiché : son bouton disparaît, pour ce produit seulement', () => {
-    const card = productSummaryCard({ backtest })
-    const shown = { ...PHOENIX[2], type: 'BacktestCard' } as unknown as TerminalCard
-    const other = { ...PHOENIX[0], productId: 'another-product' } as TerminalCard
-    const basket = basketCard({ basketId: card.basketId! })
-    renderWithTerminal(card, [card, shown, other, basket])
-    expect(buttons()).toEqual(['Term sheet', 'Stress test', 'Grille des coupons', 'Sensibilités'])
-  })
-
-  it('pas de Panier pour une valeur seule, pas de Backtest sans backtest', () => {
-    renderWithTerminal(productSummaryCard({ basketId: null }))
-    expect(buttons()).toEqual(['Term sheet', 'Stress test', 'Grille des coupons', 'Sensibilités'])
-  })
-
-  it('inactifs pendant un tour, absents hors de l’onglet Terminal', () => {
-    const card = productSummaryCard()
-    const { unmount } = render(
-      <TerminalActionsContext.Provider value={{ submit: vi.fn(), running: true, cards: [card] }}>
-        <GenUIRenderer card={card} />
-      </TerminalActionsContext.Provider>,
-    )
-    expect(screen.getByRole('button', { name: 'Stress test' })).toBeDisabled()
-    unmount()
-    render(<GenUIRenderer card={card} />)
     expect(screen.queryByRole('group', { name: 'Détails du produit' })).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
   })
 })

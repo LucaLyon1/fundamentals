@@ -1,13 +1,17 @@
-/** Onglet Terminal dans l'application complète (specs ai-terminal, index-tabs, index-navigation). */
+/**
+ * Terminal en pause (spec ai-terminal) : l'application n'y mène plus, mais le Terminal reste testé,
+ * rendu directement avec sa barre d'état, comme il l'était dans son onglet.
+ */
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
+import { useTerminal } from '../../useTerminal'
+import { TopBar } from '../TopBar'
+import { TerminalPage } from './TerminalPage'
 import macro from '../../__fixtures__/macro.json'
 import type { MarketNewsResponse } from '../../api'
-import {
-  MARKETS, mockApi, screenerStock, sectorStats, serveIndex, serveScreener, stock, stockPage,
-} from '../../test-utils'
+import { MARKETS, mockApi, screenerStock, serveScreener, stock, stockPage } from '../../test-utils'
 import {
   controlledStream, fundamentalsCard, kpiCard, macroCard, technicalOpinionCard, LAYA_DOWN, MISSING_ANTHROPIC, READY, sseResponse,
 } from '../../terminal-test-utils'
@@ -25,8 +29,21 @@ interface Server {
   extra?: Record<string, unknown>
 }
 
-function openAt(path: string, { status = READY, streams = [], extra = {} }: Server = {}) {
-  window.history.replaceState(null, '', path)
+/** Le Terminal tel que son onglet le montrait : barre d'état des moteurs, puis fil et canvas. */
+function TerminalHarness() {
+  const terminal = useTerminal(true)
+  const noop = () => {}
+  return (
+    <>
+      <TopBar markets={null} market={null} index={null} data={null} error={null}
+        onMarketChange={noop} onIndexChange={noop} onRetry={noop}
+        terminal={{ status: terminal.status, viewTitle: terminal.view?.title ?? null }} />
+      <TerminalPage terminal={terminal} />
+    </>
+  )
+}
+
+function openTerminal({ status = READY, streams = [], extra = {} }: Server = {}) {
   const requests: TerminalStreamRequest[] = []
   const fetchMock = mockApi({
     '/api/markets': MARKETS,
@@ -37,11 +54,10 @@ function openAt(path: string, { status = READY, streams = [], extra = {} }: Serv
     },
     ...extra,
   })
-  render(<App />)
+  render(<TerminalHarness />)
   return { fetchMock, requests }
 }
 
-const nav = () => screen.getByRole('navigation', { name: 'Vues de l’indice' })
 const prompt = () => screen.getByRole('textbox', { name: 'Demande au Terminal' })
 const canvas = () => screen.getByRole('region', { name: 'Canvas' })
 const pipeline = () => screen.getByRole('list', { name: 'Avancement du tour' })
@@ -72,23 +88,18 @@ const MULTI_AGENT_END: TerminalEvent[] = [
   { type: 'done', intent: 'comparison', agents: ['financial_analyst', 'market_strategist', 'technical_analyst'], cardIds: ['kpi-msft', 'macro-context', 'technical-analyst-nvda'] },
 ]
 
-describe('onglet Terminal', () => {
-  it('ouverture directe : sept onglets, Terminal courant, sélecteurs masqués, moteurs prêts, canvas vide', async () => {
-    openAt('/terminal')
+describe('Terminal', () => {
+  it('ouverture : sélecteurs masqués, moteurs prêts, canvas vide', async () => {
+    openTerminal()
     await waitFor(() => expect(screen.getByText('Laya · Claude prêts')).toBeInTheDocument())
-    expect(within(nav()).getAllByRole('link').map((l) => l.textContent))
-      .toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News', 'Terminal'])
-    expect(within(nav()).getByRole('link', { name: 'Terminal' })).toHaveAttribute('aria-current', 'page')
     expect(screen.queryByRole('combobox', { name: 'Marché' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Synthèse de l’indice' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Recherche et filtres' })).not.toBeInTheDocument()
     const suggestions = screen.getByRole('region', { name: 'Suggestions' })
     expect(within(suggestions).getAllByRole('button').length).toBeGreaterThan(0)
     expect(prompt()).toHaveValue('')
   })
 
   it('clé manquante : la barre la nomme, puis le flux renvoie une erreur explicite', async () => {
-    openAt('/terminal', {
+    openTerminal({
       status: MISSING_ANTHROPIC,
       streams: [sseResponse([{
         type: 'error', variable: 'ANTHROPIC_API_KEY',
@@ -103,7 +114,7 @@ describe('onglet Terminal', () => {
 
   it('Laya injoignable : la barre et l’avis le disent, « Revérifier » relit l’état', async () => {
     const statuses = [LAYA_DOWN, READY]
-    openAt('/terminal', { extra: { '/api/terminal/status': () => statuses.shift() ?? READY } })
+    openTerminal({ extra: { '/api/terminal/status': () => statuses.shift() ?? READY } })
     await waitFor(() => expect(screen.getByText('Laya injoignable')).toBeInTheDocument())
     expect(screen.getByRole('status')).toHaveTextContent('Laya ne répond pas à http://127.0.0.1:8001 : lancez laya-serve')
     await userEvent.click(screen.getByRole('button', { name: 'Revérifier' }))
@@ -112,7 +123,7 @@ describe('onglet Terminal', () => {
 
   it('tour multi-agents : télémétrie et squelettes avant les cartes, puis cartes, badges et réponse', async () => {
     const stream = controlledStream()
-    const { requests } = openAt('/terminal', { streams: [stream.response] })
+    const { requests } = openTerminal({ streams: [stream.response] })
     await ask('Compare NVDA et AMD compte tenu des taux US et critique mon idée d’achat sur NVDA')
 
     act(() => stream.push(MULTI_AGENT_TURN))
@@ -158,7 +169,7 @@ describe('onglet Terminal', () => {
   })
 
   it('élagage : la carte épinglée reste, la carte non épinglée hors sujet est retirée', async () => {
-    const { requests } = openAt('/terminal', {
+    const { requests } = openTerminal({
       streams: [
         sseResponse([
           { type: 'card_ready', card: macroCard() },
@@ -202,7 +213,7 @@ describe('onglet Terminal', () => {
   })
 
   it('une carte hors catalogue n’est jamais rendue', async () => {
-    openAt('/terminal', {
+    openTerminal({
       streams: [sseResponse([
         { type: 'card_ready', card: { ...kpiCard(), type: 'HtmlCard' } as never },
         { type: 'card_ready', card: macroCard() },
@@ -221,7 +232,7 @@ describe('onglet Terminal', () => {
       cards: [{ ...macroCard(), pinned: true }],
     }
     const posts: unknown[] = []
-    openAt('/terminal', {
+    openTerminal({
       streams: [sseResponse([
         { type: 'card_ready', card: macroCard() },
         { type: 'message_delta', text: 'ASML en tête.' },
@@ -262,67 +273,15 @@ describe('onglet Terminal', () => {
     expect(screen.getByRole('button', { name: 'Épingler « Contexte macro »' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('aller-retour : Euro Stoxx 50 retrouvé sur Secteurs, canvas du Terminal conservé', async () => {
-    const sp = [stock({ ticker: 'AAPL', name: 'Apple Inc.' })]
-    openAt('/', {
-      streams: [sseResponse([
-        { type: 'card_ready', card: macroCard() },
-        { type: 'done', intent: 'macro', agents: [], cardIds: ['macro-context'] },
-      ])],
-      extra: {
-        '/api/markets/us/indices/sp100/stocks': serveIndex('us', 'sp100', sp),
-        '/api/markets/europe/indices/eurostoxx50/stocks': serveIndex('europe', 'eurostoxx50', sp),
-        '/api/markets/europe/indices/eurostoxx50/sectors': { market: 'europe', index: 'eurostoxx50', refreshing: false, sectors: [sectorStats()] },
-      },
-    })
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Marché' })).not.toBeDisabled())
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Marché' }), 'europe')
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Indice' })).toHaveValue('eurostoxx50'))
+})
 
-    await userEvent.click(await within(await screen.findByRole('navigation', { name: 'Vues de l’indice' })).findByRole('link', { name: 'Terminal' }))
-    await ask('Contexte macro')
-    await waitFor(() => expect(within(canvas()).getAllByRole('article')).toHaveLength(1))
-    expect(screen.queryByRole('combobox', { name: 'Marché' })).not.toBeInTheDocument()
-
-    await userEvent.click(within(nav()).getByRole('link', { name: 'Secteurs' }))
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Indice' })).toHaveValue('eurostoxx50'))
-    await userEvent.click(within(nav()).getByRole('link', { name: 'Terminal' }))
-    expect(within(canvas()).getByRole('heading', { level: 3 })).toHaveTextContent('Contexte macro')
-  })
-
-  it('passerelle depuis une valeur : contexte NVDA préchargé, exécuté seulement à l’envoi', async () => {
-    const page = stockPage({ stock: stock({ ticker: 'NVDA', name: 'NVIDIA Corporation' }) })
-    const { fetchMock, requests } = openAt('/valeur/NVDA', { extra: { '/api/stocks/NVDA': page } })
-    await userEvent.click(await screen.findByRole('button', { name: 'Analyser dans Terminal' }))
-
-    await waitFor(() => expect(window.location.pathname).toBe('/terminal'))
-    expect(prompt()).toHaveValue('Analyse NVIDIA Corporation (NVDA) : valorisation, consensus et risques')
-    expect(screen.getByText('Contexte : Fiche valeur · NVDA')).toBeInTheDocument()
-    expect(fetchMock.mock.calls.some((c) => c[0] === '/api/terminal/stream')).toBe(false)
-
-    await userEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
-    await waitFor(() => expect(requests).toHaveLength(1))
-    expect(requests[0].context).toEqual({ source: 'stock', tickers: ['NVDA'] })
-    expect(screen.queryByText('Contexte : Fiche valeur · NVDA')).not.toBeInTheDocument()
-  })
-
+describe('Terminal en pause', () => {
   it.each([
-    {
-      from: '/macro', button: 'Interpréter le régime macro',
-      prompt: 'Interprète le régime macro actuel : taux, inflation, banques centrales et implications pour les actions',
-      chip: 'Contexte : Macro',
-    },
-    {
-      from: '/screener', button: 'Analyser la sélection dans Terminal',
-      prompt: 'Compare AAA0, AAA1, AAA2, AAA3, AAA4 : valorisation, croissance et risques',
-      chip: 'Contexte : Screener · AAA0, AAA1, AAA2, AAA3, AAA4',
-    },
-    {
-      from: '/news', button: 'Analyze in Terminal',
-      prompt: 'Analyse l’impact de l’actualité « Nvidia beats estimates » sur les marchés et sur NVDA',
-      chip: 'Contexte : News · NVDA',
-    },
-  ])('passerelle depuis $from : prompt et contexte préchargés', async ({ from, button, prompt: text, chip }) => {
+    { from: '/valeur/NVDA', button: 'Analyser dans Terminal' },
+    { from: '/macro', button: 'Interpréter le régime macro' },
+    { from: '/screener', button: 'Analyser la sélection dans Terminal' },
+    { from: '/news', button: 'Analyze in Terminal' },
+  ])('$from : pas de bouton « $button », aucune requête au Terminal', async ({ from, button }) => {
     const news: MarketNewsResponse = {
       lastRefreshedAt: '2026-12-02T10:15:00Z', refreshing: false, totalCount: 1, matchCount: 1,
       items: [{
@@ -332,10 +291,17 @@ describe('onglet Terminal', () => {
       }],
     }
     const stocks = Array.from({ length: 8 }, (_, i) => screenerStock({ ticker: `AAA${i}`, name: `Alpha ${i}`, marketCapEur: 1e12 - i }))
-    openAt(from, { extra: { '/api/macro': macro, '/api/screener': serveScreener(stocks), '/api/news': news } })
-    await userEvent.click((await screen.findAllByRole('button', { name: button }))[0])
-    await waitFor(() => expect(window.location.pathname).toBe('/terminal'))
-    expect(prompt()).toHaveValue(text)
-    expect(screen.getByText(chip)).toBeInTheDocument()
+    const page = stockPage({ stock: stock({ ticker: 'NVDA', name: 'NVIDIA Corporation' }) })
+    window.history.replaceState(null, '', from)
+    const fetchMock = mockApi({
+      '/api/markets': MARKETS, '/api/macro': macro, '/api/screener': serveScreener(stocks), '/api/news': news,
+      '/api/stocks/NVDA': page,
+    })
+    render(<App />)
+    // Page chargée : son contenu propre est affiché.
+    await screen.findAllByText(from === '/valeur/NVDA' ? 'NVIDIA Corporation' : from === '/news' ? 'Nvidia beats estimates'
+      : from === '/screener' ? 'Alpha 0' : 'CAPE de Shiller', { exact: false }, { timeout: 3000 })
+    expect(screen.queryByRole('button', { name: button })).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).startsWith('/api/terminal'))).toBe(false)
   })
 })

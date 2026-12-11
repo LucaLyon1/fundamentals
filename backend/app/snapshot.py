@@ -4,12 +4,28 @@ from datetime import datetime
 from app.markets import Constituent
 from app.metrics import consensus_label, day_change, realized_vol, upside
 from app.models import (
-    Breakdown, ConsensusMonth, PricePoint, StockDetails, StockDetailsRecord, StockSnapshot, TargetRange,
+    Breakdown, ConsensusMonth, FxOut, PricePoint, StockDetails, StockDetailsRecord, StockSnapshot, TargetRange,
 )
 from app.source_yahoo import RawQuote
+from app.universe import to_eur
 
 
-def build_snapshot(c: Constituent, q: RawQuote, as_of: datetime) -> StockSnapshot:
+def price_to_cf(market_cap: float | None, currency: str | None, cash_flow: float | None,
+                financial_currency: str | None, fx: FxOut | None) -> float | None:
+    """Capitalisation / flux de trésorerie opérationnel. Yahoo publie la capitalisation dans la devise de cotation
+    (en livres pour une valeur cotée en pence) et le flux dans celle des comptes : s'ils diffèrent, les deux passent
+    en euros. Pas le `freeCashflow` de Yahoo, un flux « levered » recalculé souvent aberrant (−1,2 Md$ pour Alphabet)."""
+    if market_cap is None or not cash_flow or currency is None or financial_currency is None:
+        return None
+    if ("GBP" if currency == "GBp" else currency) == financial_currency:
+        return market_cap / cash_flow
+    if fx is None:
+        return None
+    cap_eur, cf_eur = to_eur(market_cap, currency, fx), to_eur(cash_flow, financial_currency, fx)
+    return cap_eur / cf_eur if cap_eur is not None and cf_eur else None
+
+
+def build_snapshot(c: Constituent, q: RawQuote, as_of: datetime, fx: FxOut | None = None) -> StockSnapshot:
     up, up_pct = upside(q.target_price, q.last_close)
     change, change_pct = day_change(q.closes)
     b = q.breakdown
@@ -23,6 +39,8 @@ def build_snapshot(c: Constituent, q: RawQuote, as_of: datetime) -> StockSnapsho
         pe=q.pe,
         eps=q.eps,
         peg=q.peg,
+        ev_to_ebitda=q.ev_to_ebitda,
+        price_to_cf=price_to_cf(q.market_cap, q.currency, q.operating_cashflow, q.financial_currency, fx),
         market_cap=q.market_cap,
         dividend_yield=q.dividend_yield,
         ex_dividend_date=q.ex_dividend_date,

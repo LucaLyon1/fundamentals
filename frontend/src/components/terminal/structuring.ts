@@ -1,17 +1,14 @@
 /** Structuration depuis un tableau de valeurs (spec ai-terminal) : contexte du Terminal, sélection et phrase. */
 import { createContext, useContext } from 'react'
-import type { Archetype, TerminalCard } from '../../terminalTypes'
+import type { Archetype } from '../../terminalTypes'
 
-/** Ce que les cartes peuvent demander au Terminal (spec ai-terminal, « Structuration depuis un tableau de valeurs »),
- * et les cartes du canvas, pour ne proposer que les détails d'un produit qui n'y sont pas (spec product-structurer). */
+/** Ce que les cartes peuvent demander au Terminal (spec ai-terminal, « Structuration depuis un tableau de valeurs »). */
 export interface TerminalActions {
   submit: (text: string) => void
   running: boolean
-  cards: TerminalCard[]
 }
 
-/** Fourni par l'onglet Terminal ; sans lui, les tableaux n'ont ni cases ni menu « Structurer », ni la carte « Le
- * produit en clair » de boutons de détail. */
+/** Fourni par l'onglet Terminal ; sans lui, les tableaux n'ont ni cases ni menu « Structurer ». */
 export const TerminalActionsContext = createContext<TerminalActions | null>(null)
 
 export const useTerminalActions = () => useContext(TerminalActionsContext)

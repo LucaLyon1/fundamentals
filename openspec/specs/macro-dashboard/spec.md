@@ -192,10 +192,10 @@ Une série au statut `unavailable` SHALL afficher « — » à la place de chaqu
 
 #### Scenario: Premier chargement
 - **WHEN** l'onglet Macro est ouvert pendant le premier rafraîchissement, et que seules les séries Yahoo sont déjà récupérées
-- **THEN** la carte du VIX affiche ses valeurs, et celles des séries FRED et Shiller des valeurs en chargement
+- **THEN** la courbe des taux trace les maturités à 3 mois, 5, 10 et 30 ans, sans point à 2 ans, et les cartes du CAPE et de l'écart high yield affichent des valeurs en chargement
 
 #### Scenario: Série indisponible hors rafraîchissement
-- **WHEN** le VIX est au statut `unavailable` et qu'aucun rafraîchissement n'est en cours
+- **WHEN** l'écart high yield est au statut `unavailable` et qu'aucun rafraîchissement n'est en cours
 - **THEN** sa carte affiche « — » pour son niveau, sa variation sur 1 jour et sa variation sur 1 an, sans courbe
 
 ### Requirement: Mise à jour pendant un rafraîchissement
@@ -213,15 +213,19 @@ L'onglet Macro SHALL afficher sous ses cartes la mention « Sources : Yahoo Fina
 - **THEN** la mention des sources apparaît sous les cartes
 
 ### Requirement: Tableau de bord de l'onglet Macro
-L'onglet Macro SHALL afficher sept cartes, sur une grille qui occupe la hauteur de l'écran, dans cet ordre : CAPE de Shiller, indicateur de Buffett, Q de Tobin, S&P 500 / M2, courbe des taux américains, VIX et écart high yield US. Il n'affiche aucune autre série des données macro, ni titre de section ou de groupe, et aucune série en ligne de tableau. Les autres séries restent servies par l'API, pour le Terminal.
+L'onglet Macro SHALL afficher trois cartes, sur une grille qui occupe la hauteur de l'écran, dans cet ordre : CAPE de Shiller, courbe des taux américains et écart high yield US. Il n'affiche aucune autre série des données macro, ni titre de section ou de groupe, et aucune série en ligne de tableau. Les autres séries restent servies par l'API, pour le Terminal.
 
 #### Scenario: Ouverture de l'onglet
 - **WHEN** l'utilisateur ouvre `/macro` avec des données fraîches
-- **THEN** l'onglet affiche les sept cartes dans l'ordre, puis la mention des sources, et rien d'autre que le bouton « Interpréter le régime macro »
+- **THEN** l'onglet affiche les trois cartes dans l'ordre, puis la mention des sources, et rien d'autre que le bouton « Interpréter le régime macro »
 
 #### Scenario: Écran de bureau
 - **WHEN** l'onglet est affiché sur un écran de 1 440 × 900 px
-- **THEN** les sept cartes tiennent sur l'écran, sans défilement : les quatre cartes de valorisation sur la première rangée, la courbe des taux (deux colonnes), le VIX et l'écart high yield sur la seconde
+- **THEN** les trois cartes tiennent sur l'écran, sans défilement : le CAPE sur toute la largeur de la première rangée, la courbe des taux et l'écart high yield côte à côte, à parts égales, sur la seconde
+
+#### Scenario: Séries retirées de l'onglet
+- **WHEN** l'utilisateur ouvre `/macro`, et qu'un client lit `GET /api/macro`
+- **THEN** l'onglet n'a aucune carte pour l'indicateur de Buffett, le Q de Tobin, S&P 500 / M2 ou le VIX, et l'API sert toujours ces quatre séries
 
 ### Requirement: Indicateurs de valorisation
 Les données macro SHALL comprendre cinq indicateurs de valorisation du marché américain, dans cet ordre : CAPE de Shiller (mensuel), Excess CAPE Yield (mensuel, en %), indicateur de Buffett (trimestriel, en %), Q de Tobin (trimestriel) et S&P 500 / M2 (mensuel). Le CAPE et l'Excess CAPE Yield sont lus tels quels dans le fichier de Robert Shiller : cours rapporté à la moyenne des bénéfices réels sur 10 ans, et inverse du CAPE diminué du taux réel à 10 ans.
@@ -256,44 +260,26 @@ Chaque indicateur de valorisation SHALL porter tout son historique, depuis sa pr
 - **THEN** son centile vaut 100
 
 ### Requirement: Estimation à date de Buffett et de Tobin
-L'indicateur de Buffett et le Q de Tobin SHALL porter, en plus de leur dernière valeur officielle, une estimation à date : la valeur officielle multipliée par le rapport entre la dernière clôture du S&P 500 et sa dernière clôture au plus tard à la fin du trimestre de cette valeur. L'estimation est datée de la clôture du S&P 500 utilisée et présentée comme une estimation. Sans clôture du S&P 500 à l'une des deux dates, il n'y a pas d'estimation.
+L'indicateur de Buffett et le Q de Tobin SHALL porter, en plus de leur dernière valeur officielle, une estimation à date : la valeur officielle multipliée par le rapport entre la dernière clôture du S&P 500 et sa dernière clôture au plus tard à la fin du trimestre de cette valeur. L'estimation est datée de la clôture du S&P 500 utilisée, et servie par l'API pour le Terminal ; l'onglet Macro ne l'affiche pas. Sans clôture du S&P 500 à l'une des deux dates, il n'y a pas d'estimation.
 
 #### Scenario: Marché en hausse depuis la fin du trimestre
 - **WHEN** l'indicateur de Buffett vaut 252,4 % au 2e trimestre 2026, le S&P 500 clôturait à 6 900 le 30/06/2026 et à 7 344,73 le 30/11/2026
-- **THEN** la carte affiche aussi « ≈ 268,7 % au 30 nov 26 »
+- **THEN** son `estimate` dans `GET /api/macro` vaut environ 268,7 %, daté du 30/11/2026
 
 #### Scenario: S&P 500 indisponible
 - **WHEN** le S&P 500 est au statut `unavailable`
-- **THEN** la carte affiche la valeur officielle, sans estimation
-
-### Requirement: Carte d'un indicateur de valorisation
-Chaque carte de valorisation SHALL afficher le libellé avec son infobulle, la dernière valeur en chiffre clé avec sa période, l'estimation à date s'il y en a une, une jauge de 0 à 100 qui place le centile sur un dégradé du vert (bon marché) au rouge (cher), le centile avec la première année de l'historique, et la courbe de tout l'historique, médiane en repère. Son ton suit l'exigence « Ton des cartes macro ».
-
-#### Scenario: Formats
-- **WHEN** les quatre cartes de valorisation sont affichées
-- **THEN** le CAPE a une décimale (« 39,4 »), le Q de Tobin deux (« 2,12 »), Buffett est en % avec une décimale (« 252,4 % »), et S&P 500 / M2 a trois décimales (« 0,324 »)
-
-#### Scenario: Carte du Q de Tobin
-- **WHEN** le Q de Tobin vaut 2,12 au 2e trimestre 2026, au 99e centile depuis 1945, avec une médiane de 0,71
-- **THEN** sa carte affiche « 2,12 », « T2 26 », « 99e centile depuis 1945 » et sa courbe depuis 1945 avec la médiane en tirets, au ton très défavorable
+- **THEN** l'indicateur de Buffett porte sa valeur officielle, et `estimate` = `null`
 
 ### Requirement: Ton des cartes macro
-Chaque carte de valorisation, du VIX et de l'écart high yield SHALL porter un ton, sur cinq crans (très favorable, favorable, neutre, défavorable, très défavorable), qui colore son chiffre, sa courbe et un liseré en haut de la carte. Les tons favorables et défavorables prennent les couleurs de connotation de DESIGN.md ; le neutre prend le bleu d'identité. Une carte sans valeur n'a pas de ton.
+La carte du CAPE et celle de l'écart high yield SHALL porter un ton, sur cinq crans (très favorable, favorable, neutre, défavorable, très défavorable), qui colore son chiffre, sa courbe et un liseré en haut de la carte. Les tons favorables et défavorables prennent les couleurs de connotation de DESIGN.md ; le neutre prend le bleu d'identité. Une carte sans valeur n'a pas de ton.
 
 #### Scenario: Valorisation très chère
 - **WHEN** le CAPE est au 98e centile
 - **THEN** son chiffre, sa courbe et son liseré sont au ton très défavorable
 
 #### Scenario: Marché calme
-- **WHEN** le VIX vaut 18,46 et l'écart high yield 348 pb
-- **THEN** la carte du VIX est au ton neutre et celle de l'écart high yield au ton favorable
-
-### Requirement: Crans du ton des cartes macro
-Les crans favorable, neutre, défavorable et très défavorable SHALL commencer : pour la valorisation, aux centiles 10, 25, 75 et 90 (plus haut = plus cher) ; pour le VIX, à 12, 15, 20 et 30 points ; pour l'écart high yield, à 250, 350, 500 et 700 pb. En dessous du premier seuil, le ton est très favorable.
-
-#### Scenario: Seuils du VIX
-- **WHEN** le VIX vaut 11, 14, 18,46, 25 puis 35
-- **THEN** sa carte est au ton très favorable, favorable, neutre, défavorable puis très défavorable
+- **WHEN** l'écart high yield vaut 348 pb
+- **THEN** la carte de l'écart high yield est au ton favorable
 
 ### Requirement: Indicateur de valorisation dans l'API
 Chaque indicateur de `valuation` SHALL porter, en plus des champs communs, sa fréquence, sa période, sa médiane, son centile, la première période de son historique et son estimation à date : `{ value, date }`, ou `null`.
@@ -338,17 +324,6 @@ La carte « Courbe des taux américains » SHALL tracer, sur toute sa surface, l
 - **WHEN** la variation sur 1 mois du taux à 30 ans vaut `null`
 - **THEN** la courbe d'il y a 1 mois n'a pas de point à 30 ans, et les deux autres courbes en ont un
 
-### Requirement: Carte d'une série de marché
-Les cartes du VIX et de l'écart high yield SHALL afficher le libellé de la série avec son infobulle, son niveau en chiffre clé et sa variation sur 1 jour à côté, sa courbe sur 1 an, puis sa variation sur 1 an, précédée de « 1 an ». La date du niveau n'est affichée que pour une série au statut `stale`. Formats et unités sont ceux des exigences existantes ; le ton suit l'exigence « Ton des cartes macro ».
-
-#### Scenario: Carte du VIX
-- **WHEN** le VIX clôture à 18,46, en hausse de 7 % sur un jour et de 14,8 % sur un an
-- **THEN** sa carte affiche « VIX », « 18,46 », « +7,0 % » sans couleur de hausse ni de baisse, sa courbe sur 1 an et « 1 an +14,8 % », sans date
-
-#### Scenario: Carte de l'écart high yield
-- **WHEN** l'écart high yield vaut 3,48 points de pourcentage et a baissé de 3 pb sur un jour
-- **THEN** sa carte affiche « 348 pb » et « −3 pb »
-
 ### Requirement: Lecture de la courbe des taux
 La courbe des taux SHALL nommer ses courbes par une légende, aux couleurs d'identité (bleu, violet, orange), celle d'il y a 1 an en tirets. Au survol, ou au clavier avec les flèches, Début et Fin, elle se cale sur la maturité la plus proche et affiche une infobulle qui la nomme, avec la valeur de chaque courbe ; Échap la ferme. Elle propose aussi « Voir les données », qui déplie le tableau de ses valeurs et devient « Masquer les données ».
 
@@ -360,16 +335,37 @@ La courbe des taux SHALL nommer ses courbes par une légende, aux couleurs d'ide
 - **WHEN** la courbe des taux a le focus et que l'utilisateur appuie sur la flèche gauche
 - **THEN** le réticule passe du 30 ans au 10 ans, et l'infobulle affiche « 10 ans » puis la valeur de chaque courbe
 
-### Requirement: Variations sans couleur des cartes macro
-Les variations du VIX et de l'écart high yield SHALL rester sans couleur de hausse ni de baisse : leur hausse n'est ni bonne ni mauvaise en soi. Elles gardent leur signe. Le niveau de la série, lui, porte le ton de sa carte.
-
-#### Scenario: Hausse du VIX
-- **WHEN** le VIX progresse de 7 % sur un jour
-- **THEN** sa variation s'affiche « +7,0 % », sans couleur de hausse ni de baisse
-
 ### Requirement: Infobulles des cartes macro
 Chaque carte de série de l'onglet Macro SHALL porter, sur son libellé, une infobulle atteignable au clavier, qui explique pourquoi les analystes suivent la série, comment elle est calculée et quelle est sa source.
 
 #### Scenario: Infobulle du CAPE
 - **WHEN** l'utilisateur survole ou focalise le libellé du CAPE de Shiller
 - **THEN** l'infobulle explique que le CAPE lisse le cycle des bénéfices sur 10 ans, comment il est calculé, et que la source est Robert Shiller
+
+### Requirement: Crans du ton du CAPE et de l'écart high yield
+Les crans favorable, neutre, défavorable et très défavorable SHALL commencer : pour la valorisation, aux centiles 10, 25, 75 et 90 (plus haut = plus cher) ; pour l'écart high yield, à 250, 350, 500 et 700 pb. En dessous du premier seuil, le ton est très favorable.
+
+#### Scenario: Seuils de l'écart high yield
+- **WHEN** l'écart high yield vaut 240, 300, 400, 600 puis 800 pb
+- **THEN** sa carte est au ton très favorable, favorable, neutre, défavorable puis très défavorable
+
+### Requirement: Carte de l'écart high yield
+La carte de l'écart high yield SHALL afficher le libellé de la série avec son infobulle, son niveau en chiffre clé et sa variation sur 1 jour à côté, sa courbe sur 1 an, puis sa variation sur 1 an, précédée de « 1 an ». La date du niveau n'est affichée que pour une série au statut `stale`. Formats et unités sont ceux des exigences existantes ; le ton suit l'exigence « Ton des cartes macro ».
+
+#### Scenario: Carte de l'écart high yield
+- **WHEN** l'écart high yield vaut 3,48 points de pourcentage, a baissé de 3 pb sur un jour et monté de 40 pb sur un an
+- **THEN** sa carte affiche « 348 pb », « −3 pb », sa courbe sur 1 an et « 1 an +40 pb », sans date
+
+### Requirement: Variations sans couleur de l'écart high yield
+Les variations de l'écart high yield SHALL rester sans couleur de hausse ni de baisse : leur hausse n'est ni bonne ni mauvaise en soi. Elles gardent leur signe. Le niveau de la série, lui, porte le ton de sa carte.
+
+#### Scenario: Hausse de l'écart high yield
+- **WHEN** l'écart high yield monte de 12 pb sur un jour
+- **THEN** sa variation s'affiche « +12 pb », sans couleur de hausse ni de baisse
+
+### Requirement: Carte du CAPE
+La carte du CAPE SHALL afficher le libellé avec son infobulle, la dernière valeur en chiffre clé avec sa période, une jauge de 0 à 100 qui place le centile sur un dégradé du vert (bon marché) au rouge (cher), le centile avec la première année de l'historique, et la courbe de tout l'historique, médiane en repère. Son ton suit l'exigence « Ton des cartes macro ».
+
+#### Scenario: Carte du CAPE
+- **WHEN** le CAPE vaut 39,4 en novembre 2026, au 97e centile depuis 1881, avec une médiane de 16,0
+- **THEN** sa carte affiche « 39,4 » avec une décimale, « nov 26 », « 97e centile depuis 1881 » et sa courbe depuis 1881 avec la médiane en tirets, au ton très défavorable, sans ligne d'estimation

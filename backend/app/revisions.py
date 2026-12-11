@@ -33,3 +33,11 @@ def vote_changes(consensus_trend: list[ConsensusMonth] | None) -> list[VoteChang
             score_change=round(score_to - score_from, 2) if score_from is not None and score_to is not None else None,
         ))
     return out
+
+
+def month_score_change_pct(consensus_trend: list[ConsensusMonth] | None) -> float | None:
+    """Variation relative du score depuis -1m, en % (colonne Consensus du tableau) ; négative = amélioration."""
+    change = next((c for c in vote_changes(consensus_trend) if c.since == "-1m"), None)
+    if change is None or change.score_change is None:
+        return None
+    return change.score_change / change.score_from * 100

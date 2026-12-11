@@ -27,7 +27,11 @@ interface Props {
 // Colonnes déjà présentes dans l'en-tête de la page.
 const IN_HEADER = new Set(['name', 'sector', 'lastClose', 'dayChangePct'])
 const INDICATORS = COLUMNS.filter((c) => !IN_HEADER.has(c.id))
-const FAMILIES = [...new Set(INDICATORS.map((c) => c.family))] as Family[]
+// Sur la page, DIV%, EX-DIV et Résultats rejoignent Cap. dans la famille Marché, qui sinon n'aurait qu'une ligne, et
+// les familles tiennent sur une rangée (spec stock-page).
+const INTO_MARKET = new Set<Family>(['Dividende', 'Agenda'])
+const familyOf = (c: (typeof INDICATORS)[number]): Family => (INTO_MARKET.has(c.family) ? 'Marché' : c.family)
+const FAMILIES = [...new Set(INDICATORS.map(familyOf))]
 // Référence vide : toute devise diffère, donc chaque montant est suivi du code de devise de la valeur.
 const ALWAYS_SHOW_CURRENCY: CurrencyContext = { quote: '', accounts: '' }
 
@@ -74,7 +78,7 @@ export function StockPage({ ticker, backTo, backLabel, onLoaded, onAnalyzeInTerm
       <Indicators stock={s} />
       <div className="stock-columns">
         <PriceChart history={data.history} currency={s.currency} />
-        <ConsensusDetail trend={data.consensusTrend} range={data.targetRange} close={s.lastClose} currency={s.currency} />
+        <ConsensusDetail trend={data.consensusTrend} />
       </div>
       <AnalystRevisions votes={data.revisions.votes} trend={data.consensusTrend} />
       <Fundamentals
@@ -115,7 +119,7 @@ function Indicators({ stock }: { stock: Stock }) {
         <div key={family} className="indicator-group">
           <h2 className="group-title">{family}</h2>
           <dl>
-            {INDICATORS.filter((c) => c.family === family).map((c) => {
+            {INDICATORS.filter((c) => familyOf(c) === family).map((c) => {
               // Dans le tableau, « Md » est porté par l'en-tête (« Cap. Md$ ») ; ici, la valeur le porte.
               const content = c.id === 'marketCap' ? capitalization(stock) : c.render(stock, ALWAYS_SHOW_CURRENCY)
               const tone = content != null ? c.tone?.(stock) : null

@@ -29,7 +29,7 @@ from app.models import (
     ScreenerOut, ScreenerQuery, TerminalStreamRequest, UniverseOut, UniverseStatusOut,
 )
 from app.news import NewsFetcher
-from app.revisions import vote_changes
+from app.revisions import month_score_change_pct, vote_changes
 from app.refresh import MacroRefresher, MarketNewsRefresher, Refresher, UniverseRefresher, utcnow
 from app.screener import screen, screener_rows, sort_rows
 from app.sectors import sector_stats
@@ -193,6 +193,11 @@ def create_app(
         matched = filters.apply(stocks)
         if sort is not None:
             matched = sort_stocks(matched, sort, order)
+        page = matched[offset:offset + limit if limit is not None else None]
+        # Variation du score sur un mois, calculée à la lecture sur les votes en cache, comme les révisions.
+        details = cache.read_details_of(listing.market_id, [s.ticker for s in page])
+        page = [s.model_copy(update={"recommendation_score_change_pct": month_score_change_pct(
+            details[s.ticker].consensus_trend if s.ticker in details else None)}) for s in page]
         return IndexStocksOut(
             market=listing.market_id,
             index=listing.index.id,
@@ -204,7 +209,7 @@ def create_app(
             summary=index_summary(stocks),
             sectors=index_sectors(stocks),
             match_count=len(matched),
-            stocks=matched[offset:offset + limit if limit is not None else None],
+            stocks=page,
         )
 
     @app.get("/api/markets/{market_id}/indices/{index_id}/sectors", response_model=IndexSectorsOut)

@@ -64,12 +64,20 @@ async function check(menu: string, name: string) {
 }
 
 describe('onglets de l’écran d’un indice', () => {
-  it('ouverture : Dashboard, Screener, Secteurs, Calendrier corporate, Macro, News et Terminal, Dashboard courant, tableau des valeurs visible', async () => {
+  it('ouverture : Dashboard, Screener, Secteurs, Calendrier corporate, Macro et News, Dashboard courant, tableau des valeurs visible', async () => {
     openAt('/')
     await waitFor(() => expect(stocksTable()).not.toBeNull())
-    expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News', 'Terminal'])
+    expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News'])
     expect(tab('Dashboard')).toHaveAttribute('aria-current', 'page')
     expect(tab('Secteurs')).not.toHaveAttribute('aria-current')
+  })
+
+  it('Terminal en pause : /terminal affiche le Dashboard, avec les sélecteurs, sans requête au Terminal', async () => {
+    const fetchMock = openAt('/terminal')
+    await waitFor(() => expect(stocksTable()).not.toBeNull())
+    expect(tab('Dashboard')).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('combobox', { name: 'Marché' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).startsWith('/api/terminal'))).toBe(false)
   })
 
   it('ordre des zones : synthèse, onglets, filtres, contenu', async () => {

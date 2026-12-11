@@ -31,15 +31,15 @@ function cell(ticker: string, columnIndex: number) {
   const row = bodyRows().find((r) => r.textContent!.includes(ticker))!
   return within(row).getAllByRole('cell')[columnIndex]
 }
-const COL = { dayChange: 3, marketCap: 4, pe: 5, eps: 6, peg: 7, consensus: 8, upside: 10, vol10: 11, dividendYield: 14 }
+const COL = { dayChange: 3, marketCap: 4, pe: 5, eps: 6, peg: 7, evToEbitda: 8, priceToCf: 9, consensus: 10, upside: 12, vol10: 13, dividendYield: 16 }
 const NBSP = ' ' // avant le signe %
 
 describe('tableau', () => {
-  it('indice complet : 20 premières lignes, 17 colonnes, 7 surtitres', async () => {
+  it('indice complet : 20 premières lignes, 19 colonnes, 7 surtitres', async () => {
     await renderWith(many(101))
     expect(bodyRows()).toHaveLength(20)
     const [families, columns] = within(screen.getByRole('table')).getAllByRole('row')
-    expect(within(columns).getAllByRole('columnheader')).toHaveLength(17)
+    expect(within(columns).getAllByRole('columnheader')).toHaveLength(19)
     expect(within(families).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
       ['Identité', 'Marché', 'Valorisation', 'Analystes', 'Volatilité', 'Dividende', 'Agenda']) // la continuation d'Identité est masquée
   })
@@ -164,6 +164,38 @@ describe('cellule de consensus', () => {
     expect(c.querySelector('.consensus-bar')).toBeNull()
     expect(c).toHaveTextContent('Strong Buy')
     expect(c).toHaveTextContent('1,5')
+  })
+
+  it('variation du score sur un mois après le score : baisse en vert, hausse en rouge, absente sans donnée', async () => {
+    await renderWith([
+      stock({ ticker: 'UP', recommendationScoreChangePct: -5.26 }),
+      stock({ ticker: 'DOWN', recommendationScoreChangePct: 3.1 }),
+      stock({ ticker: 'FLAT', recommendationScoreChangePct: 0 }),
+      stock({ ticker: 'NONE', recommendationScoreChangePct: null }),
+    ])
+    const change = (t: string) => cell(t, COL.consensus).querySelector('.score-change')
+    expect(change('UP')!.textContent).toBe(`−5,3${NBSP}%`)
+    expect(change('UP')).toHaveClass('tone-good')
+    expect(change('DOWN')!.textContent).toBe(`+3,1${NBSP}%`)
+    expect(change('DOWN')).toHaveClass('tone-bad')
+    expect(change('FLAT')!.className).toBe('num score-change')
+    expect(change('NONE')).toBeNull()
+  })
+})
+
+describe('multiples', () => {
+  it('EV/EBITDA et P/CF à 1 décimale suivis de « x », colorés comme le PER ; tiret sans donnée', async () => {
+    await renderWith([
+      stock({ ticker: 'MUL', evToEbitda: 8.04, priceToCf: 45.6 }),
+      stock({ ticker: 'BNK', evToEbitda: null, priceToCf: -12.3 }),
+    ])
+    expect(cell('MUL', COL.evToEbitda).textContent).toBe('8,0x')
+    expect(cell('MUL', COL.evToEbitda)).toHaveClass('tone-good')
+    expect(cell('MUL', COL.priceToCf).textContent).toBe('45,6x')
+    expect(cell('MUL', COL.priceToCf)).toHaveClass('tone-very-bad')
+    expect(cell('BNK', COL.evToEbitda).querySelector('.absent')).not.toBeNull()
+    expect(cell('BNK', COL.priceToCf).textContent).toBe('−12,3x')
+    expect(cell('BNK', COL.priceToCf)).toHaveClass('tone-very-bad')
   })
 })
 

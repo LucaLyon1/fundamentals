@@ -144,7 +144,15 @@ describe('page de la valeur', () => {
     expect(fact('marketCap')).toHaveTextContent('100,0 Md USD')
     const indicators = screen.getByRole('region', { name: 'Indicateurs' })
     expect([...indicators.querySelectorAll('.group-title')].map((h) => h.textContent))
-      .toEqual(['Marché', 'Valorisation', 'Analystes', 'Volatilité', 'Dividende', 'Agenda'])
+      .toEqual(['Marché', 'Valorisation', 'Analystes', 'Volatilité'])
+  })
+
+  it('dividende et agenda dans la famille Marché : Cap., DIV%, EX-DIV puis Résultats', async () => {
+    openAt('/valeur/AAPL', { [AAPL]: page() })
+    await screen.findByRole('heading', { name: /Apple Inc\./ })
+    const market = screen.getByRole('heading', { name: 'Marché' }).closest('.indicator-group')!
+    expect([...market.querySelectorAll('.fact')].map((f) => f.getAttribute('data-column')))
+      .toEqual(['marketCap', 'dividendYield', 'exDividendDate', 'nextEarningsDate'])
   })
 
   it('données approfondies affichées et colorées', async () => {
@@ -155,6 +163,9 @@ describe('page de la valeur', () => {
     expect(fact('debtToEquity')).toHaveTextContent('0,84')
     expect(fact('debtToEquity')).toHaveClass('tone-neutral')
     expect(fact('grossMargin').className).not.toMatch(/tone-/)
+    const groups = screen.getByRole('heading', { name: 'Données approfondies' }).closest('section')!
+    expect([...groups.querySelectorAll('.group-title')].map((h) => h.textContent))
+      .toEqual(['Bilan', 'Rentabilité', 'Croissance', 'Risque'])
   })
 
   it('chiffre d’affaires en recul et fonds propres négatifs', async () => {
@@ -172,24 +183,15 @@ describe('page de la valeur', () => {
     expect(screen.getByText('Historique indisponible jusqu’au prochain rafraîchissement du marché')).toBeInTheDocument()
   })
 
-  it('consensus : quatre mois et fourchette des objectifs', async () => {
+  it('consensus : quatre mois, sans fourchette des objectifs', async () => {
     openAt('/valeur/AAPL', { [AAPL]: page() })
     await screen.findByRole('heading', { name: /Apple Inc\./ })
     const section = screen.getByRole('heading', { name: 'Consensus' }).closest('section')!
     expect([...section.querySelectorAll('.trend-period')].map((p) => p.textContent))
       .toEqual(['−3 mois', '−2 mois', '−1 mois', 'Mois en cours'])
     expect(section.querySelectorAll('.consensus-bar')).toHaveLength(4)
-    expect(section).toHaveTextContent('Objectif moyen 345,63')
-    expect(section).toHaveTextContent('Clôture 355,58')
-    expect(section).toHaveTextContent('Bas 250,00')
-    expect(section).toHaveTextContent('Haut 425,00')
-  })
-
-  it('fourchette incomplète : valeurs connues listées, pas d’axe', async () => {
-    openAt('/valeur/AAPL', { [AAPL]: page({ targetRange: { low: null, mean: 345.63, median: null, high: null } }) })
-    await screen.findByRole('heading', { name: /Apple Inc\./ })
-    expect(document.querySelector('.target-axis')).toBeNull()
-    expect(document.querySelector('.target-list')).toHaveTextContent('Moyen345,63')
+    expect(section).not.toHaveTextContent('Objectifs de cours')
+    expect(section).not.toHaveTextContent('Objectif moyen')
   })
 })
 
@@ -220,6 +222,15 @@ describe('actualités', () => {
     expect(li).toHaveTextContent('Yahoo Finance')
     const local = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ITEM.publishedAt))
     expect(li).toHaveTextContent(`27 nov 26 ${local}`)
+  })
+
+  it('plus de cinq articles : seuls les cinq premiers', async () => {
+    const items = Array.from({ length: 8 }, (_, i) => ({ ...ITEM, title: `Article ${i + 1}`, url: `https://x/${i}` }))
+    openAt('/valeur/AAPL', { [AAPL]: page({ news: { items, fetchedAt: '2026-11-27T14:00:00Z', refreshing: false } }) })
+    await screen.findByRole('link', { name: 'Article 1' })
+    const list = document.querySelector('.news-list')!
+    expect([...list.querySelectorAll('.news-title')].map((a) => a.textContent))
+      .toEqual(['Article 1', 'Article 2', 'Article 3', 'Article 4', 'Article 5'])
   })
 
   it('liste vide', async () => {

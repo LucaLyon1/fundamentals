@@ -37,6 +37,10 @@ export interface Stock {
   pe: number | null
   eps: number | null
   peg: number | null
+  /** Valeur d'entreprise / EBITDA (Yahoo). */
+  evToEbitda: number | null
+  /** Capitalisation / flux de trésorerie opérationnel, en euros si les devises de cotation et des comptes diffèrent. */
+  priceToCf: number | null
   marketCap: number | null
   dividendYield: number | null
   exDividendDate: string | null
@@ -44,6 +48,8 @@ export interface Stock {
   recommendationLabel: RecommendationLabel | null
   analystCount: number | null
   recommendationBreakdown: Breakdown | null
+  /** Variation relative du score depuis −1 mois, en % ; négative = amélioration (spec analyst-revisions). */
+  recommendationScoreChangePct: number | null
   targetPrice: number | null
   lastClose: number | null
   lastCloseDate: string | null
@@ -125,8 +131,8 @@ export function appendFilters(params: URLSearchParams, f: Filters) {
 /** Clés de tri acceptées par l'API (spec stock-snapshot, « Clés de tri »). */
 export type SortKey =
   | 'name' | 'sector' | 'lastClose' | 'dayChangePct' | 'marketCap' | 'vol10' | 'vol20' | 'vol30' | 'vol50'
-  | 'pe' | 'eps' | 'peg' | 'dividendYield' | 'exDividendDate' | 'recommendationScore' | 'targetPrice'
-  | 'upsidePct' | 'nextEarningsDate'
+  | 'pe' | 'eps' | 'peg' | 'evToEbitda' | 'priceToCf' | 'dividendYield' | 'exDividendDate' | 'recommendationScore'
+  | 'targetPrice' | 'upsidePct' | 'nextEarningsDate'
 
 export type SortOrder = 'asc' | 'desc'
 

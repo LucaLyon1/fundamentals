@@ -7,7 +7,7 @@ from app.models import StockSnapshot
 
 SortKey = Literal[
     "name", "sector", "lastClose", "dayChangePct", "marketCap", "vol10", "vol20", "vol30", "vol50",
-    "pe", "eps", "peg", "dividendYield", "exDividendDate", "recommendationScore", "targetPrice",
+    "pe", "eps", "peg", "evToEbitda", "priceToCf", "dividendYield", "exDividendDate", "recommendationScore", "targetPrice",
     "upsidePct", "nextEarningsDate",
 ]
 SortOrder = Literal["asc", "desc"]

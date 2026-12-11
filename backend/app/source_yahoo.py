@@ -22,7 +22,7 @@ RATE_LIMIT_ERRORS = (YFRateLimitError,)
 
 INFO_KEYS = (
     "longName", "shortName", "sector", "currency", "financialCurrency", "exchangeTimezoneName",
-    "trailingPE", "trailingEps", "trailingPegRatio", "pegRatio", "marketCap",
+    "trailingPE", "trailingEps", "trailingPegRatio", "pegRatio", "marketCap", "enterpriseToEbitda", "operatingCashflow",
     "dividendYield", "dividendRate", "trailingAnnualDividendRate", "exDividendDate",
     "recommendationMean", "numberOfAnalystOpinions", "targetMeanPrice",
     "earningsTimestamp", "earningsTimestampStart", "earningsTimestampEnd",
@@ -76,6 +76,8 @@ class RawQuote:
     pe: float | None
     eps: float | None
     peg: float | None
+    ev_to_ebitda: float | None
+    operating_cashflow: float | None  # 12 derniers mois, devise des comptes
     market_cap: float | None
     dividend_yield: float | None
     ex_dividend_date: date | None
@@ -303,6 +305,8 @@ def normalize(payload: dict, now: datetime) -> RawQuote:
         pe=_num(info.get("trailingPE")),
         eps=_num(info.get("trailingEps")),
         peg=peg if peg is not None else _num(info.get("pegRatio")),
+        ev_to_ebitda=_num(info.get("enterpriseToEbitda")),
+        operating_cashflow=_num(info.get("operatingCashflow")),
         market_cap=_num(info.get("marketCap")),
         dividend_yield=_dividend_yield(info),
         ex_dividend_date=ex_div,

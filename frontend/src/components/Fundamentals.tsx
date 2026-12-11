@@ -30,9 +30,12 @@ export function Fundamentals({ details, accountsCurrency, quoteCurrency }: Props
   const pct = (v: number | null) => formatPercent(v)
 
   const groups: { title: string; rows: Row[] }[] = [
-    { title: 'Croissance', rows: [
-      { key: 'revenueGrowth', label: 'Chiffre d’affaires', format: (v) => formatPercent(v, 1, true), tone: growthTone },
-      { key: 'earningsGrowth', label: 'Bénéfices', format: (v) => formatPercent(v, 1, true), tone: growthTone },
+    { title: 'Bilan', rows: [
+      { key: 'totalRevenue', label: 'Chiffre d’affaires', format: amount },
+      { key: 'totalDebt', label: 'Dette', format: amount },
+      { key: 'totalCash', label: 'Trésorerie', format: amount },
+      { key: 'debtToEquity', label: 'Dette / fonds propres', format: (v) => formatNumber(v, 2), tone: debtToEquityTone },
+      { key: 'freeCashflow', label: 'Free cash flow', format: amount, tone: fcfTone },
     ] },
     { title: 'Rentabilité', rows: [
       { key: 'grossMargin', label: 'Marge brute', format: pct },
@@ -40,12 +43,9 @@ export function Fundamentals({ details, accountsCurrency, quoteCurrency }: Props
       { key: 'profitMargin', label: 'Marge nette', format: pct, tone: profitMarginTone },
       { key: 'returnOnEquity', label: 'ROE', format: pct, tone: roeTone },
     ] },
-    { title: 'Bilan', rows: [
-      { key: 'totalRevenue', label: 'Chiffre d’affaires', format: amount },
-      { key: 'totalDebt', label: 'Dette', format: amount },
-      { key: 'totalCash', label: 'Trésorerie', format: amount },
-      { key: 'debtToEquity', label: 'Dette / fonds propres', format: (v) => formatNumber(v, 2), tone: debtToEquityTone },
-      { key: 'freeCashflow', label: 'Free cash flow', format: amount, tone: fcfTone },
+    { title: 'Croissance', rows: [
+      { key: 'revenueGrowth', label: 'Chiffre d’affaires', format: (v) => formatPercent(v, 1, true), tone: growthTone },
+      { key: 'earningsGrowth', label: 'Bénéfices', format: (v) => formatPercent(v, 1, true), tone: growthTone },
     ] },
     { title: 'Risque', rows: [
       { key: 'beta', label: 'Bêta', format: (v) => formatNumber(v, 2), tone: betaTone },

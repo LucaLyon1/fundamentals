@@ -6,7 +6,7 @@ import { niceTicks } from '../../chart'
 import { ABSENT, formatDate, formatNumber, formatPercent } from '../../format'
 import { PRODUCT_TERMS } from '../../help'
 import {
-  ARCHETYPE_LABELS, detailButtons, keyFigures, lossSentences, markTerms, maturity, pastSentence, priceSentence,
+  ARCHETYPE_LABELS, keyFigures, lossSentences, markTerms, maturity, pastSentence, priceSentence,
   productLine, receiveSentences, type Part,
 } from '../../productSummary'
 import { withCurrency } from '../../terminalLabels'
@@ -15,7 +15,6 @@ import type {
   BasketMode, ObservationFrequency, PayoffDiagramCard, ProductStats, ProductSummaryCard, ProductTerms,
   ScenarioStressCard, StressRow, TermSheetCard,
 } from '../../terminalTypes'
-import { useTerminalActions } from './structuring'
 
 const NBSP = ' '
 
@@ -64,23 +63,6 @@ function Sentence({ parts }: { parts: Part[] }) {
   return <>{parts.map((p, i) => (typeof p === 'string' ? p : <Term key={i} term={p.term} text={p.text} />))}</>
 }
 
-/** Un bouton par détail du produit absent du canvas ; il envoie sa demande au Terminal, comme une demande tapée.
- * Inactifs pendant un tour ; absents hors de l'onglet Terminal. */
-function DetailButtons({ card }: { card: ProductSummaryCard }) {
-  const actions = useTerminalActions()
-  const buttons = actions ? detailButtons(card, actions.cards) : []
-  if (!actions || buttons.length === 0) return null
-  return (
-    <div className="term-plain-details" role="group" aria-label="Détails du produit">
-      <span className="micro">Voir aussi</span>
-      {buttons.map((b) => (
-        <button key={b.label} type="button" className="term-plain-detail" disabled={actions.running}
-          onClick={() => actions.submit(b.prompt)}>{b.label}</button>
-      ))}
-    </div>
-  )
-}
-
 /** Quatre questions en phrases courtes (spec product-structurer, « Carte « Le produit en clair » ») : ce que l'on
  * reçoit, ce que l'on peut perdre (chiffres clés et exemple), le prix du coupon, le produit dans le passé. Chaque
  * terme du métier est expliqué à sa première occurrence. */
@@ -115,7 +97,6 @@ export function ProductSummaryView({ card }: { card: ProductSummaryCard }) {
         <h4 id={`${card.id}-past`} className="term-plain-q">Dans le passé</h4>
         <p><Sentence parts={rest[priceAt + 1]} /></p>
       </section>
-      <DetailButtons card={card} />
       <Disclaimer text={card.disclaimer} />
     </div>
   )

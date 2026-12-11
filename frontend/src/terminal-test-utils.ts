@@ -2,7 +2,7 @@
 import productFixture from './__fixtures__/product.json'
 import type {
   AgentVisualCard, BasketCard, BasketRow, DropScreenCard, FundamentalsTableCard, KpiStripCard, MacroContextCard, MentorCritiqueCard,
-  PayoffDiagramCard, ProductSummaryCard, ResolvedVisual, TermSheetCard, TerminalEvent, TerminalStatus, ThesisSynthesisCard,
+  PayoffDiagramCard, ProductSummaryCard, ResolvedVisual, ScenarioStressCard, TermSheetCard, TerminalEvent, TerminalStatus, ThesisSynthesisCard,
   VisualSpec,
 } from './terminalTypes'
 
@@ -230,4 +230,14 @@ export function productSummaryCard(overrides: Partial<ProductSummaryCard> = {}):
 /** Remboursement à maturité du Phoenix de la fixture. */
 export function payoffCard(overrides: Partial<PayoffDiagramCard> = {}): PayoffDiagramCard {
   return { ...(productFixture.phoenix[1] as unknown as PayoffDiagramCard), ...overrides }
+}
+
+/** Term sheet du Phoenix de la fixture. */
+export function termSheetCard(overrides: Partial<TermSheetCard> = {}): TermSheetCard {
+  return { ...(productFixture.phoenix[0] as unknown as TermSheetCard), ...overrides }
+}
+
+/** Scénarios de stress du Phoenix de la fixture. */
+export function stressCard(overrides: Partial<ScenarioStressCard> = {}): ScenarioStressCard {
+  return { ...(productFixture.phoenix[2] as unknown as ScenarioStressCard), ...overrides }
 }

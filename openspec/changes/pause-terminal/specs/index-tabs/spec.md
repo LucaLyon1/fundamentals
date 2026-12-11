@@ -1,0 +1,85 @@
+## MODIFIED Requirements
+
+### Requirement: Onglets de l'écran d'un indice
+L'écran SHALL proposer six onglets dans cet ordre : « Dashboard », « Screener », « Secteurs », « Calendrier corporate », « Macro » et « News ». Dashboard, Secteurs et Calendrier corporate dépendent de l'indice choisi ; Screener, Macro et News sont globaux. L'onglet courant est signalé visuellement et au clavier.
+
+#### Scenario: Ouverture de l'application
+- **WHEN** l'utilisateur ouvre l'application à l'adresse `/`
+- **THEN** les onglets Dashboard, Screener, Secteurs, Calendrier corporate, Macro et News sont affichés, sans onglet Terminal, Dashboard est l'onglet courant, et le tableau des valeurs est visible
+
+#### Scenario: Changement d'onglet
+- **WHEN** l'utilisateur clique sur l'onglet Secteurs
+- **THEN** le tableau des secteurs remplace le tableau des valeurs, et Secteurs devient l'onglet courant
+
+### Requirement: URL des onglets
+Chaque onglet SHALL avoir sa propre URL : `/` pour le Dashboard, `/screener` pour le Screener, `/secteurs` pour Secteurs, `/calendrier` pour Calendrier corporate, `/macro` pour Macro et `/news` pour News. Changer d'onglet ajoute une entrée à l'historique, sans recharger la page. Ouvrir ou recharger une de ces URL affiche l'onglet correspondant.
+
+#### Scenario: Rechargement
+- **WHEN** l'utilisateur recharge la page alors que l'onglet Secteurs est affiché
+- **THEN** l'onglet Secteurs s'affiche de nouveau
+
+#### Scenario: Bouton retour du navigateur
+- **WHEN** l'utilisateur passe du Dashboard à Secteurs, puis utilise le bouton retour du navigateur
+- **THEN** l'onglet Dashboard s'affiche
+
+#### Scenario: Ouverture directe du calendrier
+- **WHEN** l'utilisateur ouvre `/calendrier` dans un nouvel onglet du navigateur
+- **THEN** l'onglet Calendrier corporate du S&P 100 s'affiche
+
+#### Scenario: Ouverture directe du Screener
+- **WHEN** l'utilisateur ouvre `/screener` dans un nouvel onglet du navigateur
+- **THEN** l'onglet Screener s'affiche, sur tous les marchés
+
+#### Scenario: Ouverture directe de Macro
+- **WHEN** l'utilisateur ouvre `/macro` dans un nouvel onglet du navigateur
+- **THEN** l'onglet Macro s'affiche
+
+#### Scenario: Ouverture directe de News
+- **WHEN** l'utilisateur ouvre `/news` dans un nouvel onglet du navigateur
+- **THEN** l'onglet News s'affiche
+
+#### Scenario: Ouverture directe du Terminal
+- **WHEN** l'utilisateur ouvre `/terminal` dans un nouvel onglet du navigateur
+- **THEN** le Dashboard s'affiche, comme pour tout chemin inconnu
+
+### Requirement: Ordre des zones
+Les onglets d'un indice (Dashboard, Secteurs, Calendrier corporate) SHALL empiler, de haut en bas : la barre supérieure, la synthèse, la navigation par onglets, la barre de recherche et de filtres, puis le contenu de l'onglet. La synthèse, les onglets et la barre de filtres sont les mêmes dans ces trois onglets. Les onglets Screener, Macro et News empilent la barre supérieure, la navigation par onglets, puis leur propre contenu.
+
+#### Scenario: Onglet Secteurs
+- **WHEN** l'onglet Secteurs est affiché
+- **THEN** la synthèse de l'indice est au-dessus des onglets, et la barre de filtres entre les onglets et le tableau des secteurs
+
+#### Scenario: Onglet Screener
+- **WHEN** l'onglet Screener est affiché
+- **THEN** ni la synthèse de l'indice ni la barre de filtres simples ne sont affichées, et les onglets suivent directement la barre supérieure
+
+#### Scenario: Onglet Macro
+- **WHEN** l'onglet Macro est affiché
+- **THEN** ni la synthèse de l'indice ni la barre de filtres ne sont affichées, et les onglets suivent directement la barre supérieure
+
+#### Scenario: Onglet News
+- **WHEN** l'onglet News est affiché
+- **THEN** ni la synthèse de l'indice ni la barre de filtres simples ne sont affichées, et les onglets suivent directement la barre supérieure
+
+#### Scenario: Onglet Terminal
+- **WHEN** l'utilisateur ouvre `/terminal`
+- **THEN** le Dashboard s'affiche avec ses zones d'onglet d'indice : synthèse, onglets, barre de filtres et tableau
+
+### Requirement: État conservé entre les onglets
+Les filtres, le marché et l'indice SHALL être conservés au changement d'onglet. Le tri et le nombre de lignes chargées du Dashboard sont conservés quand on revient à cet onglet.
+
+#### Scenario: Aller-retour entre onglets
+- **WHEN** l'utilisateur a chargé 40 lignes triées par PER et filtré sur Consensus BUY, passe à Secteurs, puis revient au Dashboard
+- **THEN** le Dashboard affiche 40 lignes, triées par PER, filtrées sur BUY
+
+#### Scenario: Aller-retour par Macro
+- **WHEN** l'utilisateur a choisi le FTSE 100 et filtré sur Consensus BUY, passe à Macro, puis revient au Dashboard
+- **THEN** le Dashboard affiche le FTSE 100, filtré sur BUY
+
+#### Scenario: Aller-retour par News
+- **WHEN** l'utilisateur a choisi le FTSE 100 et filtré sur Consensus BUY, passe à News, puis revient au Dashboard
+- **THEN** le Dashboard affiche le FTSE 100, filtré sur BUY
+
+#### Scenario: Aller-retour par Terminal
+- **WHEN** l'utilisateur a choisi le Nasdaq 100 et filtré sur Consensus BUY, puis cherche l'onglet Terminal dans la navigation
+- **THEN** aucun onglet Terminal n'est proposé, et le Dashboard reste sur le Nasdaq 100, filtré sur BUY

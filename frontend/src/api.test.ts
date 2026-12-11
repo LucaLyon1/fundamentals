@@ -6,8 +6,8 @@ import markets from './__fixtures__/markets.json'
 // Listes exhaustives des clés des types : `tsc` échoue si une clé manque ou est en trop.
 const STOCK_KEYS = [
   'ticker', 'name', 'sector', 'currency', 'financialCurrency', 'indices',
-  'pe', 'eps', 'peg', 'marketCap', 'dividendYield', 'exDividendDate',
-  'recommendationScore', 'recommendationLabel', 'analystCount', 'recommendationBreakdown',
+  'pe', 'eps', 'peg', 'evToEbitda', 'priceToCf', 'marketCap', 'dividendYield', 'exDividendDate',
+  'recommendationScore', 'recommendationLabel', 'analystCount', 'recommendationBreakdown', 'recommendationScoreChangePct',
   'targetPrice', 'lastClose', 'lastCloseDate', 'dayChange', 'dayChangePct', 'upside', 'upsidePct',
   'vol10', 'vol20', 'vol30', 'vol50', 'nextEarningsDate', 'dataStatus', 'asOf',
 ] as const satisfies readonly (keyof Stock)[]

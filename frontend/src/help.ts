@@ -1,6 +1,6 @@
 import {
-  BETA_BANDS, DEBT_TO_EQUITY_BANDS, GROWTH_BANDS, OPERATING_MARGIN_BANDS, PEG_BANDS, PE_BANDS, PROFIT_MARGIN_BANDS,
-  ROE_BANDS, UPSIDE_BANDS,
+  BETA_BANDS, DEBT_TO_EQUITY_BANDS, EV_EBITDA_BANDS, GROWTH_BANDS, OPERATING_MARGIN_BANDS, PEG_BANDS, PE_BANDS, PROFIT_MARGIN_BANDS,
+  P_CF_BANDS, ROE_BANDS, UPSIDE_BANDS,
 } from './colorScale'
 import type { MetricId, StockDetails } from './api'
 import type { ColumnId } from './columns'
@@ -71,6 +71,14 @@ export const HELP: Record<ColumnId, Help> = {
     why: 'PER rapporté à la croissance attendue des bénéfices. Un PEG proche de 1 ou inférieur est souvent lu comme un prix raisonnable au regard de la croissance.',
     choices: `PEG de Yahoo (trailingPegRatio, sinon pegRatio). La croissance utilisée provient des estimations relayées par Yahoo. ` + lowerIsBetterScale(PEG_BANDS),
   },
+  evToEbitda: {
+    why: 'Prix de toute l’entreprise, dette comprise, rapporté à son résultat d’exploitation avant amortissements. Moins sensible que le PER à la dette et à la fiscalité, il compare mieux des sociétés plus ou moins endettées.',
+    choices: `Ratio de Yahoo (enterpriseToEbitda) : valeur d’entreprise (capitalisation + dette − trésorerie) divisée par l’EBITDA des 12 derniers mois. Vide pour les banques et assurances, qui n’ont pas d’EBITDA. ` + lowerIsBetterScale(EV_EBITDA_BANDS),
+  },
+  priceToCf: {
+    why: 'Ce que le marché paie pour la trésorerie que l’activité dégage. Plus difficile à embellir que le bénéfice comptable.',
+    choices: `Capitalisation divisée par le flux de trésorerie opérationnel des 12 derniers mois (Yahoo), avant investissements : pas le free cash flow de Yahoo, recalculé et souvent aberrant. Si la cotation et les comptes sont dans des devises différentes (HSBC : pence et dollars), les deux passent en euros au taux du dernier rafraîchissement de l’univers. Négatif si l’entreprise consomme de la trésorerie. ` + lowerIsBetterScale(P_CF_BANDS),
+  },
   dividendYield: {
     why: 'Revenu versé chaque année, rapporté au prix : une composante du rendement total.',
     choices: `Calculé par Yahoo sur le dividende annuel. 0 % pour une société qui ne verse rien : elle compte pour 0 dans les moyennes, comme dans un portefeuille. Vide si la donnée est inconnue. Non coloré : un rendement élevé peut aussi venir d’un cours en chute.`,
@@ -81,7 +89,7 @@ export const HELP: Record<ColumnId, Help> = {
   },
   consensus: {
     why: 'Opinion moyenne des analystes qui suivent la valeur.',
-    choices: 'Score moyen Yahoo de 1 à 5 : Strong Buy sous 1,5, Buy sous 2,5, Hold sous 3,5, Sell sous 4,5, sinon Strong Sell. La barre montre les votes du mois en cours ; le nombre est le score moyen, de 1 à 5.',
+    choices: 'Score moyen Yahoo de 1 à 5 : Strong Buy sous 1,5, Buy sous 2,5, Hold sous 3,5, Sell sous 4,5, sinon Strong Sell. La barre montre les votes du mois en cours ; le nombre est le score moyen, de 1 à 5. Le pourcentage qui suit est sa variation sur un mois, calculée sur les votes : négative (en vert) quand l’avis s’améliore.',
   },
   targetPrice: {
     why: 'Prix que les analystes attendent à 12 mois.',

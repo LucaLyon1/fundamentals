@@ -52,7 +52,7 @@ from app.terminal_ui import (
     FundamentalsTableCard, JevUISelector, Kpi, KpiStripCard, MacroContextCard, MacroItem, MarketBreadthCard,
     NewsImpactCard, NewsImpactItem, OpinionSection, PayoffDiagramCard, PriceChartCard, PriceSeries, BacktestCard,
     PricingGridCard, SensitivityCard, BacktestSummary, LossExample, ProductSummaryCard,
-    PRODUCT_CARD_TYPES, STRUCTURING_ORDER, DETAIL_CARD_TYPES, DetailKind, structuring_cards, structuring_slot, RiskProfileCard, RiskRow, ScenarioStressCard, StatementLine, TechnicalRow,
+    PRODUCT_CARD_TYPES, DETAIL_CARD_TYPES, DetailKind, RiskProfileCard, RiskRow, ScenarioStressCard, StatementLine, TechnicalRow,
     TechnicalSnapshotCard, TermSheetCard, TerminalCard, ThesisSynthesisCard, dump_card, validate_card,
 )
 
@@ -151,11 +151,10 @@ PRODUCT_READING_PROMPT = READING_HEADER + (
     "coupon_barrier_pct, maturity_months or capital_protection_floor_pct, only if the user names it, otherwise null; "
     "'la barrière' alone is the protection barrier (protection_barrier_pct), coupon_barrier_pct only when the user "
     "says coupon barrier ('barrière de coupon').\n"
-    "details: the detailed views of a structured product the request explicitly asks to see, for a new product or "
-    "for the product shown: terms (term sheet, observation schedule), basket (the basket of underlyings, its "
-    "correlations), stress (stress test, scenarios), backtest (historical backtest), grid (grid of coupons by "
-    "barrier and maturity), sensitivities, analyst (the financial analyst's opinion on the stocks). Empty unless "
-    "the user names them ('montre le stress test', '… avec le backtest')."
+    "details: ['summary'] only when the request explicitly asks for a plain-language explanation of a structured "
+    "product, for a new product or for the product shown, typically to explain it to a client or an advisor "
+    "('explique-le en clair', 'comment l'expliquer à un client'). Empty otherwise, including when the user asks to "
+    "see the term sheet, the stress test, the backtest or another detailed view."
 )
 
 
@@ -183,8 +182,8 @@ class ProductEdit(BaseModel):
 
 
 class ProductReading(BaseModel):
-    """Lecture de la demande, partie produit structuré : produit affiché à ajuster, ou nouveau produit, et détails
-    demandés (spec product-structurer, « Détails sur demande »)."""
+    """Lecture de la demande, partie produit structuré : produit affiché à ajuster, ou nouveau produit, et carte en
+    clair demandée (spec product-structurer, « Carte en clair sur demande »)."""
     product_edit: ProductEdit | None = None
     product_params: ProductParams = ProductParams()
     product_solve: ProductSolve | None = None
@@ -308,8 +307,7 @@ def merge_reading(canvas: CanvasReading, screen: ScreenReading, product: Product
 
 LOSS_EXAMPLE_GAP = 10  # exemple de perte : points de performance sous la barrière de protection
 # Détails d'un produit, nommés dans la réponse d'un tour de modification.
-DETAIL_LABELS: dict[str, str] = {"terms": "term sheet", "basket": "panier", "stress": "stress test",
-                                 "backtest": "backtest", "grid": "grille des coupons", "sensitivities": "sensibilités"}
+DETAIL_LABELS: dict[str, str] = {"summary": "« Le produit en clair »"}
 
 
 def loss_example(p: ProductFacts) -> LossExample | None:
@@ -333,8 +331,8 @@ def backtest_summary(b: Backtest | None) -> BacktestSummary | None:
 
 
 def product_cards(p: ProductFacts) -> list[TerminalCard]:
-    """Les cartes d'un produit : « Le produit en clair », term sheet, payoff à maturité, scénarios de stress, puis ses
-    analyses (backtest si l'historique suffit, grille, sensibilités)."""
+    """Les cartes d'un produit : term sheet, payoff à maturité, scénarios de stress, ses analyses (backtest si
+    l'historique suffit, grille, sensibilités), puis « Le produit en clair »."""
     terms, stats = p.result.terms, p.result.stats
     note = terms.archetype == "capital_protected_note"
     reference = None if note else stats.reference_coupon_pct
@@ -342,9 +340,6 @@ def product_cards(p: ProductFacts) -> list[TerminalCard]:
     common = dict(product_id=p.product_id, basket_id=p.basket_id, params=terms, provenance=p.market.provenance,
                   subjects=[u.ticker for u in p.market.underlyings])
     cards: list[TerminalCard] = [
-        ProductSummaryCard(id=f"{p.product_id}-summary", title="Le produit en clair", underlyings=p.market.underlyings,
-                           stats=stats.model_copy(update={"observations": []}), loss_example=loss_example(p),
-                           backtest=backtest_summary(p.backtest), backtest_note=p.backtest_note, **common),
         TermSheetCard(id=f"{p.product_id}-terms", title=product_title(p), underlyings=p.market.underlyings,
                       rate=p.market.rate, stats=stats, notes=p.notes, **common),
         PayoffDiagramCard(id=f"{p.product_id}-payoff", title="Remboursement à maturité",
@@ -363,6 +358,10 @@ def product_cards(p: ProductFacts) -> list[TerminalCard]:
         title = "Sensibilités de la participation au pair" if note else "Sensibilités du coupon au pair"
         cards.append(SensitivityCard(id=f"{p.product_id}-sensitivity", title=title, sensitivities=p.sensitivities,
                                      **common))
+    cards.append(ProductSummaryCard(id=f"{p.product_id}-summary", title="Le produit en clair",
+                                    underlyings=p.market.underlyings, stats=stats.model_copy(update={"observations": []}),
+                                    loss_example=loss_example(p), backtest=backtest_summary(p.backtest),
+                                    backtest_note=p.backtest_note, **common))
     return cards
 
 
@@ -580,15 +579,12 @@ class TerminalService:
 
         # 4. Sélection GenUI par Jev, et choix des visuels par chaque spécialiste (spec agent-visuals), en parallèle
         candidates = self._candidates(facts, results)
-        details = reading.details if structuring and reading is not None else []
-        if structuring:  # trois cartes, plus les détails demandés (spec product-structurer)
-            candidates = sorted(structuring_cards(candidates, details),
-                                key=lambda c: STRUCTURING_ORDER.index(structuring_slot(c)))
+        # La carte « Le produit en clair » n'est candidate que si elle est demandée (spec product-structurer).
+        summary = structuring and reading is not None and "summary" in reading.details
+        candidates = [c for c in candidates if c.type != "ProductSummaryCard" or summary]
         yield {"type": "ui_selecting", "candidates": len(candidates)}
         visual_facts = await asyncio.to_thread(self._visual_facts, facts, results)
-        # Les visuels des spécialistes n'entrent dans un tour de structuration qu'avec l'avis de l'analyste demandé.
-        done = [r for r in results if r.output is not None and AGENTS[r.name].visuals
-                and (not structuring or "analyst" in details)]
+        done = [r for r in results if r.output is not None and AGENTS[r.name].visuals]
         selection, *choices = await asyncio.gather(
             self.selector.select(req.prompt, intent, candidates),
             *(self._visual_choice(req.prompt, r, visual_facts) for r in done), return_exceptions=True)
@@ -681,7 +677,7 @@ class TerminalService:
     def _shown_product(req: TerminalStreamRequest, reading: RequestReading,
                        named: list[str]) -> list[TerminalCardState]:
         """Cartes du seul produit affiché, quand la demande n'en vise pas un autre (ni valeur citée, ni panier, ni
-        autre mécanisme), la carte « Le produit en clair » en tête ; sinon aucune. Le modèle léger ne décide donc
+        autre mécanisme), dans l'ordre du produit (term sheet en tête) ; sinon aucune. Le modèle léger ne décide donc
         pas seul du produit visé."""
         if named or reading.basket_params.include:
             return []
@@ -691,7 +687,7 @@ class TerminalService:
         archetype = reading.product_params.archetype
         if archetype is not None and archetype != (shown[0].content.get("params") or {}).get("archetype"):
             return []
-        return sorted(shown, key=lambda c: c.type != "ProductSummaryCard")
+        return sorted(shown, key=lambda c: PRODUCT_CARD_TYPES.index(c.type))
 
     @classmethod
     def _solve_on_shown_product(cls, req: TerminalStreamRequest, reading: RequestReading,
@@ -712,11 +708,10 @@ class TerminalService:
     @classmethod
     def _details_on_shown_product(cls, req: TerminalStreamRequest, reading: RequestReading,
                                   named: list[str]) -> RequestReading:
-        """Détails demandés sans nouveau produit, alors qu'un seul produit est affiché : cartes à ajouter à ce
-        produit, sans nouvelle analyse (spec product-structurer, « Détails sur demande »), jointes à sa modification
-        s'il y en a une. Les termes d'un nouveau produit, ou l'avis du Financial Analyst, qui demande un spécialiste,
-        en font une nouvelle demande."""
-        if not reading.details or "analyst" in reading.details:
+        """Carte en clair demandée sans nouveau produit, alors qu'un seul produit est affiché : carte à ajouter à ce
+        produit, sans nouvelle analyse (spec product-structurer, « Carte en clair sur demande »), jointe à sa
+        modification s'il y en a une. Les termes d'un nouveau produit en font une nouvelle demande."""
+        if not reading.details:
             return reading
         shown = cls._shown_product(req, reading, named)
         if not shown:
@@ -810,16 +805,16 @@ class TerminalService:
 
     @staticmethod
     def _carrier(canvas: list[TerminalCard], card: TerminalCard) -> TerminalCard:
-        """Carte qui porte les changements d'un produit affiché : « Le produit en clair », à défaut la term sheet."""
+        """Carte qui porte les changements d'un produit affiché : la term sheet, à défaut « Le produit en clair »."""
         shown = [c for c in canvas if c.type in PRODUCT_CARD_TYPES and c.product_id == card.product_id]
-        return next((c for t in ("ProductSummaryCard", "TermSheetCard") for c in shown if c.type == t), card)
+        return next((c for t in ("TermSheetCard", "ProductSummaryCard") for c in shown if c.type == t), card)
 
     def _rebuilt_product(self, canvas: list[TerminalCard], card: TerminalCard, params: ProductParams,
                          built: BasketFacts | None = None, details: list[DetailKind] | None = None,
                          adjust: bool = True, message: str | None = None) -> list[EditResult]:
         """Produit recalculé sur son panier courant : ses cartes du canvas remplacées sur place (même identifiant),
-        la carte « Le produit en clair » (à défaut la term sheet) portant les changements, puis les cartes de détail
-        demandées. Sans ajustement, ces dernières seules. Refus : cartes laissées telles quelles, motif en note."""
+        la term sheet (à défaut « Le produit en clair ») portant les changements, puis la carte en clair si elle est
+        demandée. Sans ajustement, cette dernière seule. Refus : cartes laissées telles quelles, motif en note."""
         if built is None:
             built = self.tools.build_basket(card.subjects, card.basket_id or slug("basket", *card.subjects))
         product = self._product(built, params, card.basket_id, card.product_id)
@@ -839,27 +834,19 @@ class TerminalService:
                                                        "priority": c.priority})
                 out.append(EditResult(c.id, c.title, new, changes=changes if c.id == carrier else ["recalculée"],
                                       notes=product.notes if c.id == carrier else []))
-        return out + self._detail_results(canvas, card, product, fresh, built, details or [])
+        return out + self._detail_results(canvas, card, fresh, details or [])
 
-    def _detail_results(self, canvas: list[TerminalCard], card: TerminalCard, product: "ProductFacts",
-                        fresh: dict[str, TerminalCard], built: BasketFacts,
+    def _detail_results(self, canvas: list[TerminalCard], card: TerminalCard, fresh: dict[str, TerminalCard],
                         details: list[DetailKind]) -> list[EditResult]:
-        """Cartes de détail demandées pour un produit affiché (spec product-structurer, « Détails sur demande ») :
-        ajoutées si absentes du canvas ; une carte déjà affichée, sans panier ou incalculable donne son motif."""
+        """Carte en clair demandée pour un produit affiché (spec product-structurer, « Carte en clair sur demande ») :
+        ajoutée si absente du canvas ; déjà affichée, elle le dit en note."""
         shown = {c.type for c in canvas if c.type in PRODUCT_CARD_TYPES and c.product_id == card.product_id}
-        if card.basket_id and any(c.type == "BasketCard" and c.basket_id == card.basket_id for c in canvas):
-            shown.add("BasketCard")
         out, notes = [], []
         for kind in dict.fromkeys(details):
-            label = DETAIL_LABELS[kind]
             if DETAIL_CARD_TYPES[kind] in shown:
-                notes.append(f"{label} déjà à l'écran")
-            elif kind == "basket" and card.basket_id is None:
-                notes.append(f"{label} : produit sur une seule valeur")
-            elif kind != "basket" and DETAIL_CARD_TYPES[kind] not in fresh:
-                notes.append(f"{label} : {product.backtest_note}")
+                notes.append(f"{DETAIL_LABELS[kind]} déjà à l'écran")
             else:
-                new = basket_card(built) if kind == "basket" else fresh[DETAIL_CARD_TYPES[kind]]
+                new = fresh[DETAIL_CARD_TYPES[kind]]
                 out.append(EditResult(new.id, new.title, new, changes=["ajoutée"]))
         if notes:
             carrier = self._carrier(canvas, card)
@@ -1491,9 +1478,8 @@ class TerminalService:
 
     def _opinion_cards(self, results: list[AgentResult], tickers: list[str],
                        dcf_refusals: list[str] = ()) -> list[TerminalCard]:
-        """Une `ThesisSynthesisCard` succincte par spécialiste : titre, position, points et deux risques au plus (deux
-        points et un risque pour le Structureur, spec product-structurer « Avis du Structureur en clair »). Un DCF
-        refusé est nommé dans une rubrique « DCF » du Financial Analyst."""
+        """Une `ThesisSynthesisCard` succincte par spécialiste : titre, position, points et deux risques au plus. Un
+        DCF refusé est nommé dans une rubrique « DCF » du Financial Analyst."""
         now = self.clock()
         cards: list[TerminalCard] = []
         for r in results:
@@ -1503,12 +1489,11 @@ class TerminalService:
             subject = tickers or ["macro"]
             sections = ([OpinionSection(label="DCF", items=list(dcf_refusals)[:8])]
                         if isinstance(out, AnalystOutput) and dcf_refusals else [])
-            points, risks = (2, 1) if r.name == "structurer" else (6, 2)
             cards.append(ThesisSynthesisCard(
                 id=slug(r.name, *subject), title=f"Synthèse {AGENTS[r.name].label}", agent=r.name,
                 subjects=subject, provenance=Provenance(sources=[f"ia:{r.name}"], as_of=now),
                 headline=out.headline, stance=out.stance, sections=sections,
-                points=out.points[:points] or [out.headline], risks=out.risks[:risks]))
+                points=out.points[:6] or [out.headline], risks=out.risks[:2]))
         return cards
 
     # --- Réponse --------------------------------------------------------------------------

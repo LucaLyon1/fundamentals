@@ -192,6 +192,16 @@ class Cache:
                 "SELECT payload FROM stock_details WHERE market = ? AND ticker = ?", (market, ticker)).fetchone()
         return StockDetailsRecord.model_validate_json(row[0]) if row else None
 
+    def read_details_of(self, market: str, tickers: list[str]) -> dict[str, StockDetailsRecord]:
+        """Données approfondies de quelques valeurs d'un marché (la page affichée du tableau)."""
+        if not tickers:
+            return {}
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"SELECT ticker, payload FROM stock_details WHERE market = ? AND ticker IN ({','.join('?' * len(tickers))})",
+                (market, *tickers)).fetchall()
+        return {ticker: StockDetailsRecord.model_validate_json(payload) for ticker, payload in rows}
+
     def read_news(self, ticker: str) -> NewsRecord | None:
         with closing(self._connect()) as conn:
             row = conn.execute("SELECT payload FROM news WHERE ticker = ?", (ticker,)).fetchone()

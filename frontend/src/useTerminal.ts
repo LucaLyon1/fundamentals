@@ -162,8 +162,12 @@ export function applyEvent(state: TerminalState, event: TerminalEvent): Terminal
 
 /** Tableaux de valeurs, toujours en tête du canvas (spec ai-terminal), dans cet ordre. */
 const STOCK_TABLES: TerminalCard['type'][] = ['DropScreenCard', 'BasketCard', 'FundamentalsTableCard']
-/** Cartes du groupe « Produit », dans cet ordre ; les autres cartes du produit sont des détails. */
-const PRODUCT_HEAD: TerminalCard['type'][] = ['ProductSummaryCard', 'PayoffDiagramCard']
+/** Cartes du groupe « Produit », dans cet ordre (spec product-structurer) : la term sheet en tête, la carte en clair
+ * en dernier. */
+const PRODUCT_HEAD: TerminalCard['type'][] = [
+  'TermSheetCard', 'PayoffDiagramCard', 'ScenarioStressCard', 'BacktestCard', 'PricingGridCard', 'SensitivityCard',
+  'ProductSummaryCard',
+]
 
 export interface CardGroups {
   /** Tableaux de valeurs du dernier tour, au-dessus de tout le reste. */

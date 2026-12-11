@@ -1,7 +1,7 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Link } from './components/Link'
-import { isIndexTab, isTab, navigate, parseRoute, stockPath, useRoute } from './router'
+import { isIndexTab, isTab, navigate, parseRoute, stockPath, TABS, useRoute } from './router'
 
 afterEach(() => window.history.replaceState(null, '', '/'))
 
@@ -55,12 +55,10 @@ describe('routeur', () => {
     expect(isIndexTab({ name: 'news' })).toBe(false)
   })
 
-  it('Terminal est un onglet global, pas un onglet de l’indice', () => {
-    expect(parseRoute('/terminal')).toEqual({ name: 'terminal' })
-    expect(parseRoute('/terminal/')).toEqual({ name: 'terminal' })
-    expect(parseRoute('/terminal/x')).toEqual({ name: 'table' })
-    expect(isTab({ name: 'terminal' })).toBe(true)
-    expect(isIndexTab({ name: 'terminal' })).toBe(false)
+  it('Terminal en pause : /terminal mène au Dashboard, comme tout chemin inconnu', () => {
+    expect(parseRoute('/terminal')).toEqual({ name: 'table' })
+    expect(parseRoute('/terminal/')).toEqual({ name: 'table' })
+    expect(TABS.map((t) => t.label)).toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News'])
   })
 
   it('encode le ticker dans le chemin', () => {

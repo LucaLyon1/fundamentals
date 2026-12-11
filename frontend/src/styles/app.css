@@ -548,6 +548,12 @@ th.sorted .sort-button {
 
 .consensus-label { font-weight: 550; }
 
+/* Variation du score sur un mois : après le score, en retrait (plus petite), colorée seulement si elle bouge. */
+.score-change {
+  font-size: 0.86em;
+  color: var(--text-2);
+}
+
 /* Pastille du consensus : fond dans la couleur du cran (même 14 % que les mouvements forts), sans filet.
    Marges en em : la même pastille sert à 14 px (tableau) et à 28 px (synthèse). */
 .cons-pill {
@@ -879,7 +885,7 @@ th.sorted .sort-button {
   gap: var(--section-gap) 40px;
 }
 
-/* Six familles : deux rangées de trois à 1 440 px, assez larges pour la cellule de consensus (barre + pastille + score). */
+/* Quatre familles : une rangée sur un écran large, trois puis une à 1 440 px ; colonnes assez larges pour la cellule de consensus (barre + pastille + score). */
 .indicators {
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
 }
@@ -1007,65 +1013,6 @@ th.sorted .sort-button {
 .trend-period {
   color: var(--text-2);
 }
-
-.target-range {
-  padding: 26px 0 0;
-}
-
-.target-axis {
-  position: relative;
-  height: 34px;
-  margin: 0 40px;
-  border-top: 1px solid var(--rule-strong);
-}
-
-.target-span {
-  position: absolute;
-  top: -3px;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--rule-strong);
-}
-
-.target-mark {
-  position: absolute;
-  top: -8px;
-  width: 2px;
-  height: 16px;
-  margin-left: -1px;
-}
-
-.target-mark.mean { background: var(--target-mean); }
-.target-mark.close { background: var(--text-1); }
-
-.target-label {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-}
-
-.target-label b { color: var(--text-1); font-weight: 550; }
-.target-label.above { bottom: 20px; }
-.target-label.below { top: 20px; }
-
-.target-ends {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 12px;
-}
-
-.target-list {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-}
-
-.target-list div { display: flex; justify-content: space-between; }
-.target-list dt { color: var(--text-2); }
-.target-list dd { margin: 0; }
 
 /* Révisions des analystes : un petit tableau chiffré des écarts de votes */
 .revisions-table {
@@ -2517,20 +2464,6 @@ th.sorted .sort-button {
 .term-plain-part > p { margin: 0; max-width: 72ch; }
 .term-plain-q { margin: 0; font-size: var(--fs-micro); font-weight: 600; color: var(--text-2); }
 .term-explained { cursor: help; border-bottom: 1px dotted var(--text-3); }
-.term-plain-details { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.term-plain-details > .micro { color: var(--text-3); margin-right: 2px; }
-.term-plain-detail {
-  padding: 4px 10px;
-  background: transparent;
-  border: 1px solid var(--rule-strong);
-  border-radius: 5px;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-micro);
-  cursor: pointer;
-}
-.term-plain-detail:hover:not(:disabled) { color: var(--text-1); border-color: var(--text-3); }
-.term-plain-detail:disabled { color: var(--text-3); cursor: default; }
 .term-stress { display: flex; flex-direction: column; gap: 8px; }
 .term-stress > p { margin: 0; color: var(--text-2); }
 .term-stress .is-central th,
