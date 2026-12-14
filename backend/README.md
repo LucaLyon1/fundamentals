@@ -258,7 +258,7 @@ Le détail des champs d'une fiche est dans `/docs`, et le comportement attendu d
 
 ### Structuration
 
-L'onglet Structuration s'appuie sur sept endpoints (specs `ticker-search`, `product-builder`, `product-diagnosis`, `product-monte-carlo`, `product-report` et `product-sensitivity`).
+L'onglet Structuration s'appuie sur huit endpoints (specs `ticker-search`, `product-builder`, `product-diagnosis`, `product-monte-carlo`, `product-report`, `product-sensitivity` et `underlying-suggestions`).
 
 | Endpoint | Réponse |
 |---|---|
@@ -268,6 +268,7 @@ L'onglet Structuration s'appuie sur sept endpoints (specs `ticker-search`, `prod
 | `POST /api/products/diagnosis` | Diagnostic du produit sur la simulation de référence (voir ci-dessous). |
 | `POST /api/products/monte-carlo` | Monte Carlo à la demande, par blocs de 5 000 trajectoires (voir ci-dessous). |
 | `POST /api/products/sensitivity` | Matrice de sensibilité 5 × 5 : corps de `/price`, `row` (barrière de protection, de coupon, de rappel, dégressivité ou maturité) et `column` (un autre de ces paramètres ou `vol`, décalage de −4 à +4 points de toutes les volatilités ; maturité par défaut). Coupon au pair, probabilité de perte et motif d'une combinaison impossible par case ; la case du produit égale le coupon au pair de `/price`. 422 par champ (axe égal aux lignes, barrière de coupon de l'Athena). ~1,5 s. |
+| `POST /api/products/suggestions` | Neuf valeurs de l'univers à ajouter au panier : `tickers` (1 à 9), `maturityMonths`, `sort` (`correlation` par défaut, `correlation_high`, `peg`, `upside`), `solid` (« Fondamentaux solides ») et `large` (plus de 100 Md$ de capitalisation), actifs par défaut. Présélection (corrélation moyenne sur les 6 mois des fiches, filtres, tri) sur le cache ; puis, pour les valeurs rendues, historique complet récupéré s'il manque (24 h), corrélation recalculée comme le Diagnostic (1 an quotidien, 2 ans hebdomadaire) qui les reclasse, et volatilité sur la durée du produit. 422 par la validation. ~1 s, quelques secondes au premier appel. |
 | `POST /api/products/report` | Rapport PDF du produit (voir ci-dessous). |
 
 **Corps de `POST /api/products/price`** : `{ tickers, params }`.

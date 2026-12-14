@@ -16,7 +16,7 @@ import numpy as np
 from app.basket import MAX_BASKET, MIN_COMMON_RETURNS, BasketAnalysis, StockInputs, analyze
 from app.cache import MACRO_KEY, UNIVERSE_KEY, Cache
 from app.markets import Constituent, Universe
-from app.models import ApiModel, PricePoint, Provenance, ScreenerStock
+from app.models import ApiModel, PricePoint, Provenance, ScreenerStock, StockDetailsRecord
 from app.refresh import utcnow
 from app.retry import with_retry
 from app.screener import screener_rows
@@ -123,11 +123,12 @@ class BasketData:
     def _retry(self, call: Callable):
         return with_retry(call, self.attempts, self.backoff, self.sleep)
 
-    def stock_rows(self, tickers: list[str]) -> dict[str, ScreenerStock]:
-        """Lignes fusionnées (tous les indicateurs du catalogue) des valeurs demandées, lues dans le cache."""
+    def stock_rows(self, tickers: list[str], details: dict[str, StockDetailsRecord] | None = None) -> dict[str, ScreenerStock]:
+        """Lignes fusionnées (tous les indicateurs du catalogue) des valeurs demandées, lues dans le cache ; `details`
+        évite de relire les fiches déjà lues par l'appelant."""
         wanted = set(tickers)
         rows = screener_rows(self.universe, self.cache.read_universe(), self.cache.read_all_snapshots(),
-                             self.cache.read_all_details())
+                             self.cache.read_all_details() if details is None else details)
         return {r.ticker: r for r in rows if r.ticker in wanted}
 
     def long_series(self, ticker: str) -> tuple[str, list[PricePoint], Provenance] | None:

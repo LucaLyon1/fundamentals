@@ -18,6 +18,7 @@ import { Link } from './Link'
 import { MonteCarloPanel } from './MonteCarloPanel'
 import { ScheduleChart } from './ProductCharts'
 import { ProductComparison } from './ProductComparison'
+import { ProductSuggestions } from './ProductSuggestions'
 import { ProductDiagnosis } from './ProductDiagnosis'
 import { ReportButton } from './ProductReport'
 import { SensitivityDialog } from './SensitivityDialog'
@@ -83,6 +84,7 @@ function ProductBuilder({ config, state, onAdd, onRemove, onDraftChange, monteCa
     <div className="product-builder">
       <Underlyings state={state} price={priced.price} loading={priced.loading} onAdd={onAdd} onRemove={onRemove}
         onRetry={priced.retry} />
+      <ProductSuggestions config={config} state={state} fairCouponPct={priced.price?.fairCouponPct ?? null} onAdd={onAdd} />
       <div className="product-columns">
         <MechanismForm config={config} draft={state.draft} count={state.underlyings.length} errors={priced.errors}
           onChange={onDraftChange} request={priced.price?.error ? null : productRequest(state, config)} />

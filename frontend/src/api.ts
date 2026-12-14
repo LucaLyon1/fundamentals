@@ -740,6 +740,27 @@ export function productSensitivity(tickers: string[], params: ProductParams, row
   return postJson<ProductSensitivity>('/api/products/sensitivity', { tickers, params, row, column }, signal)
 }
 
+/** Suggestions de sous-jacents à ajouter au panier (spec underlying-suggestions). */
+export type SuggestionSort = 'correlation' | 'correlation_high' | 'peg' | 'upside'
+
+export interface Suggestion {
+  ticker: string
+  name: string
+  sector: string | null
+  currency: string | null
+  /** Moyenne des corrélations avec les sous-jacents du panier (6 mois). */
+  correlation: number
+  /** Volatilité historique annualisée sur la durée du produit, en % ; nulle si l'historique est plus court. */
+  volPct: number | null
+  peg: number | null
+  upsidePct: number | null
+}
+
+export function fetchSuggestions(tickers: string[], maturityMonths: number, sort: SuggestionSort, solid: boolean,
+  large: boolean, signal?: AbortSignal): Promise<{ suggestions: Suggestion[] }> {
+  return postJson('/api/products/suggestions', { tickers, maturityMonths, sort, solid, large }, signal)
+}
+
 export function runMonteCarlo(tickers: string[], params: ProductParams, paths: MonteCarloPaths,
   signal?: AbortSignal): Promise<MonteCarloResult> {
   return postJson<MonteCarloResult>('/api/products/monte-carlo', { tickers, params, paths }, signal)

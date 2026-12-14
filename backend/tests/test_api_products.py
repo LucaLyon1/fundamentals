@@ -10,7 +10,9 @@ from app.basket_data import BasketData
 from app.cache import Cache
 from app.main import create_app
 from app.markets import load_universe
+from app.models import PricePoint, StockDetails, StockDetailsRecord, StockSnapshot, TargetRange
 from app.product_service import ProductService
+from app.universe import members
 from tests.conftest import FIXTURES
 
 NOW = datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc)
@@ -207,7 +209,7 @@ def test_diagnostic_equipondere_et_valeur_seule(tmp_path):
     client, _, _ = make_client(tmp_path)
     equal = diagnosis(client, ["ASML.AS", "SAP.DE", "MC.PA"], basketMode="equally_weighted")
     assert equal["riskWorstOf"] is None and equal["stats"] is not None
-    assert [f["id"] for f in equal["profile"]["factors"]] == ["volatility", "loss"]
+    assert [f["id"] for f in equal["profile"]["factors"]] == ["volatility", "correlation", "loss"]
     single = diagnosis(client, [OUTSIDE])
     assert single["riskWorstOf"] is None and single["basket"]["meanCorrelation"] is None
     assert single["basket"]["sectors"] == ["Industrials"]
@@ -283,3 +285,42 @@ def test_matrice_de_sensibilite(tmp_path):
     assert matrix("coupon_barrier_pct", status=422, archetype="athena")["detail"][0]["field"] == "row"
     assert matrix("protection_barrier_pct", "rate", status=422)["detail"][0]["loc"][-1] == "column"
     assert matrix("protection_barrier_pct", status=422, maturityMonths=200)["detail"][0]["field"] == "maturityMonths"
+
+
+def test_suggestions(tmp_path):
+    # Spec underlying-suggestions : panier exclu, tri par corrélation, historique long des seules valeurs rendues.
+    client, history, _ = make_client(tmp_path)
+    seeded = list(members(UNIVERSE))[:15]
+    basket = seeded[0][1].ticker
+
+    def six_months(seed: int) -> list[PricePoint]:
+        return [PricePoint(date=d, close=c) for d, c in closes(seed, years=0.5)]
+
+    for i, (market, c) in enumerate(seeded):
+        clone = i == 1  # même série que le panier : corrélation 1, classée en dernier
+        client.cache.upsert(market, StockSnapshot(ticker=c.ticker, name=c.name, indices=list(c.indices), peg=1.2,
+                                                  upside_pct=8.0, data_status="ok", as_of=NOW),
+                            StockDetailsRecord(history=six_months(0 if clone else i), details=StockDetails(),
+                                               consensus_trend=[], target_range=TargetRange()))
+
+    def suggest(status=200, **body):
+        response = client.post("/api/products/suggestions", json={"tickers": [basket], "maturityMonths": 36, "large": False} | body)  # capitalisations absentes du cache
+        assert response.status_code == status, response.text
+        return response.json()
+
+    price(client, [basket])  # le panier a été calculé : son historique complet est en cache
+    out = suggest()["suggestions"]
+    tickers = [s["ticker"] for s in out]
+    assert len(out) == 9 and basket not in tickers and seeded[1][1].ticker not in tickers
+    assert [s["correlation"] for s in out] == sorted(s["correlation"] for s in out)
+    assert sorted(history.calls[1:]) == sorted(tickers)  # historique long des seules valeurs rendues
+    # Corrélation sur 1 an, comme le Diagnostic : celle qu'il affichera une fois la valeur ajoutée.
+    added = diagnosis(client, [basket, out[0]["ticker"]])["basket"]["meanCorrelation"]
+    assert out[0]["correlation"] == pytest.approx(added)
+    assert all(s["volPct"] > 0 for s in out) and out[0]["peg"] == 1.2 and out[0]["upsidePct"] == 8.0
+    assert all(s["volPct"] is None for s in suggest(maturityMonths=60)["suggestions"])  # 3 ans d'historique
+    assert len(history.calls) == 10  # gardé 24 h
+    assert suggest(large=True)["suggestions"] == []  # sans capitalisation connue, aucune grande valeur
+    for body, field in (({"tickers": []}, "tickers"), ({"tickers": [f"T{i}" for i in range(10)]}, "tickers"),
+                        ({"sort": "vol"}, "sort"), ({"maturityMonths": 200}, "maturityMonths")):
+        assert suggest(422, **body)["detail"][0]["loc"][-1] == field

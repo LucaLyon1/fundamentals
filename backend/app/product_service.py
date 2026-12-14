@@ -6,6 +6,7 @@ une à la fois, et gardées 24 h dans `on_demand_cache`.
 """
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -15,8 +16,10 @@ from typing import Literal
 from pydantic import Field
 from pydantic.alias_generators import to_camel
 
-from app.basket_data import FRESH_FOR, BasketData, BasketFacts, ProductMarket, RiskFreeRate
-from app.basket import MAX_BASKET, MIN_COMMON_RETURNS, BasketAnalysis
+from app.basket_data import BASKET_PERIOD, FRESH_FOR, BasketData, BasketFacts, ProductMarket, RiskFreeRate
+from app.basket import (
+    DAILY_WINDOW, MAX_BASKET, MIN_COMMON_RETURNS, WEEKLY_WINDOW, BasketAnalysis, correlation_method, log_returns,
+)
 from app.markets import Constituent
 from app.models import ApiModel, PricePoint, Provenance, ScreenerStock
 from app.product_analytics import SensitivityGrid, sensitivity_grid
@@ -25,6 +28,7 @@ from app.product_diagnosis import (
     monte_carlo_figures, product_profile, worst_of_risk,
 )
 from app.snapshot import build_snapshot
+from app.suggestions import Suggestion, SuggestionSort, maturity_vol, mean_correlation, rank, suggestion
 from app.source_yahoo import download, normalize
 from app.structurer import (
     BOUNDS, DEFAULTS, FIELD_LABELS, PER_YEAR, SAMPLE, ProductParams, ProductStats, ProductTerms, _fair, autocall_barriers,
@@ -33,6 +37,7 @@ from app.structurer import (
 
 BUILDER_ARCHETYPES = ("autocall_phoenix", "athena")
 MEMO_SIZE = 64  # produits calculés gardés en mémoire
+RECENT = 600  # dernières clôtures lues pour la corrélation : 252 rendements quotidiens ou 104 hebdomadaires communs
 
 
 class ProductPriceIn(ApiModel):
@@ -114,6 +119,19 @@ class SensitivityOut(ApiModel):
     error: str | None = None  # produit incalculable
     grid: SensitivityGrid | None = None
     provenance: Provenance | None = None
+
+
+class SuggestionsIn(ApiModel):
+    """Panier en cours (un à neuf tickers), maturité du produit, tri et filtres (spec underlying-suggestions)."""
+    tickers: list[str] = Field(min_length=1, max_length=MAX_BASKET - 1)
+    maturity_months: int = Field(ge=BOUNDS["maturity_months"][0], le=BOUNDS["maturity_months"][1])
+    sort: SuggestionSort = "correlation"
+    solid: bool = True
+    large: bool = True  # plus de 100 milliards de dollars de capitalisation
+
+
+class SuggestionsOut(ApiModel):
+    suggestions: list[Suggestion]
 
 
 class ReportIn(ProductPriceIn):
@@ -372,6 +390,61 @@ class ProductService:
         rates = self.data.product_rates(ctx.market.rate.currency, list(range(int(lo), int(hi) + 1)))
         grid = sensitivity_grid(ctx.terms, ctx.market.inputs, rates, request.row, request.column)
         return SensitivityOut(grid=grid, provenance=ctx.market.provenance)
+
+    def suggestions(self, request: SuggestionsIn) -> SuggestionsOut:
+        """Neuf valeurs de l'univers à ajouter au panier : présélection (corrélation, filtres, tri) sur les 6 mois des
+        fiches en cache ; puis, sur l'historique long des valeurs rendues (récupéré s'il manque), leur corrélation sur
+        1 an calculée comme le Diagnostic, qui les reclasse, et leur volatilité sur la durée du produit."""
+        tickers = list(dict.fromkeys(t.strip().upper() for t in request.tickers if t.strip()))
+        details = self.data.cache.read_all_details()
+
+        def series(t: str) -> list[PricePoint]:  # sous-jacent hors univers : son historique long
+            found = self.data.long_series(t)
+            return details[t].history if t in details else found[1] if found else []
+
+        basket = [log_returns(series(t), "daily") for t in tickers]
+        correlations = {}
+        for t, record in details.items():
+            if self.data.in_universe(t) and t not in tickers:
+                mean = mean_correlation(log_returns(record.history, "daily"), basket)
+                if mean is not None:
+                    correlations[t] = mean
+        rows = self.data.stock_rows(list(correlations), details)
+        usd = self.data.cache.read_fx().rates.get("USD")
+        top = rank(list(rows.values()), correlations, request.sort, request.solid, request.large, usd)
+
+        def recent(t: str) -> list[PricePoint]:  # fin de l'historique complet (2 ans et plus) ; à défaut, la fiche
+            entry = self.data.cache.read_on_demand(f"history_long:{t}:{BASKET_PERIOD}")
+            return [PricePoint(date=d, close=c) for d, c in entry.payload[-RECENT:]] if entry else series(t)
+
+        basket_rows = self.data.stock_rows(tickers, details)
+        markets = [basket_rows[t].market if t in basket_rows else p.market if (p := self._profile(t)) else None
+                   for t in tickers]
+        long_basket = [recent(t) for t in tickers]
+        basket_returns = {m: [log_returns(s, m) for s in long_basket] for m in ("daily", "weekly")}
+
+        def measures(r: ScreenerStock) -> tuple[float | None, float | None]:
+            """Corrélation moyenne au panier comme le Diagnostic (1 an quotidien, 2 ans hebdomadaire si l'Asie se mêle à
+            l'Europe ou aux États-Unis), et volatilité sur la durée du produit ; historique récupéré s'il manque."""
+            key = f"history_long:{r.ticker}:{BASKET_PERIOD}"
+            entry = self.data.cache.read_on_demand(key)
+            if entry is None or self.data.clock() - entry.as_of > FRESH_FOR:
+                self.data.ensure_long_history(r.ticker)
+                entry = self.data.cache.read_on_demand(key)
+            if entry is None:
+                return None, None
+            method = correlation_method([m for m in (*markets, r.market) if m])
+            points = [PricePoint(date=d, close=c) for d, c in entry.payload[-RECENT:]]
+            corr = mean_correlation(log_returns(points, method), basket_returns[method],
+                                    WEEKLY_WINDOW if method == "weekly" else DAILY_WINDOW)
+            return corr, maturity_vol([c for _, c in entry.payload], request.maturity_months)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:  # quatre appels Yahoo simultanés au plus
+            found = dict(zip([r.ticker for r in top], pool.map(measures, top)))
+        # Reclassées sur la corrélation sur 1 an ; une valeur sans historique long (Yahoo en échec) est écartée.
+        yearly = {t: c for t, (c, _) in found.items() if c is not None}
+        shown = rank(top, yearly, request.sort, request.solid, request.large, usd)
+        return SuggestionsOut(suggestions=[suggestion(r, yearly[r.ticker], found[r.ticker][1]) for r in shown])
 
     def report_parts(self, request: ProductPriceIn, paths: int | None = None) -> "ReportParts":
         """Chiffres du rapport PDF (spec product-report) : ceux du calcul, du diagnostic et, si `paths` est donné, du

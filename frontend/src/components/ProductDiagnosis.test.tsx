@@ -175,6 +175,27 @@ describe('sous-onglet Diagnostic', () => {
     expect(within(region('Produit')).getByText('Perte en capital').nextSibling).toHaveClass('tone-very-bad')
   })
 
+  it('panier équipondéré : corrélation forte notée risque élevé, barre inversée, constat par la valeur', async () => {
+    // Scénario « Panier équipondéré corrélé ».
+    open('/structuration/diagnostic', THREE, {
+      diagnosis: (b) => {
+        const d = productDiagnosis(b.tickers)
+        return productDiagnosis(b.tickers, {
+          terms: { ...d.terms, basketMode: 'equally_weighted' }, riskWorstOf: null,
+          profile: { label: 'balanced', score: 3, factors: [
+            { id: 'volatility', value: 31.2, level: 1 }, { id: 'correlation', value: 0.7, level: 2 }, { id: 'loss', value: 9.5, level: 0 },
+          ] },
+        })
+      },
+    })
+    const profile = await screen.findByRole('region', { name: 'Profil du produit' })
+    const corr = within(profile).getAllByRole('listitem')[1]
+    expect(plain(corr.textContent)).toBe('Corrélation moyenne0,70risque élevé')
+    expect([...corr.querySelectorAll('.diag-zone')].map((z) => z.className.replace('diag-zone ', '')))
+      .toEqual(['tone-good', 'tone-neutral', 'tone-very-bad'])
+    expect(within(region('Panier')).getByText('Panier moyennement volatil et très corrélé.')).toBeInTheDocument()
+  })
+
   it('volatilité de chaque sous-jacent colorée aux seuils du profil', async () => {
     open('/structuration/diagnostic', THREE, {
       diagnosis: (b) => productDiagnosis(b.tickers, {

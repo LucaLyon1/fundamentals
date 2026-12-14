@@ -153,6 +153,10 @@ def test_lecture_de_la_correlation_selon_le_panier(tmp_path):
     assert [flip[c["tone"]] for c in cells(worst)] == [c["tone"] for c in cells(equal)]
     assert report_html(service.report_parts(ProductPriceIn(tickers=THREE))).count('<td class="n zone-') == 3
     assert correlation_pairs(service.report_parts(ProductPriceIn(tickers=THREE[:1]))) is None
+    zones = lambda parts: next(f["zones"] for f in profile_cards(parts)["factors"] if f["label"] == "Corrélation moyenne")  # noqa: E731
+    assert zones(service.report_parts(ProductPriceIn(tickers=THREE))) == ("bad", "neutral", "good")
+    assert zones(service.report_parts(ProductPriceIn(tickers=THREE, params=ProductParams(basket_mode="equally_weighted")))) \
+        == ("good", "neutral", "bad")
 
 
 def test_cartes_des_resultats_simules(tmp_path):

@@ -40,7 +40,7 @@ export function ProductDiagnosis({ state, config }: { state: ProductState; confi
   return (
     <div className={`product-diagnosis${stale ? ' is-stale' : ''}`} aria-busy={stale}>
       {error && <p className="topbar-error" role="alert">Diagnostic indisponible : {error} <button type="button" onClick={retry}>Réessayer</button></p>}
-      {diagnosis.profile && <ProfileSection profile={diagnosis.profile} />}
+      {diagnosis.profile && <ProfileSection profile={diagnosis.profile} worstOf={diagnosis.terms.basketMode === 'worst_of'} />}
       {diagnosis.basket && <BasketSection basket={diagnosis.basket} underlyings={diagnosis.underlyings} factors={factors}
         finding={basketFinding(diagnosis.profile)} />}
       {diagnosis.riskWorstOf && <RiskSection risk={diagnosis.riskWorstOf} underlyings={diagnosis.underlyings} factors={factors} />}
@@ -118,27 +118,34 @@ function factorValue(f: RiskFactor) {
 /** Échelle de la barre de chaque facteur : plage, seuils du profil, couleur de chaque zone. */
 const FACTOR_SCALES = {
   volatility: { max: 60, cuts: VOLATILITY_RISK_BANDS, zones: ['good', 'neutral', 'very-bad'] },
-  correlation: { max: 1, cuts: [0.3, 0.6], zones: ['very-bad', 'neutral', 'good'] },
+  correlation: { max: 1, cuts: [0.3, 0.6], zones: ['very-bad', 'neutral', 'good'] }, // worst-of
   loss: { max: 100, cuts: [10, 25], zones: ['good', 'neutral', 'very-bad'] },
 } as const
 
-function ProfileSection({ profile }: { profile: ProductProfile }) {
+function ProfileSection({ profile, worstOf }: { profile: ProductProfile; worstOf: boolean }) {
   return (
     <section className="panel product-profile" aria-labelledby="diagnosis-profile">
       <h2 className="section-title" id="diagnosis-profile">Profil du produit</h2>
-      <ProfileCards profile={profile} />
+      <ProfileCards profile={profile} worstOf={worstOf} />
       <p className="micro product-profile-rule">
         Chaque facteur compte 0 (faible), 1 (modéré) ou 2 (élevé) : 0 ou 1 point, Prudent ; 2 ou 3, Équilibré ; 4 et plus,
         Agressif. Une perte en capital de plus de 25 % rend toujours le produit Agressif. Volatilité : faible sous 25 %,
-        élevée au-dessus de 35 % ; corrélation (worst-of) : risque faible à 0,6 ou plus, élevé sous 0,3 ; perte en capital :
-        faible sous 10 %, élevée au-dessus de 25 %.
+        élevée au-dessus de 35 % ; corrélation : pour un worst-of, risque faible à 0,6 ou plus, élevé sous 0,3, et l’inverse
+        pour un panier équipondéré (forte, elle diversifie moins) ; perte en capital : faible sous 10 %, élevée au-dessus de
+        25 %.
       </p>
     </section>
   )
 }
 
-/** Cartes du profil (verdict puis facteurs), reprises telles quelles par la Comparaison. */
-export function ProfileCards({ profile }: { profile: ProductProfile }) {
+/**
+ * Cartes du profil (verdict puis facteurs), reprises par la Comparaison. `worstOf` : sens de la barre de corrélation
+ * (risque sous 0,3 pour un worst-of, à 0,6 et plus sinon). `aligned` : chaque facteur à sa place, la corrélation d'une
+ * valeur seule gardant sa carte, pour que les rangées de produits restent alignées.
+ */
+export function ProfileCards({ profile, worstOf, aligned = false }: {
+  profile: ProductProfile; worstOf: boolean; aligned?: boolean
+}) {
   const tone = PROFILE_TONES[profile.label]
   const max = 2 * profile.factors.length
   return (
@@ -153,7 +160,18 @@ export function ProfileCards({ profile }: { profile: ProductProfile }) {
           <p className="micro product-profile-score">{profile.score} point{profile.score > 1 ? 's' : ''} sur {max}</p>
         </Card>
         <ul className="product-factors">
-          {profile.factors.map((f) => (
+          {(aligned ? (['volatility', 'correlation', 'loss'] as const) : profile.factors.map((f) => f.id)).map((id) => {
+            const f = profile.factors.find((x) => x.id === id)
+            if (!f) {
+              return (
+                <li key={id} className="diag-card product-factor">
+                  <span className="group-title product-factor-name">{FACTOR_NAMES[id]}</span>
+                  <span className="num product-factor-value">{absent}</span>
+                  <span className="product-factor-level micro">non notée : valeur seule</span>
+                </li>
+              )
+            }
+            return (
             <li key={f.id} className="diag-card product-factor">
               <span className="group-title product-factor-name">{FACTOR_NAMES[f.id]}</span>
               <span className={`num product-factor-value tone-${RISK_TONES[f.level]}`}>{factorValue(f)}</span>
@@ -161,10 +179,12 @@ export function ProfileCards({ profile }: { profile: ProductProfile }) {
                 {(f.id === 'correlation' ? CORRELATION_WORDS : LEVEL_WORDS)[f.level]}
               </span>
               <span className="diag-card-bar" aria-hidden="true">
-                <Gauge value={f.value} level={f.level} {...FACTOR_SCALES[f.id]} />
+                <Gauge value={f.value} level={f.level} {...FACTOR_SCALES[f.id]}
+                  zones={f.id === 'correlation' && !worstOf ? DIVERSIFICATION_ZONES : FACTOR_SCALES[f.id].zones} />
               </span>
             </li>
-          ))}
+            )
+          })}
         </ul>
       </div>
   )
@@ -182,14 +202,20 @@ function Finding({ children }: { children: ReactNode }) {
 }
 
 const VOLATILITY_FINDINGS = ['peu volatil', 'moyennement volatil', 'volatil'] as const
-const CORRELATION_FINDINGS = ['très corrélé', 'moyennement corrélé', 'peu corrélé'] as const
+/** Panier équipondéré : une corrélation forte est le risque (moins de diversification). */
+const DIVERSIFICATION_ZONES = ['good', 'neutral', 'very-bad'] as const
+
+/** Corrélation nommée par sa valeur, aux seuils du profil : sa note dépend du mode de panier, pas ce mot. */
+function correlationFinding(v: number) {
+  return v >= 0.6 ? 'très corrélé' : v < 0.3 ? 'peu corrélé' : 'moyennement corrélé'
+}
 
 function basketFinding(profile: ProductProfile | null) {
-  const level = (id: RiskFactor['id']) => profile?.factors.find((f) => f.id === id)?.level
-  const vol = level('volatility')
-  const corr = level('correlation')
+  const factor = (id: RiskFactor['id']) => profile?.factors.find((f) => f.id === id)
+  const vol = factor('volatility')?.level
+  const corr = factor('correlation')?.value
   if (vol == null) return null
-  return `Panier ${VOLATILITY_FINDINGS[vol]}${corr != null ? ` et ${CORRELATION_FINDINGS[corr]}` : ''}.`
+  return `Panier ${VOLATILITY_FINDINGS[vol]}${corr != null ? ` et ${correlationFinding(corr)}` : ''}.`
 }
 
 const METHODS = { daily: 'Rendements quotidiens', weekly: 'Rendements hebdomadaires' } as const

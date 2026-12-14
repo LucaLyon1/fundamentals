@@ -47,11 +47,15 @@ Chaque colonne SHALL donner, sur la simulation de référence de son produit (`p
 - **THEN** la colonne C dit que la valeur est indisponible, et les colonnes A et B restent affichées
 
 ### Requirement: Profils comparés
-Sous le tableau, la Comparaison SHALL reprendre le Profil du produit (`product-diagnosis`) de chaque produit, dans l'ordre des colonnes : une rangée par produit, titrée de sa lettre, avec les mêmes cartes que le Diagnostic (verdict, puis chaque facteur avec sa valeur, sa note et sa barre), pour que les facteurs s'alignent d'un produit à l'autre. Un produit incalculable SHALL n'afficher aucune carte, sans empêcher les autres.
+Sous le tableau, la Comparaison SHALL reprendre le Profil du produit (`product-diagnosis`) de chaque produit, dans l'ordre des colonnes : une rangée par produit, titrée de sa lettre, avec les mêmes cartes que le Diagnostic (verdict, puis chaque facteur avec sa valeur, sa note et sa barre), pour que les facteurs s'alignent d'un produit à l'autre ; la corrélation d'un produit à une seule valeur SHALL garder sa carte, sans valeur, « non notée : valeur seule ». Un produit incalculable SHALL n'afficher aucune carte, sans empêcher les autres.
 
 #### Scenario: Profils de deux produits
 - **WHEN** le produit en cours est Équilibré et la variante B Prudente
 - **THEN** la rangée A affiche « Équilibré » et la rangée B « Prudent » avec « 1 point sur 4 », chacun dans la couleur de son verdict
+
+#### Scenario: Valeur seule
+- **WHEN** la variante C n'a qu'un sous-jacent
+- **THEN** sa rangée garde, entre la volatilité et la perte en capital, une carte « Corrélation moyenne » non notée
 
 ### Requirement: Reprendre ou retirer une variante
 Chaque variante SHALL proposer « Reprendre », qui remplace le produit en cours par la variante (sous-jacents et paramètres) et ouvre le sous-onglet Produit, la variante restant gardée, et « Retirer », qui la supprime ; sa lettre redevient libre.

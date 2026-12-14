@@ -71,15 +71,16 @@ def _higher_is_riskier(value: float, bands: tuple[float, float]) -> Literal[0, 1
 def product_profile(mean_vol252: float | None, mean_correlation: float | None, loss_probability: float,
                     worst_of: bool) -> ProductProfile:
     """Profil « Prudent », « Équilibré » ou « Agressif » : somme des notes des facteurs ; perte élevée, toujours
-    Agressif. La corrélation n'est notée que pour un worst-of : faible, elle rend le panier plus risqué."""
+    Agressif. La corrélation est notée dès deux valeurs : pour un worst-of, faible, elle est un risque ; pour un panier
+    équipondéré, forte, elle en est un (moins de diversification)."""
     factors = []
     if mean_vol252 is not None:
         factors.append(RiskFactor(id="volatility", value=mean_vol252,
                                   level=_higher_is_riskier(mean_vol252, VOLATILITY_BANDS)))
-    if worst_of and mean_correlation is not None:
+    if mean_correlation is not None:
         high, low = CORRELATION_BANDS
-        level = 0 if mean_correlation >= high else 2 if mean_correlation < low else 1
-        factors.append(RiskFactor(id="correlation", value=mean_correlation, level=level))
+        level = 0 if mean_correlation >= high else 2 if mean_correlation < low else 1  # note d'un worst-of
+        factors.append(RiskFactor(id="correlation", value=mean_correlation, level=level if worst_of else 2 - level))
     loss = RiskFactor(id="loss", value=loss_probability, level=_higher_is_riskier(loss_probability, LOSS_BANDS))
     factors.append(loss)
     score = sum(f.level for f in factors)

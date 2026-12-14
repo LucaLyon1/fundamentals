@@ -21,7 +21,7 @@ Le diagnostic SHALL présenter, sous le profil du produit, trois sections dans c
 - **THEN** le diagnostic montre les sections Panier et Produit, sans section Risque worst-of
 
 ### Requirement: Constat de chaque section
-Sous son titre, chaque section du diagnostic SHALL donner son constat : une phrase tirée de ses chiffres, en fréquences sur 10 pour les probabilités. Panier : volatilité et corrélation nommées par leur note. Risque worst-of : la fréquence à laquelle la moins performante finit sous la protection, face à celle d'une valeur prise seule. Produit : les fréquences de rappel anticipé et de perte en capital.
+Sous son titre, chaque section du diagnostic SHALL donner son constat : une phrase tirée de ses chiffres, en fréquences sur 10 pour les probabilités. Panier : volatilité nommée par sa note, corrélation par sa valeur aux seuils du profil (« très corrélé » à 0,6 ou plus, « peu corrélé » sous 0,3). Risque worst-of : la fréquence à laquelle la moins performante finit sous la protection, face à celle d'une valeur prise seule. Produit : les fréquences de rappel anticipé et de perte en capital.
 
 #### Scenario: Constat du worst-of
 - **WHEN** la moins performante finit sous la protection dans 69,5 % des trajectoires, et une valeur prise seule dans 32,1 %
@@ -34,16 +34,16 @@ Sous son titre, chaque section du diagnostic SHALL donner son constat : une phra
 ### Requirement: Facteurs de risque du profil
 Le diagnostic SHALL noter trois facteurs de risque, chacun calme (0), modéré (1) ou élevé (2), bornes modérées :
 - volatilité 1 an moyenne : calme sous 25 %, élevée au-dessus de 35 % ;
-- corrélation moyenne, worst-of de deux valeurs ou plus seulement : calme à 0,6 ou plus, élevée sous 0,3 ;
+- corrélation moyenne, dès deux valeurs : pour un worst-of, calme à 0,6 ou plus, élevée sous 0,3 ; pour un panier équipondéré, l'inverse, calme sous 0,3, élevée à 0,6 ou plus (forte, elle diversifie moins) ;
 - probabilité de perte en capital : calme sous 10 %, élevée au-dessus de 25 %.
 
 #### Scenario: Bornes des facteurs
 - **WHEN** la volatilité moyenne vaut 25 %, la corrélation moyenne 0,3 et la probabilité de perte 25 %
 - **THEN** les trois facteurs sont notés modérés
 
-#### Scenario: Panier équipondéré sans facteur de corrélation
-- **WHEN** le produit porte sur un panier équipondéré
-- **THEN** seuls la volatilité et la perte en capital sont notés
+#### Scenario: Panier équipondéré corrélé
+- **WHEN** le produit porte sur un panier équipondéré à la corrélation moyenne de 0,7
+- **THEN** la corrélation est notée élevée, et sa barre est teintée en Favorable sous 0,3 et en Très défavorable à 0,6 et plus
 
 ### Requirement: Profil du produit
 Le diagnostic SHALL commencer par le profil du produit, déduit de la somme des notes des facteurs : 0 ou 1, « Prudent » ; 2 ou 3, « Équilibré » ; 4 ou plus, « Agressif ». Une perte en capital élevée donne toujours « Agressif ».

@@ -234,8 +234,11 @@ def profile_cards(parts: ReportParts) -> dict | None:
     if profile is None:
         return None
     factors = []
+    worst_of = parts.price.terms.basket_mode == "worst_of"
     for f in profile.factors:
         top, (a, b), zones = FACTOR_SCALES[f.id]
+        if f.id == "correlation" and not worst_of:
+            zones = zones[::-1]  # panier équipondéré : une corrélation forte est le risque
         factors.append({"label": FACTOR_LABELS[f.id], "value": num(f.value, 2) if f.id == "correlation" else pct(f.value),
                         "word": FACTOR_WORDS[f.id][f.level], "tone": LEVEL_TONES[f.level], "zones": zones,
                         "cuts": (_share(a, top), _share(b, top)), "at": _share(f.value, top)})

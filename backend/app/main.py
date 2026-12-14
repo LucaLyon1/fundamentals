@@ -33,7 +33,7 @@ from app.news import NewsFetcher
 from app.product_diagnosis import MONTE_CARLO_PATHS
 from app.product_service import (
     FieldError, MonteCarloIn, MonteCarloOut, ProductConfigOut, ProductDiagnosisOut, ProductPriceIn, ProductPriceOut,
-    ProductService, ReportIn, SensitivityIn, SensitivityOut, field_errors, product_config,
+    ProductService, ReportIn, SensitivityIn, SensitivityOut, SuggestionsIn, SuggestionsOut, field_errors, product_config,
 )
 from app import product_report
 from app.revisions import month_score_change_pct, vote_changes
@@ -364,6 +364,11 @@ def create_app(
         if errors:
             raise HTTPException(status_code=422, detail=[e.model_dump(by_alias=True) for e in errors])
         return products.sensitivity(request)
+
+    @app.post("/api/products/suggestions", response_model=SuggestionsOut)
+    def products_suggestions(request: SuggestionsIn) -> SuggestionsOut:
+        """Suggestions de sous-jacents à ajouter au panier (spec underlying-suggestions) ; 422 par la validation."""
+        return products.suggestions(request)
 
     @app.post("/api/products/report", response_class=Response,
               responses={200: {"content": {"application/pdf": {}}}})

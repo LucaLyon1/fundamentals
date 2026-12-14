@@ -110,9 +110,13 @@ def test_bornes_des_facteurs_moderees():
     assert levels(product_profile(24.9, 0.29, 25.1, worst_of=True)) == {"volatility": 0, "correlation": 2, "loss": 2}
 
 
-def test_pas_de_correlation_hors_worst_of():
-    # Scénario « Panier équipondéré sans facteur de corrélation ».
-    assert [f.id for f in product_profile(30.0, 0.1, 5.0, worst_of=False).factors] == ["volatility", "loss"]
+def test_correlation_du_panier_equipondere():
+    # Scénario « Panier équipondéré corrélé ».
+    # Panier équipondéré : la corrélation forte est le risque (moins de diversification).
+    assert levels(product_profile(30.0, 0.1, 5.0, worst_of=False)) == {"volatility": 1, "correlation": 0, "loss": 0}
+    assert levels(product_profile(30.0, 0.6, 5.0, worst_of=False))["correlation"] == 2
+    assert levels(product_profile(30.0, 0.45, 5.0, worst_of=False))["correlation"] == 1
+    assert [f.id for f in product_profile(30.0, None, 5.0, worst_of=False).factors] == ["volatility", "loss"]
 
 
 @pytest.mark.parametrize("vol, corr, loss, label", [

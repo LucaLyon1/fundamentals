@@ -114,6 +114,22 @@ describe('comparaison', () => {
     expect(within(screen.getByRole('group', { name: 'Profil · Variante C' })).queryByText('Équilibré')).toBeNull()
   })
 
+  it('valeur seule : corrélation non notée à sa place ; après « Retirer », pas de résultat de B sous C', async () => {
+    // Scénarios « Profils de deux produits » (rangées alignées) et « Retirer ».
+    open('/structuration/comparaison', [{ letter: 'B', state: product('55') }, { letter: 'C', state: product('60', ['ASML.AS']) }])
+    await screen.findByRole('table')
+    const coupon = () => within(screen.getByRole('table')).getByRole('row', { name: /^Coupon au pair/ })
+    await within(coupon()).findByText(/^8,40.%.par an$/)
+    const profileC = await screen.findByRole('group', { name: 'Profil · Variante C' })
+    await within(profileC).findByText('Équilibré')
+    expect(within(profileC).getAllByRole('listitem').map((li) => li.querySelector('.product-factor-name')?.textContent))
+      .toEqual(['Volatilité 1 an moyenne', 'Corrélation moyenne', 'Perte en capital'])
+    expect(within(profileC).getByText('non notée : valeur seule')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retirer la variante B' }))
+    expect(plain(within(coupon()).getAllByRole('cell')[1].textContent)).not.toContain('8,40')
+    await vi.waitFor(() => expect(within(coupon()).getAllByText(/^9,21.%.par an$/)).toHaveLength(2))
+  })
+
   it('« Reprendre » ouvre le Produit sur la variante ; « Retirer » la supprime', async () => {
     // Scénarios « Reprendre » et « Retirer ».
     open('/structuration/comparaison', [{ letter: 'B', state: product('55') }, { letter: 'C', state: product('50') }])

@@ -75,8 +75,9 @@ export function ProductComparison({ config, state, variants, onRemove, onResume 
     { letter: 'A' as const, label: 'En cours', state, variant: null },
     ...variants.map((v) => ({ letter: v.letter, label: `Variante ${v.letter}`, state: v.state, variant: v })),
   ].map((c, i) => ({
-    ...c, diagnosis: calls[i].diagnosis, loading: calls[i].loading,
-    error: calls[i].error ?? calls[i].diagnosis?.error ?? (calls[i].errors && Object.keys(calls[i].errors).length ? 'paramètres invalides' : null),
+    // Un résultat périmé est celui d'un autre produit (variante retirée, colonnes décalées) : on ne l'affiche pas.
+    ...c, diagnosis: calls[i].stale ? null : calls[i].diagnosis, loading: calls[i].loading,
+    error: calls[i].error ?? (calls[i].stale ? null : calls[i].diagnosis?.error) ?? (calls[i].errors && Object.keys(calls[i].errors).length ? 'paramètres invalides' : null),
   }))
   const reference = columns[0]
   return (
@@ -136,7 +137,7 @@ export function ProductComparison({ config, state, variants, onRemove, onResume 
         <div key={c.letter} className="comparison-profile" role="group" aria-label={`Profil · ${c.label}`}>
           <p className="micro comparison-caption"><span className="comparison-letter">{c.letter}</span> {c.label}</p>
           {!c.error && c.diagnosis?.profile
-            ? <ProfileCards profile={c.diagnosis.profile} />
+            ? <ProfileCards profile={c.diagnosis.profile} worstOf={c.diagnosis.terms.basketMode === 'worst_of'} aligned />
             : <p className="micro">{c.error ? ABSENT : 'Calcul…'}</p>}
         </div>
       ))}

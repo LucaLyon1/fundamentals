@@ -2653,6 +2653,13 @@ th.sorted .sort-button {
 .product-panel-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: var(--gutter); }
 .product-panel-head .section-title { margin: 0; }
 .product-empty { margin-top: 4px; }
+/* Suggestions de sous-jacents : tri et filtre à droite du titre, tableau dense des sous-jacents, note en pied. */
+.product-suggestions-controls { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.product-suggestions-solid { padding: 4px 8px; }
+.product-suggestions .term-table-wrap.is-stale { opacity: 0.5; }
+.product-suggestions-note { margin: 8px 0 0; color: var(--text-3); }
+.product-suggestion-error { color: var(--down); }
+.product-suggestions-more { margin-top: 8px; }
 
 /* Champ de recherche de valeur et sa liste de résultats. */
 .ticker-search { position: relative; width: 360px; margin-bottom: var(--gutter); }
