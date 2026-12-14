@@ -16,9 +16,9 @@ from app.report_charts import PATH_OUTCOMES, histogram_svg, path_outcome, paths_
 from app.structurer import ARCHETYPE_LABELS, FIELD_LABELS, final_autocall_level, observation_months, payoff, term_value
 
 INSTALL = "python -m playwright install --only-shell chromium"
-DISCLAIMER = ("Simulation indicative sur paramètres historiques, ni cotation d’émetteur ni conseil d’investissement. "
-              "Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.")
 MONTHS = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
+FULL_MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+               "novembre", "décembre")
 FILE_ARCHETYPES = {"autocall_phoenix": "Phoenix", "athena": "Athena"}
 TITLE_MODES = {"worst_of": " worst-of", "best_of": " best-of", "equally_weighted": " équipondéré", "single": ""}
 MARKETS = {"europe": "Europe", "us": "États-Unis", "asia": "Asie"}
@@ -60,12 +60,22 @@ def long_date(d: date) -> str:
     return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
 
 
+def full_date(d: date) -> str:
+    """« 11 décembre 2026 », pour la page de garde."""
+    return f"{d.day} {FULL_MONTHS[d.month - 1]} {d.year}"
+
+
+def maturity_label(months: int) -> str:
+    """« 3 ans », « 18 mois »."""
+    return f"{months // 12} an{'s' if months >= 24 else ''}" if months % 12 == 0 else f"{months} mois"
+
+
 def life(years: float) -> str:
     """« 1,4 an (17 mois) », comme le Diagnostic."""
     return f"{num(years, 1)} an{'s' if years >= 2 else ''} ({round(years * 12)} mois)"
 
 
-_env.filters.update(num=num, pct=pct, level=level, long_date=long_date, life=life)
+_env.filters.update(num=num, pct=pct, level=level, long_date=long_date, full_date=full_date, life=life)
 
 
 # --- Contenu ------------------------------------------------------------------------------------------------------
@@ -90,6 +100,53 @@ def file_name(parts: ReportParts) -> str:
     """`Phoenix_ASML.AS-SAP.DE-MC.PA_2026-12-11.pdf` : sans espace ni accent."""
     tickers = "-".join(u.ticker for u in parts.price.underlyings)
     return f"{FILE_ARCHETYPES[parts.price.terms.archetype]}_{tickers}_{generated_on(parts).isoformat()}.pdf"
+
+
+def cover_terms(parts: ReportParts) -> str:
+    """Ligne des termes de la garde : « 3 ans | Trimestrielle | Rappel 100 % | Coupon 70 % | Protection 60 % »."""
+    terms = parts.price.terms
+    items = [maturity_label(terms.maturity_months),
+             term_value("observation_frequency", terms.observation_frequency).capitalize()]
+    if terms.autocall_barrier_pct is not None:
+        items.append(f"Rappel {level(terms.autocall_barrier_pct)}")
+    if terms.archetype == "autocall_phoenix" and terms.coupon_barrier_pct is not None:
+        items.append(f"Coupon {level(terms.coupon_barrier_pct)}")
+    if terms.protection_barrier_pct is not None:
+        items.append(f"Protection {level(terms.protection_barrier_pct)}")
+    elif terms.capital_protection_floor_pct is not None:
+        items.append(f"Capital protégé à {level(terms.capital_protection_floor_pct)}")
+    return " | ".join(items)
+
+
+def warnings(parts: ReportParts, data_date: date | None) -> list[tuple[str, str]]:
+    """Avertissement en paragraphes (spec, « Avertissement du rapport ») : titre en gras, puis le texte."""
+    rate = parts.price.rate
+    as_of = f", clôtures au {full_date(data_date)}" if data_date else ""
+    return [
+        ("Document informatif.", "Ce document est fourni à titre d’information. Il ne constitue ni une offre, ni une "
+         "sollicitation, ni un conseil en investissement, et ne remplace pas la documentation juridique du produit "
+         "(termes définitifs, prospectus, document d’informations clés)."),
+        ("Risque de perte en capital.", "Le remboursement dépend de la performance des sous-jacents. Sous la barrière "
+         "de protection à l’échéance, l’investisseur subit la baisse du sous-jacent retenu et peut perdre tout ou "
+         "partie du capital investi."),
+        ("Risque de liquidité.", "Une revente avant l’échéance se fait au prix proposé par l’émetteur ou son teneur "
+         "de marché, qui peut être nettement inférieur au nominal."),
+        ("Risque de crédit de l’émetteur.", "Le remboursement et les coupons dépendent de la solvabilité de "
+         "l’émetteur et, le cas échéant, de son garant. Son défaut ou sa mise en résolution peut entraîner la perte "
+         "de tout ou partie du capital."),
+        ("Limites de la simulation.", "Les chiffres sont simulés, sous l’hypothèse neutre au risque, sur des "
+         "paramètres historiques : volatilités et corrélations réalisées, dividendes, taux sans risque. Ils "
+         "n’incluent ni la marge de structuration, ni la volatilité implicite, ni les coûts de financement, ni "
+         "l’ajustement quanto, et ne sont pas une cotation d’émetteur. Ni les performances passées ni les "
+         "simulations ne préjugent des résultats futurs."),
+        ("Sources.", f"Cours, dividendes et données des sociétés : Yahoo Finance{as_of}. Objectifs de cours, "
+         "recommandations et PEG : consensus des analystes publié par Yahoo Finance."
+         + (f" Taux sans risque : {rate.label}." if rate else "")),
+        ("Confidentialité.", "Document confidentiel, établi pour son destinataire ; il ne peut être reproduit ni "
+         "diffusé sans accord."),
+        ("Conseil.", "Avant tout investissement, lisez la documentation du produit et consultez votre conseiller pour "
+         "vérifier qu’il convient à votre situation, à vos objectifs et à votre tolérance au risque."),
+    ]
 
 
 def _characteristics(parts: ReportParts) -> list[tuple[str, str]]:
@@ -259,7 +316,73 @@ def basket_cards(parts: ReportParts) -> list[dict]:
         {"label": "Dividende moyen", "value": pct(basket.mean_dividend_yield), "tone": None, "note": "rendement du dividende"},
         {"label": "Potentiel moyen", "value": pct(basket.mean_upside_pct, 1, True), "tone": upside_tone(basket.mean_upside_pct),
          "note": upside_note},
+        peg_card([u.peg for u in parts.price.underlyings]),
+        {"label": "Secteurs", "value": str(len(basket.sectors)), "tone": None, "note": ", ".join(basket.sectors) or "inconnus"},
     ]
+
+
+def peg_card(pegs: list[float | None]) -> dict:
+    """PEG moyen sur les valeurs dont il est connu et positif (un PEG négatif ne se lit pas), comme les suggestions."""
+    known = [v for v in pegs if v is not None and v > 0]
+    mean = sum(known) / len(known) if known else None
+    note = ("aucune valeur" if not known else f"sur {len(known)} valeur{'s' if len(known) > 1 else ''}"
+            if len(known) < len(pegs) else "croissance des bénéfices")
+    return {"label": "PEG moyen", "value": num(mean, 2), "tone": peg_tone(mean), "note": note}
+
+
+# --- Mesures du risque worst-of, score et alertes (design, décision 6) --------------------------------------------
+
+SCORE_LEVELS = ("Très faible", "Faible", "Moyen", "Élevé", "Très élevé")
+STRESS_ALERT = 5.0  # points de volatilité 30 jours au-dessus de la volatilité 1 an
+
+
+def recent_stress(vols: list[tuple[float | None, float | None]]) -> float | None:
+    """Volatilité 30 jours moyenne moins volatilité 1 an moyenne, en points, sur les valeurs qui ont les deux."""
+    both = [(v30, v252) for v30, v252 in vols if v30 is not None and v252 is not None]
+    return sum(a - b for a, b in both) / len(both) if both else None
+
+
+def worst_of_measures(vols: list[tuple[str, float | None]], stress: float | None, worst_below: float,
+                      mean_risk: float) -> dict:
+    """Volatilité max, dispersion (écart-type autour de la moyenne), stress récent et ratio de danger."""
+    known = [(t, v) for t, v in vols if v is not None]
+    values = [v for _, v in known]
+    mean = sum(values) / len(values) if values else None
+    top = max(known, key=lambda tv: tv[1]) if known else None
+    return {"max": top[1] if top else None, "max_ticker": top[0] if top else None, "mean": mean,
+            "dispersion": (sum((v - mean) ** 2 for v in values) / len(values)) ** 0.5 if values else None,
+            "stress": stress, "danger": worst_below / mean_risk if mean_risk > 0 else None}
+
+
+def risk_score(profile) -> dict:
+    """Points du profil ramenés à 100, niveau sur 5 par tranches de 20 (100/100 : 5/5)."""
+    score = round(profile.score / (2 * len(profile.factors)) * 100)
+    level = min(4, score // 20)
+    return {"score": score, "level": level + 1, "word": SCORE_LEVELS[level],
+            "tone": "good" if level < 2 else "neutral" if level == 2 else "bad"}
+
+
+def alerts(profile, worst_of: bool, stress: float | None) -> list[dict]:
+    """Une alerte par facteur noté élevé, puis pour un stress récent de plus de 5 points."""
+    out = []
+    for f in profile.factors if profile else []:
+        if f.level < 2:
+            continue
+        if f.id == "volatility":
+            out.append((f"Volatilité élevée ({pct(f.value)})", "les sous-jacents bougent fort, la protection est plus "
+                        "souvent franchie."))
+        elif f.id == "correlation":
+            out.append((f"Corrélation faible ({num(f.value, 2)})", "chaque valeur peut décrocher seule, le worst-of en "
+                        "est plus risqué.") if worst_of else
+                       (f"Corrélation forte ({num(f.value, 2)})", "les valeurs évoluent ensemble, le panier est peu "
+                        "diversifié."))
+        elif f.id == "loss":
+            out.append((f"Perte en capital élevée ({pct(f.value)})", "plus d’une trajectoire sur quatre finit avec une "
+                        "perte en capital."))
+    if stress is not None and stress > STRESS_ALERT:
+        out.append((f"Stress récent ({num(stress, 1, True)} points)", "la volatilité des 30 dernières séances dépasse "
+                    "nettement celle de l’année."))
+    return [{"label": label, "reading": reading} for label, reading in out]
 
 
 # --- Résultats simulés : cartes, constat, trajectoires ------------------------------------------------------------
@@ -280,6 +403,10 @@ def out_of_ten(p: float) -> str:
 def recall_level(p: float) -> int:
     """Rappel anticipé : probable à 70 % ou plus, incertain de 40 à 70 %, peu probable dessous."""
     return 2 if p >= 70 else 1 if p >= 40 else 0
+
+
+def recall_reading(p: float | None) -> str | None:
+    return None if p is None else RECALL_READINGS[recall_level(p)]
 
 
 def loss_level(p: float) -> int:
@@ -334,6 +461,40 @@ def result_finding(parts: ReportParts) -> str | None:
             f"perte en capital {out_of_ten(st.loss_probability)}.")
 
 
+def benchmark_rows(parts: ReportParts) -> dict | None:
+    """Section « Face à des placements simples » (spec report-benchmark) : trois lignes jusqu'à l'échéance, sur une
+    échelle commune qui contient le zéro, constat en fréquences sur 10 et note de la simulation neutre au risque."""
+    bm = parts.benchmark
+    if bm is None:
+        return None
+    terms, underlyings = parts.price.terms, parts.price.underlyings
+    note = terms.archetype == "capital_protected_note"
+    user = terms.coupon_rate_annual_pct is not None and not note
+    rows = [("Ce produit", "participation de " + pct(bm.coupon_pct, 0) if note
+             else f"coupon {'saisi' if user else 'au pair'} de {pct(bm.coupon_pct, 2)} par an", bm.product),
+            (f"Investissement direct dans {underlyings[0].name or underlyings[0].ticker}" if len(underlyings) == 1
+             else "Investissement direct dans le panier", "dividendes réinvestis" if len(underlyings) == 1
+             else "équipondéré, dividendes réinvestis", bm.direct),
+            (f"Compte à terme à {pct(bm.deposit.p50, 2)}", "taux sans risque du produit", bm.deposit)]
+    low = min(0.0, *(r.p5 for _, _, r in rows))
+    high = max(0.0, *(r.p95 for _, _, r in rows))
+    span = (high - low) or 1.0
+
+    def at(v: float) -> float:
+        return (v - low) / span * 100
+
+    value = (f"Au coupon saisi, le produit vaut {pct(bm.value_pct)} du nominal, face à 100{NBSP}% pour "
+             "l’investissement direct et le compte à terme." if user
+             else f"{'À la participation' if note else 'Au coupon'} au pair, le produit vaut aussi 100{NBSP}% du nominal.")
+    return {"rows": [{"label": label, "detail": detail, "row": r, "range": (at(r.p5), at(r.p50), at(r.p95))}
+                     for label, detail, r in rows],
+            "zero": at(0.0), "low": low, "high": high,
+            "horizon": maturity_label(terms.maturity_months),
+            "finding": (f"Le produit fait mieux que l’investissement direct {out_of_ten(bm.beats_direct)}, "
+                        f"et que le compte à terme {out_of_ten(bm.beats_deposit)}."),
+            "value": value}
+
+
 def path_outcomes(parts: ReportParts) -> list[dict]:
     """Nombre de trajectoires de l'échantillon par issue, pour la légende du graphique."""
     n, protection = len(parts.diagnosis.stats.observations), parts.price.terms.protection_barrier_pct
@@ -373,8 +534,18 @@ def report_html(parts: ReportParts) -> str:
     names = {u.ticker: u.name for u in parts.price.underlyings}
     points = payoff(terms, stats.reference_coupon_pct or 0.0, None)
     mc = parts.monte_carlo
+    data_date = max(dates, default=None)
+    rows = {r.ticker: r for r in parts.analysis.rows} if parts.analysis else {}
+    stress = recent_stress([(r.vol30, r.vol252) for r in rows.values()])
+    risk = diagnosis.risk_worst_of
+    measures = worst_of_measures([(u.ticker, u.vol252) for u in parts.price.underlyings], stress,
+                                 risk.worst_below_protection_probability, risk.mean_risk) if risk else None
     return _env.get_template("product_report.html").render(
-        title=title(parts), generated=generated_on(parts), data_date=max(dates, default=None),
+        title=title(parts), generated=generated_on(parts), data_date=data_date, cover_terms=cover_terms(parts),
+        tickers=[u.ticker for u in parts.price.underlyings], measures=measures,
+        score=risk_score(diagnosis.profile) if diagnosis.profile else None,
+        alerts=alerts(diagnosis.profile, terms.basket_mode == "worst_of", stress),
+        recall_reading=recall_reading,
         characteristics=_characteristics(parts), underlyings=parts.price.underlyings, markets=MARKETS,
         assets=asset_details(parts), correlation=correlation_pairs(parts),
         basket=diagnosis.basket, method=METHODS[diagnosis.basket.correlation_method],
@@ -386,10 +557,11 @@ def report_html(parts: ReportParts) -> str:
         schedule_chart=Markup(schedule_svg(stats.observations)),
         cards=result_cards(parts), finding=result_finding(parts), paths_chart=_paths_chart(parts),
         outcomes=path_outcomes(parts), sample_size=len(parts.sample),
+        benchmark=benchmark_rows(parts),
         worst_of=terms.basket_mode == "worst_of" and len(parts.price.underlyings) > 1,
         mc=mc if mc is not None and mc.stats is not None else None,
         histogram_chart=Markup(histogram_svg(mc.figures.histogram)) if mc is not None and mc.figures else None,
-        disclaimer=DISCLAIMER)
+        warnings=warnings(parts, data_date))
 
 
 def _footer(text: str, generated: date) -> str:

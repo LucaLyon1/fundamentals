@@ -3,6 +3,7 @@
 Fonctions pures : agrégats du panier (repris de `basket.py`), risques du worst-of sur la simulation de référence,
 distributions du Monte Carlo par blocs. Le service du produit les assemble.
 """
+import math
 from collections.abc import Sequence
 from typing import Literal
 
@@ -10,7 +11,7 @@ import numpy as np
 
 from app.basket import BasketAggregates, CorrelationMatrix, CorrelationMethod
 from app.models import ApiModel
-from app.structurer import BlockRun, Cashflows, Paths, ProductTerms, _pct
+from app.structurer import BlockRun, Cashflows, MarketInputs, Paths, ProductTerms, _pct
 
 MONTE_CARLO_PATHS = (5_000, 20_000, 50_000)
 HISTOGRAM_STEP = 5  # classes du total remboursé, en points du nominal
@@ -121,6 +122,47 @@ def worst_of_risk(terms: ProductTerms, tickers: list[str], sim: Paths, flows: Ca
                 for i, t in enumerate(tickers)],
         mean_risk=float(below.mean()), worst_below_protection_probability=_pct(sim.levels[:, -1] < barrier),
         loss_probability=loss_probability)
+
+
+# --- Face à des placements simples (spec report-benchmark) -------------------------------------------------------
+
+class BenchmarkRow(ApiModel):
+    p5: float  # rendement annualisé, en %
+    p50: float
+    p95: float
+    loss_probability: float  # montant total reçu sous le nominal
+
+
+class Benchmark(ApiModel):
+    coupon_pct: float  # coupon (ou participation de la note) du produit dans la comparaison
+    value_pct: float  # valeur actualisée moyenne du produit, en % du nominal
+    product: BenchmarkRow
+    direct: BenchmarkRow
+    deposit: BenchmarkRow
+    beats_direct: float  # % des trajectoires où le produit rapporte plus que l'investissement direct
+    beats_deposit: float
+
+
+def _benchmark_row(multiple: np.ndarray, years: float) -> BenchmarkRow:
+    annual = (multiple ** (1 / years) - 1) * 100
+    p5, p50, p95 = np.percentile(annual, [5, 50, 95])
+    return BenchmarkRow(p5=float(p5), p50=float(p50), p95=float(p95), loss_probability=_pct(multiple < 1 - 1e-9))
+
+
+def benchmark(terms: ProductTerms, sim: Paths, flows: Cashflows, market: MarketInputs, coupon_pct: float) -> Benchmark:
+    """Produit, investissement direct équipondéré (dividendes réinvestis) et compte à terme, chacun jusqu'à l'échéance
+    du produit ; après un rappel, le montant reçu est placé au taux sans risque (design, décision 2). `sim` doit
+    garder les niveaux par valeur."""
+    years = terms.maturity_months / 12
+    product = (flows.redemption + coupon_pct * flows.unit) / 100 * np.exp(market.rate * (years - flows.life))
+    direct = (sim.asset_levels[:, -1, :] * np.exp(np.array(market.dividends) * years)).mean(axis=1)
+    deposit = np.full(len(product), math.exp(market.rate * years))
+    return Benchmark(
+        coupon_pct=coupon_pct, value_pct=float((flows.redemption_pv + coupon_pct * flows.unit_pv).mean()),
+        product=_benchmark_row(product, years), direct=_benchmark_row(direct, years),
+        deposit=_benchmark_row(deposit, years),
+        # Même horizon pour les trois : comparer les montants revient à comparer les rendements annualisés.
+        beats_direct=_pct(product > direct), beats_deposit=_pct(product > deposit))
 
 
 # --- Monte Carlo ------------------------------------------------------------------------------

@@ -9,9 +9,7 @@
   @page { size: A4 portrait; }
   * { box-sizing: border-box; }
   body { margin: 0; color: #1a1a1a; font: 9.5pt/1.45 Arial, Helvetica, sans-serif; }
-  header { margin-bottom: 6mm; padding-bottom: 4mm; border-bottom: 1.5px solid #1a1a1a; }
   h1 { margin: 0 0 2mm; font-size: 17pt; line-height: 1.25; }
-  .dates { margin: 0; color: #444; }
   h2 { margin: 0 0 3mm; font-size: 12pt; }
   section { margin-bottom: 5mm; break-inside: avoid; }
   section.flows { break-inside: auto; }
@@ -30,6 +28,7 @@
   .figures div { margin: 0; }
   .figures dt { color: #444; font-size: 8pt; }
   .figures dd { margin: 0; font-size: 11pt; font-weight: 700; }
+  .figures dd span { display: block; color: #444; font-size: 8pt; font-weight: 400; }
   .lead { margin: 0 0 3mm; font-size: 11pt; }
   .lead strong { font-size: 13pt; }
   .note { margin: 2mm 0 0; color: #444; font-size: 8pt; }
@@ -164,16 +163,52 @@
   .swatch.is-recall { background: #1b4f8f; }
   .swatch.is-coupon { background: #d68a2e; }
   .swatch.is-maturity { border: 0.3mm solid #1b4f8f; background: #dfe6ef; }
-  footer { margin-top: 8mm; padding-top: 3mm; border-top: 0.5pt solid #bbb; color: #444; font-size: 8pt; }
+  /* Face à des placements simples : bande grise du 5e au 95e centile, point à la médiane, trait au zéro. */
+  .benchmark td { vertical-align: middle; }
+  .benchmark .detail { display: block; color: #555; font-size: 7.5pt; }
+  .benchmark .is-product td { font-weight: 700; }
+  .benchmark .bar-cell { width: 34%; padding-left: 3mm; }
+  .benchmark .meter.range { margin: 0; }
+  .benchmark .meter.range .band { background: #bdbdbd; }
+  .benchmark .scale { display: flex; justify-content: space-between; font-weight: 400; }
+  /* Page de garde : seule sur sa page, nom de l'application en texte (sans logo), dates en pied. */
+  #garde { display: flex; flex-direction: column; height: 255mm; margin: 0; padding-top: 30mm; break-after: page; }
+  .brand { margin: 0; font-size: 10pt; font-weight: 700; letter-spacing: 0.3em; text-transform: uppercase; }
+  .kicker { margin: 1.5mm 0 0; color: #444; font-size: 11pt; letter-spacing: 0.05em; }
+  .cover-title { margin: 22mm 0 0; padding-bottom: 6mm; border-bottom: 1.5pt solid #1a1a1a; font-size: 30pt; line-height: 1.1; }
+  .cover-tickers { margin: 8mm 0 0; font-size: 15pt; font-weight: 700; letter-spacing: 0.03em; }
+  .cover-product { margin: 2mm 0 0; font-size: 12pt; }
+  .cover-terms { margin: 8mm 0 0; padding: 3mm 0; border-top: 0.5pt solid #bbb; border-bottom: 0.5pt solid #bbb; font-size: 11pt; }
+  .cover-foot { margin-top: auto; color: #444; font-size: 10pt; }
+  .cover-foot p { margin: 0 0 1mm; }
+  .cover-foot .generated { color: #1a1a1a; font-size: 12pt; font-weight: 700; }
+  .confidential { margin-top: 4mm !important; font-size: 8pt; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; }
+  /* Alertes du profil, et leurs lectures dans le risque worst-of. */
+  .alerts { display: flex; flex-wrap: wrap; gap: 1.5mm; margin: 3mm 0; }
+  .alerts .chip { border-left-color: #b3261e; color: #b3261e; font-weight: 700; }
+  .score-line { margin: 3mm 0 1mm; font-size: 11pt; }
+  .readings { margin: 0 0 3mm; padding-left: 5mm; font-size: 9pt; }
+  #risque-worst-of .cards { margin-bottom: 1mm; }
+  #avertissement p { margin: 0 0 3mm; }
 </style>
 </head>
 <body>
-<header>
-  <h1>{{ title }}</h1>
-  <p class="dates">Généré le {{ generated | long_date }}{% if data_date %} · Données au {{ data_date | long_date }}{% endif %}</p>
-</header>
+<section id="garde">
+  <p class="brand">Fundamentals</p>
+  <p class="kicker">Structured Products</p>
+  <h1 class="cover-title">Product Analyzer Report</h1>
+  <p class="cover-tickers">{{ tickers | join(' • ') }}</p>
+  <p class="cover-product">{{ title }}</p>
+  <p class="cover-terms">{{ cover_terms }}</p>
+  <div class="cover-foot">
+    <p class="generated">{{ generated | full_date }}</p>
+    {% if data_date %}<p>Données au {{ data_date | full_date }}</p>{% endif %}
+    <p class="confidential">Confidentiel</p>
+  </div>
+</section>
 
 <section id="caracteristiques">
+  <h2 class="part-title">Paramètres et diagnostic</h2>
   <h2>Caractéristiques du produit</h2>
   <table class="terms">
     <tbody>
@@ -211,6 +246,7 @@
     {% endfor %}
   </div>
   <p class="note rule">Chaque facteur compte 0 (faible), 1 (modéré) ou 2 (élevé) : 0 ou 1 point, Prudent ; 2 ou 3, Équilibré ; 4 et plus, Agressif ; une perte en capital de plus de 25 % rend toujours le produit Agressif. Volatilité : faible sous 25 %, élevée au-dessus de 35 % ; corrélation : pour un worst-of, risque faible à 0,6 ou plus, élevé sous 0,3, et l'inverse pour un panier équipondéré ; perte en capital : faible sous 10 %, élevée au-dessus de 25 %.</p>
+  <p class="alerts">{% for a in alerts %}<span class="chip">{{ a.label }}</span>{% else %}<span class="tag-note">Aucune alerte.</span>{% endfor %}</p>
   {% endif %}
   <div class="cards">
   {% for c in basket_cards %}
@@ -221,14 +257,20 @@
     </div>
   {% endfor %}
   </div>
-  <p class="note">
-    {{ basket.sectors | length }} secteur{{ 's' if basket.sectors | length > 1 }}{% if basket.sectors %} : {{ basket.sectors | join(', ') }}{% endif %}.
-  </p>
 </section>
 
 {% if risk %}
 <section id="risque-worst-of">
   <h2>Risque worst-of</h2>
+  {% set m = measures %}
+  <div class="cards">
+    <div class="card"><p class="card-label">Volatilité max</p><p class="card-value">{{ m.max | pct }}</p><p class="card-note">{{ m.max_ticker or '—' }}</p></div>
+    <div class="card"><p class="card-label">Dispersion</p><p class="card-value">{% if m.dispersion is not none %}± {{ m.dispersion | num(1) }} pts{% else %}—{% endif %}</p><p class="card-note">autour de {{ m.mean | pct }}</p></div>
+    <div class="card"><p class="card-label">Stress récent</p><p class="card-value">{{ m.stress | num(1, true) }}{% if m.stress is not none %} pts{% endif %}</p><p class="card-note">volatilité 30 jours − 1 an</p></div>
+    <div class="card"><p class="card-label">Ratio de danger</p><p class="card-value">{{ m.danger | num(1) }}</p><p class="card-note">panier face à une valeur seule</p></div>
+  </div>
+  {% if score %}<p class="score-line">Score de risque <strong class="tone-{{ score.tone }}">{{ score.score }}/100</strong>, niveau {{ score.level }}/5 « {{ score.word }} ».</p>{% endif %}
+  {% if alerts %}<ul class="readings">{% for a in alerts %}<li><strong>{{ a.label }}</strong> : {{ a.reading }}</li>{% endfor %}</ul>{% endif %}
   <table>
     <thead>
       <tr><th>Société</th><th class="n">Sous la protection</th><th class="n">La moins performante</th></tr>
@@ -244,7 +286,7 @@
       <tr><th scope="row">Perte en capital du produit</th><td class="n">{{ risk.loss_probability | pct(1) }}</td><td></td></tr>
     </tfoot>
   </table>
-  <p class="note">Probabilités simulées. Sous la protection : performance de la valeur à l’échéance sous {{ risk.protection_barrier_pct | level }}, que le produit ait été rappelé ou non. La moins performante : à la fin de vie du produit, rappel ou échéance.</p>
+  <p class="note">Probabilités simulées. Sous la protection : performance de la valeur à l’échéance sous {{ risk.protection_barrier_pct | level }}, que le produit ait été rappelé ou non. La moins performante : à la fin de vie du produit, rappel ou échéance. Dispersion : écart-type des volatilités 1 an. Ratio de danger : probabilité que la moins performante finisse sous la protection, divisée par le risque moyen des valeurs. Score : points du profil ramenés à 100, niveau par tranches de 20.</p>
 </section>
 {% endif %}
 
@@ -318,8 +360,21 @@
   {% endif %}
 </section>
 
-<section id="resultats" class="part">
-  <h2 class="part-title">Résultats simulés</h2>
+{% if mc %}
+<section id="monte-carlo" class="part">
+  <h2 class="part-title">Simulation et résultats</h2>
+  <p class="lead">Simulation sur <strong>{{ mc.paths | num(0) }} trajectoires</strong>, coupon au pair {{ mc.stats.fair_coupon_pct | pct(2) }} par an</p>
+  <dl class="figures">
+    <div><dt>Durée de vie espérée</dt><dd>{{ mc.stats.expected_life_years | life }}</dd></div>
+    <div><dt>Rappel anticipé</dt><dd>{{ mc.stats.early_recall_probability | pct(1) }}{% if mc.stats.early_recall_probability is not none %}<span>{{ recall_reading(mc.stats.early_recall_probability) }}</span>{% endif %}</dd></div>
+    <div><dt>Protection franchie</dt><dd>{{ mc.stats.protection_breach_probability | pct(1) }}</dd></div>
+    <div><dt>Perte en capital</dt><dd>{{ mc.stats.loss_probability | pct(1) }}</dd></div>
+  </dl>
+</section>
+{% endif %}
+
+<section id="resultats"{% if not mc %} class="part"{% endif %}>
+  <h2{% if not mc %} class="part-title"{% endif %}>Résultats simulés</h2>
   {% if finding %}<p class="finding">{{ finding }}</p>{% endif %}
   <div class="cards">
   {% for c in cards %}
@@ -397,21 +452,51 @@
   <p class="legend">Remboursement à l’échéance, dernier coupon compris, en % du nominal, selon la performance finale du panier, sans rappel anticipé ni coupons mémorisés.</p>
 </section>
 
-{% if mc %}
-<section id="monte-carlo">
-  <h2>Monte Carlo</h2>
-  <p class="lead">Simulation sur <strong>{{ mc.paths | num(0) }} trajectoires</strong></p>
-  <dl class="figures">
-    <div><dt>Coupon au pair</dt><dd>{{ mc.stats.fair_coupon_pct | pct(2) }} par an</dd></div>
-    <div><dt>Durée de vie espérée</dt><dd>{{ mc.stats.expected_life_years | life }}</dd></div>
-    <div><dt>Perte en capital</dt><dd>{{ mc.stats.loss_probability | pct(1) }}</dd></div>
-    <div><dt>Total remboursé sous le nominal</dt><dd>{{ mc.figures.below_nominal_probability | pct(1) }}</dd></div>
-  </dl>
-  {{ histogram_chart }}
-  <p class="legend">Distribution du total remboursé (coupons compris), en % du nominal ; en rouge, les classes sous le nominal.</p>
+{% if benchmark %}
+<section id="placements-simples">
+  <h2>Face à des placements simples</h2>
+  <p class="finding">{{ benchmark.finding }}</p>
+  <table class="benchmark">
+    <thead>
+      <tr>
+        <th>Placement</th><th class="n">5e centile</th><th class="n">Médiane</th><th class="n">95e centile</th>
+        <th class="n">Perte en capital</th>
+        <th class="bar-cell"><span class="scale"><span>{{ benchmark.low | pct(0, true) }}</span><span>{{ benchmark.high | pct(0, true) }}</span></span></th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for b in benchmark.rows %}
+      <tr{% if loop.first %} class="is-product"{% endif %}>
+        <td>{{ b.label }}<span class="detail">{{ b.detail }}</span></td>
+        <td class="n">{{ b.row.p5 | pct(1, true) }}</td><td class="n">{{ b.row.p50 | pct(1, true) }}</td>
+        <td class="n">{{ b.row.p95 | pct(1, true) }}</td><td class="n">{{ b.row.loss_probability | pct(1) }}</td>
+        <td class="bar-cell">
+          <div class="meter range">
+            <span class="band" style="left: {{ '%.1f' | format(b.range[0]) }}%; width: {{ '%.1f' | format(b.range[2] - b.range[0]) }}%"></span>
+            <span class="nominal" style="left: {{ '%.1f' | format(benchmark.zero) }}%"></span>
+            <span class="median" style="left: {{ '%.1f' | format(b.range[1]) }}%"></span>
+          </div>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="note">Rendements annualisés jusqu’à l’échéance du produit ({{ benchmark.horizon }}), sur les 5 000 trajectoires de la simulation de référence. Après un rappel anticipé, le montant reçu du produit est placé au taux sans risque jusqu’à l’échéance (dans la réalité, il est souvent réinvesti dans un nouveau produit) ; coupons non réinvestis en cours de vie. Barre du 5e au 95e centile, point à la médiane, trait à 0 %. Perte en capital : montant détenu à l’échéance sous le nominal.</p>
+  <p class="note">Ces trajectoires sont celles de la valorisation (neutres au risque) : chaque sous-jacent y progresse en moyenne au taux sans risque, dividendes compris. En valeur actualisée moyenne, l’investissement direct et le compte à terme y valent donc le nominal. {{ benchmark.value }} La comparaison porte sur la dispersion des issues, non sur un rendement espéré.</p>
 </section>
 {% endif %}
 
-<footer id="avertissement">{{ disclaimer }}</footer>
+{% if mc %}
+<section id="distribution">
+  <h2>Distribution du total remboursé</h2>
+  {{ histogram_chart }}
+  <p class="legend">Total remboursé (coupons compris), en % du nominal, sur les {{ mc.paths | num(0) }} trajectoires ; en rouge, les classes sous le nominal ({{ mc.figures.below_nominal_probability | pct(1) }} des trajectoires).</p>
+</section>
+{% endif %}
+
+<section id="avertissement" class="part">
+  <h2 class="part-title">Avertissement</h2>
+  {% for lead, text in warnings %}<p><strong>{{ lead }}</strong> {{ text }}</p>{% endfor %}
+</section>
 </body>
 </html>

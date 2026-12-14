@@ -53,9 +53,9 @@ Alternative écartée : un navigateur gardé ouvert, plus rapide mais avec un cy
 - README backend : la commande et la taille du téléchargement.
 
 ### 6. Mesures du risque worst-of et lectures
-Le rapport de référence du structureur (11 décembre 2026) donne des mesures sans définition. Le rapport les calcule ainsi, sur les données du Diagnostic :
+Le rapport de référence du structureur (11 décembre 2026) donne des mesures sans définition. Le rapport les calcule ainsi, sur les données du Diagnostic (définitions validées par l'utilisateur le 2026-12-14) :
 - **Volatilité max** : la plus forte volatilité 1 an du panier, et sa valeur.
-- **Dispersion** : écart, en points, entre la plus forte et la plus faible volatilité 1 an.
+- **Dispersion** : écart-type des volatilités 1 an autour de leur moyenne, en points (« ± 7,1 points autour de 39,8 % »). Corrigée par l'utilisateur le 2026-12-14 : une première version prenait l'écart entre la plus forte et la plus faible.
 - **Stress récent** : volatilité 30 jours moyenne moins volatilité 1 an moyenne, en points. Une alerte au-dessus de +5 points.
 - **Ratio de danger** : probabilité que la moins performante finisse sous la protection, divisée par le risque moyen des valeurs. À 2,2, le panier finit sous la protection 2,2 fois plus souvent qu'une valeur prise seule.
 - **Score de risque** : points du profil du produit ramenés à 100 (6 points sur 6 : 100/100), pour ne jamais contredire le profil. Niveau sur 5 par tranches de 20 : « Très faible », « Faible », « Moyen », « Élevé », « Très élevé ».

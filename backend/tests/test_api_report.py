@@ -29,7 +29,8 @@ def test_pdf_du_phoenix(tmp_path):
     assert response.headers["content-type"] == "application/pdf"
     assert response.headers["content-disposition"] == 'attachment; filename="Phoenix_ASML.AS-SAP.DE-MC.PA_2026-12-11.pdf"'
     text = pages(response)
-    assert text[0].startswith("Autocall Phoenix worst-of sur ")
+    assert text[0].replace(" ", "").startswith("FUNDAMENTALSStructuredProductsProductAnalyzerReportASML.AS•SAP.DE•MC.PA")
+    assert "Autocall Phoenix worst-of sur " in text[0] and "Coupon au pair" not in text[0]  # la garde est seule
     assert f"Coupon au pair {f'{fair:.2f}'.replace('.', ',')} % par an" in " ".join(text)
     assert all(re.search(rf"Page {i} / {len(text)}", t) for i, t in enumerate(text, 1))
     assert "Monte Carlo" not in " ".join(text)

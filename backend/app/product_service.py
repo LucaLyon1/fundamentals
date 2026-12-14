@@ -24,8 +24,8 @@ from app.markets import Constituent
 from app.models import ApiModel, PricePoint, Provenance, ScreenerStock
 from app.product_analytics import SensitivityGrid, sensitivity_grid
 from app.product_diagnosis import (
-    MONTE_CARLO_PATHS, BasketSummary, MonteCarloFigures, ProductProfile, WorstOfRisk, basket_summary,
-    monte_carlo_figures, product_profile, worst_of_risk,
+    MONTE_CARLO_PATHS, BasketSummary, Benchmark, MonteCarloFigures, ProductProfile, WorstOfRisk, basket_summary,
+    benchmark, monte_carlo_figures, product_profile, worst_of_risk,
 )
 from app.snapshot import build_snapshot
 from app.suggestions import Suggestion, SuggestionSort, maturity_vol, mean_correlation, rank, suggestion
@@ -320,10 +320,16 @@ class ProductService:
             if key in self._memo:
                 self._memo.move_to_end(key)
                 return self._memo[key]
-        sim = simulate_paths(ctx.terms, inputs, keep_assets=ctx.terms.basket_mode == "worst_of")
+        sim = simulate_paths(ctx.terms, inputs, keep_assets=True)  # niveaux par valeur : worst-of et comparaison
         flows = cashflows(ctx.terms, sim, inputs.rate)
-        result = stats(ctx.terms, flows, _fair(flows))
+        fair = _fair(flows)
+        result = stats(ctx.terms, flows, fair)
+        # Taux de la comparaison du rapport : celui de `stats` (coupon saisi hors note, sinon coupon ou participation
+        # au pair s'il est positif) ; sans lui, pas de comparaison.
+        user = None if ctx.terms.archetype == "capital_protected_note" else ctx.terms.coupon_rate_annual_pct
+        rate = user if user is not None else fair if fair is not None and fair > 0 else None
         entry = {"stats": result,
+                 "benchmark": benchmark(ctx.terms, sim, flows, inputs, rate) if rate is not None else None,
                  "risk": worst_of_risk(ctx.terms, ctx.tickers, sim, flows, result.loss_probability),
                  # Échantillon du rapport : niveau du panier en % aux observations vécues, comme celui du Monte Carlo.
                  "sample": [(sim.levels[p, :flows.lived[p]] * 100).tolist() for p in range(min(SAMPLE, len(flows.lived)))]}
@@ -459,7 +465,8 @@ class ProductService:
                            monte_carlo=self._monte_carlo(ctx, paths) if paths and not ctx.error else None,
                            generated_at=self.data.clock(), series=series, stocks=ctx.rows,
                            analysis=ctx.built.analysis if ctx.built and not ctx.error else None,
-                           sample=self._simulate(ctx)["sample"] if not ctx.error else [])
+                           sample=self._simulate(ctx)["sample"] if not ctx.error else [],
+                           benchmark=self._simulate(ctx)["benchmark"] if not ctx.error else None)
 
 
 @dataclass
@@ -474,6 +481,7 @@ class ReportParts:
     stocks: dict[str, ScreenerStock] = field(default_factory=dict)
     analysis: BasketAnalysis | None = None
     sample: list[list[float]] = field(default_factory=list)  # trajectoires de la simulation de référence
+    benchmark: Benchmark | None = None  # face à des placements simples (spec report-benchmark)
 
 
 @dataclass

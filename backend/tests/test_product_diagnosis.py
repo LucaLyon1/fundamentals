@@ -2,7 +2,9 @@
 import pytest
 
 from app.basket import BasketAggregates, CorrelationMatrix
-from app.product_diagnosis import basket_summary, monte_carlo_figures, product_profile, worst_of_risk
+import numpy as np
+
+from app.product_diagnosis import benchmark, basket_summary, monte_carlo_figures, product_profile, worst_of_risk
 from app.structurer import (
     MarketInputs, ProductParams, _fair, cashflows, observation_months, resolve_terms, simulate_blocks, simulate_paths,
     stats,
@@ -77,6 +79,54 @@ def test_pas_de_risque_worst_of_hors_worst_of():
     t = terms(basket_mode="equally_weighted")
     sim = simulate_paths(t, market([0.25] * 3), keep_assets=True)
     assert worst_of_risk(t, ["A", "B", "C"], sim, cashflows(t, sim, 0.03), 0.0) is None
+
+
+# --- Face à des placements simples (spec report-benchmark) ------------------------------------
+
+def compared(n: int = 3, coupon: float | None = None, **params):
+    t = resolve_terms(ProductParams(archetype="autocall_phoenix", **params), n)[0]
+    m = MarketInputs(tickers=list("ABC")[:n], vols=[0.25, 0.30, 0.22][:n], dividends=[0.03, 0.0, 0.02][:n],
+                     correlation=[row[:n] for row in CORR[:n]], rate=0.025)
+    sim = simulate_paths(t, m, keep_assets=True)
+    flows = cashflows(t, sim, m.rate)
+    rate = coupon if coupon is not None else _fair(flows)
+    return benchmark(t, sim, flows, m, rate), sim, flows, m, rate
+
+
+def test_compte_a_terme():
+    # Scénario « Compte à terme » : 2,5 % en continu, 2,53 % par an sur toutes les trajectoires.
+    out = compared()[0]
+    assert (out.deposit.p5, out.deposit.p50, out.deposit.p95) == pytest.approx((2.5315,) * 3, abs=1e-4)
+    assert out.deposit.loss_probability == 0
+
+
+def test_produit_rappele_place_au_taux_sans_risque():
+    # Scénarios « Rappel anticipé » et « Perte en capital » : sur trois ans, le montant reçu au rappel est placé au
+    # taux sans risque jusqu'à l'échéance ; au coupon au pair, le produit vaut 100 % du nominal.
+    out, _, flows, m, rate = compared()
+    held = (flows.redemption + rate * flows.unit) / 100 * np.exp(m.rate * (3 - flows.life))
+    assert (flows.life == 1.0).any()
+    assert out.product.loss_probability == pytest.approx((held < 1).mean() * 100)
+    assert out.product.p50 == pytest.approx(np.percentile((held ** (1 / 3) - 1) * 100, 50))
+    assert out.value_pct == pytest.approx(100)
+    assert compared(coupon=rate + 2)[0].value_pct > 100
+    assert out.product.p5 < out.product.p50 <= out.product.p95
+
+
+def test_investissement_direct_a_l_echeance():
+    # Dividendes réinvestis, achat équipondéré sans rééquilibrage ; en moyenne actualisée, il vaut le nominal.
+    out, sim, _, m, _ = compared()
+    direct = (sim.asset_levels[:, -1, :] * np.exp(np.array(m.dividends) * 3)).mean(axis=1)
+    assert out.direct.p50 == pytest.approx(np.percentile((direct ** (1 / 3) - 1) * 100, 50))
+    assert (direct * np.exp(-m.rate * 3)).mean() == pytest.approx(1, abs=0.02)
+
+
+def test_une_seule_valeur_et_constats():
+    out, sim, flows, m, rate = compared(n=1, basket_mode="single")
+    direct = sim.asset_levels[:, -1, 0] * np.exp(0.03 * 3)
+    product = (flows.redemption + rate * flows.unit) / 100 * np.exp(m.rate * (3 - flows.life))
+    assert out.beats_direct == pytest.approx((product > direct).mean() * 100)
+    assert 0 < out.beats_deposit < 100
 
 
 # --- Monte Carlo ------------------------------------------------------------------------------

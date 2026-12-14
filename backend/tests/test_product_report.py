@@ -1,8 +1,11 @@
 """Contenu du rapport PDF (spec product-report) : assemblage des chiffres, graphiques SVG, gabarit HTML, sans Chromium."""
 import re
+from dataclasses import replace
 
 from app.product_diagnosis import HistogramBin
-from app.product_report import (_average, _range, analyst, asset_details, basket_cards, correlation_pairs, file_name,
+from app.product_report import (_average, _range, alerts, analyst, asset_details, basket_cards, benchmark_rows,
+                                correlation_pairs, cover_terms, file_name, peg_card, recent_stress, risk_score,
+                                worst_of_measures,
                                 peg_tone, profile_cards,
                                 out_of_ten, path_outcomes, report_html, result_cards, title, upside_tone,
                                 vol_tone)
@@ -14,8 +17,8 @@ from app.structurer import ProductParams, payoff, resolve_terms
 from tests.test_api_products import NOW, UNIVERSE, FakeHistory, FakeProfile, make_client
 
 THREE = ["ASML.AS", "SAP.DE", "MC.PA"]
-SECTIONS = ["caracteristiques", "diagnostic", "risque-worst-of", "details-par-actif", "resultats", "echeancier",
-            "profil-de-remboursement", "monte-carlo", "avertissement"]
+SECTIONS = ["garde", "caracteristiques", "diagnostic", "risque-worst-of", "details-par-actif", "monte-carlo", "resultats",
+            "echeancier", "profil-de-remboursement", "placements-simples", "distribution", "avertissement"]
 
 
 def service_of(tmp_path) -> ProductService:
@@ -63,7 +66,7 @@ def test_athena_equiponderee_sans_monte_carlo(tmp_path):
         archetype="athena", basket_mode="equally_weighted", maturity_months=96, observation_frequency="monthly",
         autocall_step_down_pct=1, autocall_step_down_frequency="annual"))
     html = report_html(service_of(tmp_path).report_parts(request))
-    assert sections(html) == [s for s in SECTIONS if s not in ("risque-worst-of", "monte-carlo")]
+    assert sections(html) == [s for s in SECTIONS if s not in ("risque-worst-of", "monte-carlo", "distribution")]
     assert "Barrière de coupon" not in html
     assert "Coupon 93 %" in html  # Athena : niveau de rappel prolongé à l'échéance, 100 % moins 7 baisses annuelles d'un point
 
@@ -75,7 +78,7 @@ def test_titre_dates_et_nom_du_fichier(tmp_path):
     assert title(parts) == f"Autocall Phoenix worst-of sur {names[0]}, {names[1]} et {names[2]}"
     assert file_name(parts) == "Phoenix_ASML.AS-SAP.DE-MC.PA_2026-12-11.pdf"
     html = report_html(parts)
-    assert "Généré le 11 déc. 2026 · Données au 11 déc. 2026" in html
+    assert '<p class="generated">11 décembre 2026</p>' in html and "Données au 11 décembre 2026" in html
 
 
 def test_coupon_saisi_et_coupon_au_pair(tmp_path):
@@ -202,7 +205,8 @@ def test_diagnostic_du_panier_en_cartes(tmp_path):
     assert corr["zones"] == ("bad", "neutral", "good")  # corrélation faible : risque pour un worst-of
     assert corr["cuts"] == (30.0, 60.0) and 0 <= corr["at"] <= 100
     cards = basket_cards(parts)
-    assert [c["label"] for c in cards] == ["Volatilité 1 an moyenne", "Corrélation moyenne", "Dividende moyen", "Potentiel moyen"]
+    assert [c["label"] for c in cards] == ["Volatilité 1 an moyenne", "Corrélation moyenne", "Dividende moyen", "Potentiel moyen",
+                                         "PEG moyen", "Secteurs"]
     assert cards[0]["tone"] == pc["factors"][0]["tone"]
     html = report_html(parts)
     assert html.count('class="zone zone-') == 9 and f'<span class="bg-{pc["tone"]}"></span>' in html
@@ -215,3 +219,89 @@ def test_echeancier_en_graphique(tmp_path):
     assert svg.count('class="sched-recall') == len(rows) == svg.count('class="sched-coupon"')
     assert svg.count('class="sched-recall is-maturity"') == 1
     assert "Échéancier des probabilités" in report_html(parts)
+
+
+def test_face_a_des_placements_simples(tmp_path):
+    # Scénarios « Coupon saisi », « Produit face au panier » et « Libellé d'une valeur seule » (spec report-benchmark).
+    service = service_of(tmp_path)
+    parts = service.report_parts(ProductPriceIn(tickers=THREE, params=ProductParams(coupon_rate_annual_pct=8)))
+    out = benchmark_rows(parts)
+    assert [r["label"] for r in out["rows"]] == [
+        "Ce produit", "Investissement direct dans le panier",
+        f"Compte à terme à {parts.benchmark.deposit.p50:.2f}\u00a0%".replace(".", ",")]
+    assert out["rows"][0]["detail"] == "coupon saisi de 8,00\u00a0% par an"
+    assert all(0 <= a <= b <= c <= 100 for a, b, c in (r["range"] for r in out["rows"]))
+    assert out["low"] <= 0 <= out["high"] and 0 <= out["zero"] <= 100 and out["horizon"] == "3 ans"
+    assert parts.benchmark.value_pct == parts.price.value_at_coupon_pct
+    value = f"{parts.benchmark.value_pct:.1f}".replace(".", ",")
+    assert out["value"] == (f"Au coupon saisi, le produit vaut {value}\u00a0% du nominal, face à 100\u00a0% pour "
+                            "l’investissement direct et le compte à terme.")
+    odds = replace(parts, benchmark=parts.benchmark.model_copy(update={"beats_direct": 61, "beats_deposit": 83}))
+    assert benchmark_rows(odds)["finding"] == ("Le produit fait mieux que l’investissement direct 6 fois sur 10, "
+                                               "et que le compte à terme 8 fois sur 10.")
+    html = report_html(parts)
+    assert html.count('<span class="median"') == 3  # un point par placement
+    single = service.report_parts(ProductPriceIn(tickers=THREE[:1]))
+    rows = benchmark_rows(single)["rows"]
+    assert rows[1]["label"] == f"Investissement direct dans {single.price.underlyings[0].name}"
+    assert rows[0]["detail"].startswith("coupon au pair de ")
+    assert benchmark_rows(single)["value"] == "Au coupon au pair, le produit vaut aussi 100\u00a0% du nominal."
+
+
+def test_placements_simples_omis_sans_coupon(tmp_path):
+    # Sans coupon saisi ni coupon au pair positif, pas de comparaison.
+    parts = service_of(tmp_path).report_parts(ProductPriceIn(tickers=THREE))
+    bare = replace(parts, benchmark=None)
+    assert benchmark_rows(bare) is None and "placements-simples" not in sections(report_html(bare))
+
+
+# --- Page de garde, mesures du worst-of, score et alertes, PEG moyen, avertissement -----------------------------
+
+def test_page_de_garde(tmp_path):
+    # Scénario « Garde d'un Phoenix » : nom de l'application, titre du rapport, tickers, produit, termes, dates.
+    parts = service_of(tmp_path).report_parts(ProductPriceIn(tickers=THREE))
+    html = report_html(parts)
+    garde = html[html.index('<section id="garde">'):html.index('<section id="caracteristiques">')]
+    for text in ("Fundamentals", "Structured Products", "Product Analyzer Report", "ASML.AS • SAP.DE • MC.PA",
+                 title(parts), "Confidentiel"):
+        assert text in garde
+    assert cover_terms(parts) == "3 ans | Trimestrielle | Rappel 100\u00a0% | Coupon 70\u00a0% | Protection 60\u00a0%"
+
+
+def test_mesures_du_worst_of():
+    # Scénario « Mesures d'un Phoenix ».
+    m = worst_of_measures([("ASML.AS", 47.0), ("SAP.DE", 42.3), ("MC.PA", 30.2)], 3.1, 69.5, 32.1)
+    assert (m["max"], m["max_ticker"]) == (47.0, "ASML.AS")
+    assert round(m["mean"], 1) == 39.8 and round(m["dispersion"], 1) == 7.1
+    assert round(m["danger"], 1) == 2.2
+    assert recent_stress([(50.0, 40.0), (30.0, 30.0), (None, 20.0)]) == 5.0
+
+
+def test_score_et_alertes():
+    # Scénarios « Score d'un produit agressif » et « Alertes ».
+    from app.product_diagnosis import product_profile
+    profile = product_profile(39.8, 0.04, 56.4, True)
+    assert risk_score(profile) == {"score": 100, "level": 5, "word": "Très élevé", "tone": "bad"}
+    assert [a["label"] for a in alerts(profile, True, 3.1)] == [
+        "Volatilité élevée (39,8\u00a0%)", "Corrélation faible (0,04)", "Perte en capital élevée (56,4\u00a0%)"]
+    assert alerts(profile, True, 6.2)[-1]["label"] == "Stress récent (+6,2 points)"
+    calm = product_profile(20.0, 0.7, 5.0, True)
+    assert alerts(calm, True, None) == [] and risk_score(calm)["word"] == "Très faible"
+
+
+def test_peg_moyen():
+    # Scénario « PEG inconnu » : la moyenne des valeurs connues, « sur 2 valeurs » ; un PEG négatif ne compte pas.
+    assert peg_card([1.0, None, 2.0]) == {"label": "PEG moyen", "value": "1,50", "tone": "neutral", "note": "sur 2 valeurs"}
+    assert peg_card([1.0, -3.0])["note"] == "sur 1 valeur"
+    assert peg_card([None])["value"] == "—"
+
+
+def test_avertissement_en_paragraphes(tmp_path):
+    # Scénario « Avertissement complet » : dernière partie, perte en capital et crédit de l'émetteur.
+    html = report_html(service_of(tmp_path).report_parts(ProductPriceIn(tickers=THREE)))
+    assert sections(html)[-1] == "avertissement"
+    tail = html[html.index('<section id="avertissement"'):]
+    for lead in ("Document informatif.", "Risque de perte en capital.", "Risque de liquidité.",
+                 "Risque de crédit de l’émetteur.", "Limites de la simulation.", "Sources.", "Confidentialité.",
+                 "Conseil."):
+        assert f"<strong>{lead}</strong>" in tail

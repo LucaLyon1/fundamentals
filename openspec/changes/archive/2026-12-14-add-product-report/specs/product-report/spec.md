@@ -38,11 +38,11 @@ Le PDF SHALL suivre la structure du rapport de référence du structureur, en qu
 - **THEN** le PDF ne contient ni le bloc Risque worst-of ni la distribution du Monte Carlo ; le bloc Simulation reprend la simulation de référence
 
 ### Requirement: Page de garde
-La première page SHALL porter seule : le titre du produit (mécanisme, mode de panier et sous-jacents par leur nom), les tickers séparés par des points, la ligne des termes (maturité, fréquence d'observation, protection), la date de génération, la date des données de marché et « Confidentiel ». Sans marque ni logo.
+La première page SHALL porter seule, de haut en bas : le nom de l'application « Fundamentals », « Structured Products », le titre « Product Analyzer Report », les tickers séparés par des points, le titre du produit (mécanisme, mode de panier et sous-jacents par leur nom), la ligne des termes (maturité, fréquence, barrières de rappel, de coupon et de protection), la date de génération, celle des données et « Confidentiel ». Sans logo.
 
 #### Scenario: Garde d'un Phoenix
 - **WHEN** le rapport d'un Phoenix worst-of trimestriel de 3 ans, protection 60 %, sur ASML.AS (« ASML Holding N.V. ») et SAP.DE (« SAP SE ») est généré le 11 décembre 2026 sur des clôtures du 10
-- **THEN** la garde titre « Autocall Phoenix worst-of sur ASML Holding N.V. et SAP SE », avec « ASML.AS • SAP.DE », « 3 ans | Trimestrielle | Protection 60 % », « 11 décembre 2026 » et « Données au 10 décembre 2026 »
+- **THEN** la garde porte « Fundamentals », « Structured Products », « Product Analyzer Report », « ASML.AS • SAP.DE », « Autocall Phoenix worst-of sur ASML Holding N.V. et SAP SE », « 3 ans | Trimestrielle | Rappel 100 % | Coupon 70 % | Protection 60 % », « 11 décembre 2026 » et « Données au 10 décembre 2026 »
 
 ### Requirement: Paramètres du rapport
 La partie Paramètres et diagnostic SHALL commencer par une grille de tous les paramètres du produit, dont la dégressivité et sa fréquence, puis le coupon de référence (au pair, ou saisi avec le coupon au pair à côté).
@@ -74,7 +74,7 @@ Pour un worst-of de deux valeurs ou plus, le bloc Risque worst-of SHALL donner q
 
 #### Scenario: Mesures d'un Phoenix
 - **WHEN** les volatilités 1 an valent 47,0 %, 42,3 % et 30,2 %, la moins performante finit sous la protection dans 69,5 % des trajectoires et une valeur prise seule dans 32,1 %
-- **THEN** le bloc donne une volatilité max de 47,0 % (ASML.AS), une dispersion de 16,8 points et un ratio de danger de 2,2
+- **THEN** le bloc donne une volatilité max de 47,0 % (ASML.AS), une dispersion de ± 7,1 points autour de 39,8 % et un ratio de danger de 2,2
 
 #### Scenario: Score d'un produit agressif
 - **WHEN** les trois facteurs du profil sont notés élevés

@@ -27,14 +27,14 @@
 
 ## 6. Structure du rapport de référence
 
-- [ ] 6.1 Valider avec l'utilisateur les définitions du design (décision 6) : volatilité max, dispersion, stress récent, ratio de danger, score et niveau, lecture du rappel et de la corrélation
+- [x] 6.1 Valider avec l'utilisateur les définitions du design (décision 6) : volatilité max, dispersion, stress récent, ratio de danger, score et niveau, lecture du rappel et de la corrélation. Validé le 2026-12-14, dispersion redéfinie (écart-type autour de la moyenne)
 - [x] 6.2a Partie « Détails par actif & corrélation », faite en avance à la demande : fiches (fourchettes 52 et 4 semaines en barres, moyennes mobiles 20 et 50, volatilité 30 jours et 1 an, PEG, analystes, potentiel, dividende) et corrélation par paire avec sa lecture selon le panier, en couleurs toujours doublées d'un mot ou d'un chiffre. Vérifié par `test_product_report.py` et une capture du PDF
 - [x] 6.2b Partie « Résultats simulés » en cartes à barre (lecture du rappel, ton de la perte aux seuils du profil) et graphique des trajectoires de la simulation de référence colorées par issue. Vérifié par `test_product_report.py` et une capture du PDF
 - [x] 6.2c Diagnostic du panier en cartes (profil avec barre de score, facteurs à trois zones, moyennes du panier), échéancier en graphique au-dessus de son tableau, caractéristiques sur deux colonnes pour garder le risque worst-of en page 1 ; barres des résultats simulés seulement pour rappel et échéance, perte en capital et coupons versés. Vérifié par `test_product_report.py` et une capture du PDF
 - [x] 6.2d Corrélation en carte de chaleur (triangle inférieur, cases teintées selon la note et le mode du panier) au lieu des cartes par paire. Vérifié par `test_product_report.py` et une capture à six sous-jacents
-- [ ] 6.2 Backend : mesures du worst-of, score et alertes, PEG moyen. Vérifier par des tests unitaires sur les exemples du spec
-- [ ] 6.3 Gabarit : page de garde, quatre parties sur pages séparées, blocs dans l'ordre du spec. Vérifier par les tests du HTML (ordre, sections conditionnelles) et du PDF (garde seule en page 1, avertissement en dernier)
-- [ ] 6.4 `DESIGN.md` (PDF du rapport), README backend. Vérifier à la relecture et par une capture du PDF
+- [x] 6.2 Backend : mesures du worst-of, score et alertes, PEG moyen. Vérifier par des tests unitaires sur les exemples du spec
+- [x] 6.3 Gabarit : page de garde (« Fundamentals », « Structured Products », « Product Analyzer Report », tickers, titre, termes, dates ; demandée le 2026-12-14), quatre parties sur pages séparées, blocs dans l'ordre du spec. Vérifier par les tests du HTML (ordre, sections conditionnelles) et du PDF (garde seule en page 1, avertissement en dernier)
+- [x] 6.4 `DESIGN.md` (PDF du rapport), README backend. Vérifier à la relecture et par une capture du PDF
 
 ## Workflow follow-up
 
