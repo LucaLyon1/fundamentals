@@ -11,7 +11,7 @@ describe('catalogue du Screener', () => {
   it('ses identifiants sont exactement ceux du serveur', () => {
     const served = Object.keys(fixture.stocks[0]).filter((k) => !IDENTITY.includes(k)).sort()
     expect(METRICS.map((m) => m.id).sort()).toEqual(served)
-    expect(served).toHaveLength(26)
+    expect(served).toHaveLength(27)
   })
 
   it('chaque indicateur a une aide', () => {

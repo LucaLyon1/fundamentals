@@ -23,23 +23,25 @@ async function renderWith(stocks: Stock[], overrides = {}) {
 const many = (n: number) => Array.from({ length: n }, (_, i) => stock({ ticker: `T${i}`, name: `Société ${i}`, marketCap: 1e12 - i }))
 
 const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(2) // 2 lignes d'en-tête
-const tickers = () => bodyRows().map((r) => within(r).getAllByRole('cell')[0].querySelector('.micro')!.textContent)
+// Cellules de données : sans la case à cocher de la sélection.
+const dataCells = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>('td:not(.pick)')]
+const tickers = () => bodyRows().map((r) => dataCells(r)[0].querySelector('.micro')!.textContent)
 // Dans le tableau : la barre de filtres a aussi des boutons « Secteur » et « Consensus ».
 const header = (name: RegExp | string) => within(screen.getByRole('table')).getByRole('button', { name })
 
 function cell(ticker: string, columnIndex: number) {
   const row = bodyRows().find((r) => r.textContent!.includes(ticker))!
-  return within(row).getAllByRole('cell')[columnIndex]
+  return dataCells(row)[columnIndex]
 }
-const COL = { dayChange: 3, marketCap: 4, pe: 5, eps: 6, peg: 7, evToEbitda: 8, priceToCf: 9, consensus: 10, upside: 12, vol10: 13, dividendYield: 16 }
+const COL = { dayChange: 3, marketCap: 4, pe: 5, eps: 6, peg: 7, evToEbitda: 8, priceToCf: 9, consensus: 10, upside: 12, vol10: 13, vol252: 16, dividendYield: 17 }
 const NBSP = ' ' // avant le signe %
 
 describe('tableau', () => {
-  it('indice complet : 20 premières lignes, 19 colonnes, 7 surtitres', async () => {
+  it('indice complet : 20 premières lignes, 20 colonnes, 7 surtitres', async () => {
     await renderWith(many(101))
     expect(bodyRows()).toHaveLength(20)
     const [families, columns] = within(screen.getByRole('table')).getAllByRole('row')
-    expect(within(columns).getAllByRole('columnheader')).toHaveLength(19)
+    expect(within(columns).getAllByRole('columnheader').filter((h) => !h.classList.contains('pick'))).toHaveLength(20)
     expect(within(families).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
       ['Identité', 'Marché', 'Valorisation', 'Analystes', 'Volatilité', 'Dividende', 'Agenda']) // la continuation d'Identité est masquée
   })
@@ -285,7 +287,7 @@ describe('skeleton', () => {
     await renderWith([stock({ ticker: 'WAIT', name: 'En attente SA', dataStatus: 'unavailable', pe: null, peg: null })], { refreshing: true })
     const row = bodyRows()[0]
     expect(row).toHaveTextContent('En attente SA')
-    expect(within(row).getAllByRole('cell')[COL.peg].querySelector('.skeleton')).not.toBeNull()
+    expect(dataCells(row)[COL.peg].querySelector('.skeleton')).not.toBeNull()
   })
 
   it('hors chargement : « — »', async () => {

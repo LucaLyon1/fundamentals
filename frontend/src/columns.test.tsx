@@ -21,13 +21,13 @@ const headers = (indexCurrency: string) => {
 }
 
 describe('colonnes', () => {
-  it('19 colonnes dans l’ordre des familles, Var. j après Clôture', () => {
-    expect(COLUMNS).toHaveLength(19)
+  it('20 colonnes dans l’ordre des familles, Var. j après Clôture', () => {
+    expect(COLUMNS).toHaveLength(20)
     expect(COLUMNS.slice(2, 5).map((c) => c.header)).toEqual(['Clôture', 'Var. j', 'Cap.'])
     expect([...new Set(COLUMNS.map((c) => c.family))]).toEqual(
       ['Identité', 'Marché', 'Valorisation', 'Analystes', 'Volatilité', 'Dividende', 'Agenda'])
     expect(COLUMNS.filter((c) => c.family === 'Valorisation').map((c) => c.header)).toEqual(['PER', 'EPS', 'PEG', 'EV/EBITDA', 'P/CF'])
-    expect(COLUMNS.filter((c) => c.family === 'Volatilité').map((c) => c.header)).toEqual(['10 j', '30 j', '50 j'])
+    expect(COLUMNS.filter((c) => c.family === 'Volatilité').map((c) => c.header)).toEqual(['10 j', '30 j', '50 j', '1 an'])
     expect(COLUMNS.filter((c) => c.family === 'Volatilité').every((c) => c.tone == null)).toBe(true)
   })
 

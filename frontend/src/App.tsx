@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   hasActiveFilter, NO_FILTERS, type CalendarDays, type Filters, type Match, type NewsCategory,
   type ScreenerSort, type SortOrder,
@@ -19,7 +19,7 @@ import { SummaryBand } from './components/SummaryBand'
 import { TableFooter } from './components/TableFooter'
 import { TabNav } from './components/TabNav'
 import { TopBar } from './components/TopBar'
-import { criteriaKey, DEBOUNCE_MS, useDebounced, useScreener } from './useScreener'
+import { criteriaKey, DEBOUNCE_MS, useDebounced, useScreener, type ScreenerView } from './useScreener'
 import { toCriteria, type CriterionDraft } from './criteria'
 import { fromCriteria, loadScreens, saveScreens, screenKey, type SavedScreen, type ScreenDef } from './screens'
 import { isIndexTab, isTab, navigate, parseRoute, TABS, useRoute } from './router'
@@ -30,6 +30,8 @@ import { useMacro } from './useMacro'
 import { useMarketNews } from './useMarketNews'
 import { useNavigation } from './useNavigation'
 import { useMonteCarlo, useProduct } from './useProduct'
+import { SelectionBar, useSelection } from './components/Selection'
+import type { UnderlyingPick } from './product'
 
 interface SectorsTabProps {
   market: string
@@ -87,6 +89,13 @@ export default function App() {
   const onStructuring = route.name === 'structuring'
   // Produit en cours : conservé au changement d'onglet et dans le navigateur (spec product-builder).
   const product = useProduct(onStructuring)
+  // Valeurs cochées pour structurer : une sélection par tableau, gardée entre onglets (spec screener-table).
+  const dashboardSelection = useSelection()
+  const screenerSelection = useSelection()
+  const structure = (picks: UnderlyingPick[]) => {
+    product.setUnderlyings(picks)
+    navigate('/structuration')
+  }
   // Dernière simulation de Monte Carlo : gardée au changement de sous-onglet et d'onglet (spec product-monte-carlo).
   const monteCarlo = useMonteCarlo(product.state, product.config)
   const macro = useMacro(onMacro)
@@ -94,6 +103,10 @@ export default function App() {
   const [newsMinImportance, setNewsMinImportance] = useState(3)
   const marketNews = useMarketNews(onNews, newsCategories, newsMinImportance)
   const nav = useNavigation()
+  // La sélection du Dashboard se vide au changement d'indice (spec screener-table).
+  const indexKey = `${nav.market?.id}/${nav.index?.id}`
+  const clearDashboardSelection = dashboardSelection.clear
+  useEffect(() => clearDashboardSelection(), [indexKey, clearDashboardSelection])
 
   // Screener : critères, combinaison, tri et pages conservés au changement d'onglet et au passage par une valeur.
   const [drafts, setDrafts] = useState<CriterionDraft[]>([])
@@ -102,7 +115,8 @@ export default function App() {
     { sort: 'marketCapEur', order: 'desc' })
   const { criteria, errors } = useMemo(() => toCriteria(drafts), [drafts])
   const sentKey = useDebounced(criteriaKey(match, criteria), DEBOUNCE_MS)
-  const screener = useScreener(sentKey, screenerSort.sort, screenerSort.order, onScreener)
+  const [screenerView, setScreenerView] = useState<ScreenerView>('table')
+  const screener = useScreener(sentKey, screenerSort.sort, screenerSort.order, onScreener, screenerView)
   const toggleScreenerSort = (sort: ScreenerSort) => setScreenerSort((s) => (
     s.sort === sort ? { sort, order: s.order === 'asc' ? 'desc' : 'asc' } : { sort, order: 'asc' }))
 
@@ -220,6 +234,10 @@ export default function App() {
             onReset={() => { setDrafts([]); setMatch('all'); setCurrentScreen(null); setIgnoredCriteria(0) }}
             onSort={toggleScreenerSort}
             onLoadMore={screener.loadMore}
+            view={screenerView}
+            onViewChange={setScreenerView}
+            selection={screenerSelection}
+            onStructure={structure}
             currentScreen={currentScreen && { name: currentScreen.name, modified: screenModified }}
             ignoredCriteria={ignoredCriteria}
             screensMenu={
@@ -299,8 +317,10 @@ export default function App() {
                 onSort={toggleSort}
                 noMatch={stocks.data.matchCount === 0}
                 onClearFilters={clearFilters}
+                selection={dashboardSelection}
               />
               <LoadMore shown={stocks.data.stocks.length} total={stocks.data.matchCount} onLoadMore={stocks.loadMore} />
+              <SelectionBar selection={dashboardSelection} onStructure={structure} />
             </>
           )}
           {route.name === 'sectors' && (

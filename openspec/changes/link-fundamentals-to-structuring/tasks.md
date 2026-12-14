@@ -2,21 +2,21 @@
 
 ## 1. Volatilité 1 an
 
-- [ ] 1.1 `universe.py`, `models.py`, `sorting.py` : `vol252` dans la couche légère et clé de tri. Vérifier par des tests : 300 séances donnent une `vol252`, 200 donnent `null`
-- [ ] 1.2 Lignes d'un indice : `vol252` reprise de la couche légère. Vérifier par `test_api_stocks.py` : AAPL porte la valeur de l'univers ; univers jamais rafraîchi donne `null`
-- [ ] 1.3 Screener : `vol252` dans le catalogue des critères (`screenerCatalog.ts` et backend). Vérifier par un test de filtre « au moins 30 % »
+- [x] 1.1 `universe.py`, `models.py`, `sorting.py` : `vol252` dans la couche légère et clé de tri. Vérifier par des tests : 300 séances donnent une `vol252`, 200 donnent `null`
+- [x] 1.2 Lignes d'un indice : `vol252` reprise de la couche légère. Vérifier par `test_api_stocks.py` : AAPL porte la valeur de l'univers ; univers jamais rafraîchi donne `null`
+- [x] 1.3 Screener : `vol252` dans le catalogue des critères (`screenerCatalog.ts` et backend). Vérifier par un test de filtre « au moins 30 % »
 
 ## 2. Tableaux
 
-- [ ] 2.1 `columns.tsx` et `help.ts` : colonne « 1 an » dans la famille Volatilité, infobulle. Vérifier par `columns.test.tsx` (18 colonnes) et le test des infobulles
-- [ ] 2.2 Résultats du Screener : PEG et Vol. 1 an par défaut, entre PER et DIV%. Vérifier par `screener.test.tsx`
-- [ ] 2.3 Case à cocher par ligne (Dashboard et Screener), limite de dix avec infobulle, sélection conservée au tri, au chargement et aux critères, vidée au changement d'indice (Dashboard). Vérifier par `StocksTable.test.tsx` et un test du Screener
-- [ ] 2.4 Barre de sélection : compte, « Structurer », « Effacer la sélection » ; « Structurer » remplace les sous-jacents dans l'ordre de sélection et ouvre `/structuration`. Vérifier par un test d'`App` : NVDA, AAPL, MSFT arrivent dans cet ordre, paramètres gardés, retour navigateur vers le Dashboard
+- [x] 2.1 `columns.tsx` et `help.ts` : colonne « 1 an » dans la famille Volatilité, infobulle. Vérifier par `columns.test.tsx` (18 colonnes) et le test des infobulles
+- [x] 2.2 Résultats du Screener : PEG et Vol. 1 an par défaut, entre PER et DIV%. Vérifier par `screener.test.tsx`
+- [x] 2.3 Case à cocher par ligne (Dashboard et Screener), limite de dix avec infobulle, sélection conservée au tri, au chargement et aux critères, vidée au changement d'indice (Dashboard). Vérifier par `StocksTable.test.tsx` et un test du Screener
+- [x] 2.4 Barre de sélection : compte, « Structurer », « Effacer la sélection » ; « Structurer » remplace les sous-jacents dans l'ordre de sélection et ouvre `/structuration`. Vérifier par un test d'`App` : NVDA, AAPL, MSFT arrivent dans cet ordre, paramètres gardés, retour navigateur vers le Dashboard
 
 ## 3. Carte PEG × volatilité
 
-- [ ] 3.1 `POST /api/screener` avec `view = "points"`. Vérifier par `test_api_screener.py` : 542 points sur une requête vide, champs `ticker`, `name`, `peg`, `vol252`
-- [ ] 3.2 Bascule Tableau / Carte conservée avec l'état du Screener ; carte SVG : axes, PEG hors échelle au bord, repères PEG 1 et médiane, valeurs écartées comptées, survol et focus, clic et Entrée qui cochent. Vérifier par des tests de composant et une capture à 1 440 × 900 px
+- [x] 3.1 `POST /api/screener` avec `view = "points"`. Vérifier par `test_api_screener.py` : 542 points sur une requête vide, champs `ticker`, `name`, `peg`, `vol252`
+- [x] 3.2 Bascule Tableau / Carte conservée avec l'état du Screener ; carte SVG : axes, PEG hors échelle au bord, repères PEG 1 et médiane, valeurs écartées comptées, survol et focus, clic et Entrée qui cochent. Vérifier par des tests de composant et une capture à 1 440 × 900 px
 
 ## 4. Page d'une valeur
 

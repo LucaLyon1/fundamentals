@@ -42,7 +42,7 @@ const nav = () => screen.getByRole('navigation', { name: 'Vues de l’indice' })
 const builder = () => screen.getByRole('region', { name: 'Critères' })
 const table = () => document.querySelector('table.screener-table') as HTMLTableElement
 const rows = () => [...table().querySelectorAll<HTMLElement>('tbody tr')]
-const headers = () => [...table().querySelectorAll('thead th')].map((th) => th.querySelector('.sort-button')!.textContent!.replace(/ [↑↓]$/, ''))
+const headers = () => [...table().querySelectorAll('thead th:not(.pick)')].map((th) => th.querySelector('.sort-button')!.textContent!.replace(/ [↑↓]$/, ''))
 const lastBody = (fetchMock: ReturnType<typeof mockApi>) => screenerBodies(fetchMock).at(-1)!
 
 async function openScreener() {
@@ -184,7 +184,7 @@ describe('constructeur de critères', () => {
     await userEvent.click(within(group).getByLabelText('Asie'))
     await waitFor(() => expect(lastBody(fetchMock).criteria).toEqual([{ kind: 'list', field: 'market', values: ['asia', 'europe'] }]))
     expect(within(builder()).getByRole('button', { name: /^Marché · 2/ })).toBeInTheDocument()
-    await waitFor(() => expect(rows().every((r) => /Europe|Asie/.test(r.querySelectorAll('td')[1].textContent!))).toBe(true))
+    await waitFor(() => expect(rows().every((r) => /Europe|Asie/.test(r.querySelectorAll('td:not(.pick)')[1].textContent!))).toBe(true))
   })
 
   it('le choix ajouté prend le focus (clavier)', async () => {
@@ -197,9 +197,57 @@ describe('constructeur de critères', () => {
 describe('résultats du Screener', () => {
   it('colonnes fixes, colonne d’un critère après Cap., colonnes de fin', async () => {
     await openScreener()
-    expect(headers()).toEqual(['Société', 'Marché', 'Secteur', 'Cap.', 'PER', 'DIV%', 'Consensus', 'Potentiel'])
+    expect(headers()).toEqual(['Société', 'Marché', 'Secteur', 'Cap.', 'PER', 'PEG', 'Vol. 1 an', 'DIV%', 'Consensus', 'Potentiel'])
     await addCriterion('operatingMargin')
-    expect(headers()).toEqual(['Société', 'Marché', 'Secteur', 'Cap.', 'Marge op.', 'PER', 'DIV%', 'Consensus', 'Potentiel'])
+    expect(headers()).toEqual(['Société', 'Marché', 'Secteur', 'Cap.', 'Marge op.', 'PER', 'PEG', 'Vol. 1 an', 'DIV%', 'Consensus', 'Potentiel'])
+  })
+
+  it('critère sur le PEG : colonne parmi celles des critères, pas répétée après PER', async () => {
+    await openScreener()
+    await addCriterion('peg')
+    expect(headers()).toEqual(['Société', 'Marché', 'Secteur', 'Cap.', 'PEG', 'PER', 'Vol. 1 an', 'DIV%', 'Consensus', 'Potentiel'])
+  })
+
+  it('sélection : survit à un critère qui écarte la valeur cochée', async () => {
+    // Scénario « Critère qui écarte une valeur cochée » : SAP (ROE 0) sort des résultats avec ROE ≥ 15 %.
+    await openScreener()
+    await userEvent.click(within(rows()[0]).getByRole('checkbox', { name: 'Sélectionner SAP SE' }))
+    const bar = () => screen.getByRole('region', { name: 'Sélection à structurer' })
+    expect(bar()).toHaveTextContent('1 valeur sélectionnée · SAP.DE')
+    await addCriterion('returnOnEquity')
+    await userEvent.type(within(builder()).getByRole('textbox', { name: 'Minimum de ROE' }), '15')
+    await waitFor(() => expect(rows()).toHaveLength(7))
+    expect(rows().some((r) => r.textContent!.includes('SAP SE'))).toBe(false)
+    expect(bar()).toHaveTextContent('1 valeur sélectionnée · SAP.DE')
+  })
+
+  it('carte PEG × Vol : points demandés, clic qui coche, vue conservée au retour de Macro', async () => {
+    // Scénarios « Sélection depuis la carte » et « Retour sur la carte ».
+    window.history.replaceState(null, '', '/screener')
+    const fetchMock = mockApi({
+      '/api/markets': MARKETS,
+      '/api/screener': serveScreener(STOCKS.map((s, i) => ({ ...s, peg: i % 4 === 3 ? null : 0.5 + i / 10, vol252: 18 + i }))),
+    })
+    render(<App />)
+    await waitFor(() => expect(rows().length).toBe(20))
+    await userEvent.click(screen.getByRole('button', { name: 'Carte PEG × Vol' }))
+    const sap = await screen.findByRole('checkbox', { name: /^SAP SE \(SAP\.DE\)/ })
+    expect(lastBody(fetchMock).view).toBe('points')
+    expect(screen.getByText('23 valeurs sur 30 · PEG négatif ou inconnu écarté')).toBeInTheDocument()
+    expect(table()).toBeNull()
+
+    await userEvent.click(sap)
+    expect(screen.getByRole('region', { name: 'Sélection à structurer' })).toHaveTextContent('1 valeur sélectionnée · SAP.DE')
+    expect(sap).toHaveAttribute('aria-checked', 'true')
+
+    await userEvent.click(within(nav()).getByRole('link', { name: 'Macro' }))
+    await userEvent.click(within(nav()).getByRole('link', { name: 'Screener' }))
+    expect(await screen.findByRole('checkbox', { name: /^SAP SE \(SAP\.DE\)/ })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('button', { name: 'Carte PEG × Vol' })).toHaveAttribute('aria-pressed', 'true')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Tableau' }))
+    await waitFor(() => expect(rows().length).toBe(20))
+    expect(lastBody(fetchMock).view).toBe('rows')
   })
 
   it('tri par une colonne, puis sens inversé', async () => {
@@ -227,13 +275,13 @@ describe('résultats du Screener', () => {
 
   it('formats et crans repris du Dashboard', async () => {
     await openScreener()
-    const sap = rows()[0].querySelectorAll('td')
+    const sap = rows()[0].querySelectorAll('td:not(.pick)')
     expect(sap[1]).toHaveTextContent('Europe')
     expect(sap[3]).toHaveTextContent('1,21 T€')
     expect(sap[4]).toHaveTextContent('5,0')
     expect(sap[4]).toHaveClass('tone-very-good') // PER sous 12
-    expect(sap[6]).toHaveTextContent('Buy')
-    expect(sap[7]).toHaveTextContent('+10,0 %')
+    expect(sap[8]).toHaveTextContent('Buy')
+    expect(sap[9]).toHaveTextContent('+10,0 %')
   })
 
   it('« Afficher 20 de plus »', async () => {

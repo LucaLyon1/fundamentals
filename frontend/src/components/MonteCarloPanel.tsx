@@ -51,7 +51,7 @@ function Elapsed({ startedAt }: { startedAt: number }) {
 
 function Figure({ label, value, note }: { label: string; value: ReactNode; note?: ReactNode }) {
   return (
-    <div className="product-kpi">
+    <div className="product-kpi diag-card">
       <dt className="group-title">{label}</dt>
       <dd className="product-kpi-value num">{value}</dd>
       {note && <dd className="micro product-kpi-note">{note}</dd>}
@@ -84,7 +84,7 @@ function MonteCarloResultView({ result, stale }: { result: MonteCarloResult; sta
           {formatNumber(result.paths, 0)} trajectoires
           {result.seconds != null && <span className="micro product-mc-time"> · calculées en {formatNumber(result.seconds, 1)} s</span>}
         </h2>
-        <dl className="product-kpis">
+        <dl className="diag-cards mc-cards">
           <Figure label="Coupon au pair" value={stats.fairCouponPct != null ? `${formatPercent(stats.fairCouponPct, 2)} par an` : 'aucun'} />
           <Figure label="Durée de vie espérée" value={life.years} note={life.months} />
           <Figure label="Rappel anticipé" value={prob(stats.earlyRecallProbability)} />

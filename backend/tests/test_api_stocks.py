@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.cache import Cache
 from app.main import create_app
-from app.models import StockSnapshot
+from app.models import FxOut, StockSnapshot, UniverseQuote
 from app.refresh import Refresher
 from tests.conftest import FakeFetch, make_universe
 
@@ -135,3 +135,16 @@ def test_score_change_absent_without_cached_votes(tmp_path, base_quote):
     client, cache, _ = setup(tmp_path, FakeFetch(base_quote))
     seed(cache, timedelta(hours=1))  # fiches seules, sans données approfondies
     assert all(s["recommendationScoreChangePct"] is None for s in get(client)["stocks"])
+
+
+def test_volatilite_un_an_reprise_de_l_univers(tmp_path, base_quote):
+    # Scénarios « Valeur du S&P 100 » et « Couche légère pas encore chargée » (spec stock-snapshot).
+    client, cache, _ = setup(tmp_path, FakeFetch(base_quote))
+    seed(cache, timedelta(hours=1))
+    assert all(s["vol252"] is None for s in get(client, "sp100")["stocks"])
+    cache.write_universe([UniverseQuote(ticker="AAPL", name="Apple", market="us", indices=["sp100"], vol252=24.8,
+                                        data_status="ok", as_of=NOW)], FxOut(date=None, rates={}))
+    rows = {s["ticker"]: s["vol252"] for s in get(client, "sp100")["stocks"]}
+    assert rows == {"AAPL": 24.8, "JPM": None, "MSFT": None}
+    r = client.get("/api/markets/us/indices/sp100/stocks", params={"sort": "vol252", "order": "desc"})
+    assert r.json()["stocks"][0]["ticker"] == "AAPL"

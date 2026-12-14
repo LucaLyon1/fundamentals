@@ -22,6 +22,8 @@ export function useProduct(active: boolean) {
   const [configError, setConfigError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [stored, setStored] = useState<ProductState | null>(() => loadProduct())
+  // Sous-jacents reçus d'un autre onglet avant que les défauts du moteur soient lus (aucun produit enregistré).
+  const [pending, setPending] = useState<UnderlyingPick[] | null>(null)
 
   useEffect(() => {
     if (!active || config) return
@@ -33,18 +35,25 @@ export function useProduct(active: boolean) {
   }, [active, config, attempt])
 
   // Sans produit enregistré, le produit par défaut, dès que les défauts du moteur sont connus.
-  const state = stored ?? (config ? { underlyings: [], draft: defaultDraft(config) } : null)
+  const state = stored ?? (config ? { underlyings: pending ?? [], draft: defaultDraft(config) } : null)
 
   const update = useCallback((next: ProductState) => {
     setStored(next)
     saveProduct(next)
   }, [])
 
+  useEffect(() => {
+    if (!stored && pending && config) update({ underlyings: pending, draft: defaultDraft(config) })
+  }, [stored, pending, config, update])
+
+  const underlyings = stored?.underlyings ?? pending ?? []
+  /** Remplace les sous-jacents en gardant le mécanisme et les paramètres (spec product-builder). */
+  const setUnderlyings = (next: UnderlyingPick[]) => (stored ? update({ ...stored, underlyings: next }) : setPending(next))
+
   const add = (pick: UnderlyingPick): AddOutcome => {
-    if (!state) return 'full'
-    if (state.underlyings.some((u) => u.ticker === pick.ticker)) return 'duplicate'
-    if (state.underlyings.length >= MAX_UNDERLYINGS) return 'full'
-    update({ ...state, underlyings: [...state.underlyings, pick] })
+    if (underlyings.some((u) => u.ticker === pick.ticker)) return 'duplicate'
+    if (underlyings.length >= MAX_UNDERLYINGS) return 'full'
+    setUnderlyings([...underlyings, pick])
     return 'added'
   }
   const remove = (ticker: string) => state && update({ ...state, underlyings: state.underlyings.filter((u) => u.ticker !== ticker) })
@@ -53,7 +62,8 @@ export function useProduct(active: boolean) {
   const replace = (next: ProductState) => update(next)
 
   return {
-    config, configError, retryConfig: () => setAttempt((n) => n + 1), state, add, remove, setDraft, reset, replace,
+    config, configError, retryConfig: () => setAttempt((n) => n + 1), state, underlyings, add, remove, setDraft, reset,
+    replace, setUnderlyings,
   }
 }
 

@@ -7,3 +7,7 @@ backend/data/cache.sqlite3
 .env
 node_modules/
 frontend/dist/
+backend/cache.sqlite3
+# Documents de travail du structureur, hors dépôt
+Dashboard_Autocall_*.html
+SYNAPSE_Report_*.pdf

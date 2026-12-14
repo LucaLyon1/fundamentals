@@ -3,6 +3,7 @@ import { COLUMNS, type ColumnId, type CurrencyContext, type Family, type SortSta
 import { ABSENT } from '../format'
 import { HELP } from '../help'
 import { HeaderCell } from './HeaderCell'
+import { PickCell, PickHeader, type Selection } from './Selection'
 
 interface Props {
   stocks: Stock[] // déjà triées
@@ -13,6 +14,8 @@ interface Props {
   /** Aucune valeur ne passe les filtres : une ligne d'état vide remplace les lignes (spec index-filters). */
   noMatch?: boolean
   onClearFilters?: () => void
+  /** Cases à cocher pour structurer (spec screener-table) ; absente, pas de colonne de sélection. */
+  selection?: Selection
 }
 
 interface FamilyCell {
@@ -38,12 +41,13 @@ function families(): FamilyCell[] {
 
 const FAMILIES = families()
 
-export function StocksTable({ stocks, refreshing, currency, sort, onSort, noMatch, onClearFilters }: Props) {
+export function StocksTable({ stocks, refreshing, currency, sort, onSort, noMatch, onClearFilters, selection }: Props) {
   return (
     <div className="table-wrap">
-      <table className="stocks">
+      <table className={`stocks${selection ? ' selectable' : ''}`}>
         <thead>
           <tr className="families">
+            {selection && <PickHeader families />}
             {FAMILIES.map(({ family, span, label }, i) => (
               <th
                 key={`${family}-${i}`}
@@ -57,9 +61,11 @@ export function StocksTable({ stocks, refreshing, currency, sort, onSort, noMatc
             ))}
           </tr>
           <tr>
+            {selection && <PickHeader />}
             {COLUMNS.map((c, i) => (
               <HeaderCell
                 key={c.id}
+                className={`col-${c.id}`}
                 help={HELP[c.id]}
                 align={c.align}
                 label={c.header}
@@ -74,7 +80,7 @@ export function StocksTable({ stocks, refreshing, currency, sort, onSort, noMatc
         <tbody>
           {noMatch && (
             <tr className="empty-row">
-              <td colSpan={COLUMNS.length}>
+              <td colSpan={COLUMNS.length + (selection ? 1 : 0)}>
                 <div className="empty-state">
                   <span>Aucune valeur ne correspond à ces filtres</span>
                   {onClearFilters && (
@@ -86,11 +92,12 @@ export function StocksTable({ stocks, refreshing, currency, sort, onSort, noMatc
           )}
           {stocks.map((s) => (
             <tr key={s.ticker}>
+              {selection && <PickCell selection={selection} pick={{ ticker: s.ticker, name: s.name, exchange: null }} />}
               {COLUMNS.map((c, i) => {
                 const content = c.render(s, currency)
                 const pending = content == null && refreshing && s.dataStatus === 'unavailable'
                 const tone = content != null ? c.tone?.(s) : null
-                const className = [c.align === 'right' ? 'num' : '', i === 0 ? 'sticky' : '', tone ? `tone-${tone}` : '']
+                const className = [`col-${c.id}`, c.align === 'right' ? 'num' : '', i === 0 ? 'sticky' : '', tone ? `tone-${tone}` : '']
                   .filter(Boolean).join(' ')
                 return (
                   <td key={c.id} className={className || undefined}>

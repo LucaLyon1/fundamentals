@@ -5,6 +5,9 @@ import { PAGE_SIZE, POLL_INTERVAL_MS } from './config'
 /** Délai entre la dernière frappe et l'envoi des critères (spec stock-screener, « Saisie des bornes »). */
 export const DEBOUNCE_MS = 300
 
+/** Vue des résultats : tableau, ou carte PEG × volatilité (spec stock-screener). */
+export type ScreenerView = 'table' | 'map'
+
 interface State {
   data: ScreenerResult | null
   error: string | null
@@ -31,7 +34,7 @@ export function useDebounced<T>(value: T, delay: number): T {
  * De nouveaux critères ramènent à une page ; une réponse obsolète est ignorée. `active` = false (autre onglet,
  * page d'une valeur) suspend les requêtes sans rien oublier : critères, pages et données restent pour le retour.
  */
-export function useScreener(key: string, sort: ScreenerSort, order: SortOrder, active: boolean) {
+export function useScreener(key: string, sort: ScreenerSort, order: SortOrder, active: boolean, view: ScreenerView = 'table') {
   const [state, setState] = useState<State>({ data: null, error: null })
   const [attempt, setAttempt] = useState(0)
   const [pages, setPages] = useState(1)
@@ -54,7 +57,8 @@ export function useScreener(key: string, sort: ScreenerSort, order: SortOrder, a
       try {
         const { match, criteria } = JSON.parse(key) as { match: Match; criteria: Criterion[] }
         const data = await fetchScreener(
-          { match, criteria, sort, order, offset: 0, limit: pages * PAGE_SIZE }, controller.signal)
+          { match, criteria, sort, order, offset: 0, limit: pages * PAGE_SIZE, view: view === 'map' ? 'points' : 'rows' },
+          controller.signal)
         if (!alive) return
         setState({ data, error: null })
         if (data.universe.refreshing) timer = setTimeout(load, POLL_INTERVAL_MS)
@@ -70,7 +74,7 @@ export function useScreener(key: string, sort: ScreenerSort, order: SortOrder, a
       controller.abort()
       clearTimeout(timer)
     }
-  }, [active, key, sort, order, pages, attempt])
+  }, [active, key, sort, order, pages, attempt, view])
 
   return {
     ...state,

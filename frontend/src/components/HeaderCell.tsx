@@ -12,6 +12,7 @@ interface Props {
   sorted?: SortDirection | null
   onSort?: () => void
   sticky?: boolean
+  className?: string
 }
 
 /**
@@ -19,7 +20,7 @@ interface Props {
  * l'en-tête et au focus du bouton (sans trier), se ferme avec Échap. Positionnée en `fixed` et bornée
  * à la fenêtre pour ne pas être coupée par le défilement horizontal du tableau.
  */
-export function HeaderCell({ help, align, label, unit, sorted, onSort, sticky }: Props) {
+export function HeaderCell({ help, align, label, unit, sorted, onSort, sticky, className }: Props) {
   const tip = useTooltip<HTMLTableCellElement>()
   const content = <>{label}{unit && <>{' '}<span className="unit">{unit}</span></>}</>
 
@@ -27,7 +28,7 @@ export function HeaderCell({ help, align, label, unit, sorted, onSort, sticky }:
     <th
       ref={tip.anchorRef}
       scope="col"
-      className={`${align === 'right' ? 'num' : ''}${sticky ? ' sticky' : ''}${sorted ? ' sorted' : ''}`}
+      className={`${align === 'right' ? 'num' : ''}${sticky ? ' sticky' : ''}${sorted ? ' sorted' : ''}${className ? ` ${className}` : ''}`}
       aria-sort={onSort ? (sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none') : undefined}
       onMouseEnter={tip.open}
       onMouseLeave={tip.close}

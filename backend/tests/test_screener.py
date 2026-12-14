@@ -47,7 +47,7 @@ def lst(field, *values):
 def test_catalog_is_frozen():
     assert list(CATALOG) == [
         "marketCapEur", "dayChangePct", "pe", "forwardPe", "priceToBook", "dividendYield", "recommendationScore",
-        "vol10", "vol30", "vol50", "perf1m", "perf3m", "fromHigh52w", "fromLow52w", "fromMa200",
+        "vol10", "vol30", "vol50", "vol252", "perf1m", "perf3m", "fromHigh52w", "fromLow52w", "fromMa200",
         "peg", "upsidePct", "analystCount", "revenueGrowth", "earningsGrowth", "grossMargin", "operatingMargin",
         "profitMargin", "returnOnEquity", "debtToEquity", "beta",
     ]
@@ -121,6 +121,16 @@ def test_pe_range_bounds_included():
     assert evaluate(row(pe=0.0), c) is True
     assert evaluate(row(pe=15.1), c) is False
     assert evaluate(row(pe=-3.0), c) is False
+
+
+def test_volatilite_un_an_au_moins_30():
+    # Scénario « Critère sur la volatilité 1 an » ; la valeur vient de la couche légère.
+    rows = screener_rows(universe(), {"AAPL": quote("AAPL", "us", vol252=30.0)}, {}, {})
+    aapl = next(r for r in rows if r.ticker == "AAPL")
+    assert aapl.vol252 == 30.0
+    assert evaluate(aapl, rng("vol252", 30)) is True
+    assert evaluate(row(vol252=29.9), rng("vol252", 30)) is False
+    assert evaluate(row(), rng("vol252", 30)) is None
 
 
 def test_single_bound():

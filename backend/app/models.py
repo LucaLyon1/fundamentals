@@ -76,6 +76,7 @@ class StockSnapshot(ApiModel):
     vol20: float | None = None
     vol30: float | None = None
     vol50: float | None = None
+    vol252: float | None = None  # reprise de la couche légère de l'univers (spec stock-snapshot)
     # Agenda
     next_earnings_date: date | None = None
     # Fraîcheur
@@ -187,6 +188,7 @@ class UniverseQuote(ApiModel):
     vol10: float | None = None
     vol30: float | None = None
     vol50: float | None = None
+    vol252: float | None = None
     perf1m: float | None = Field(None, alias="perf1m")  # to_camel écrirait « perf1M »
     perf3m: float | None = Field(None, alias="perf3m")
     from_high52w: float | None = Field(None, alias="fromHigh52w")
@@ -225,7 +227,7 @@ class UniverseOut(ApiModel):
 # Identifiants du catalogue (JSON, camelCase) : ils valident les critères et le tri.
 LightMetric = Literal[
     "marketCapEur", "dayChangePct", "pe", "forwardPe", "priceToBook", "dividendYield", "recommendationScore",
-    "vol10", "vol30", "vol50", "perf1m", "perf3m", "fromHigh52w", "fromLow52w", "fromMa200",
+    "vol10", "vol30", "vol50", "vol252", "perf1m", "perf3m", "fromHigh52w", "fromLow52w", "fromMa200",
 ]
 DeepMetric = Literal[
     "peg", "upsidePct", "analystCount", "revenueGrowth", "earningsGrowth", "grossMargin", "operatingMargin",
@@ -258,6 +260,7 @@ class ScreenerStock(ApiModel):
     vol10: float | None = None
     vol30: float | None = None
     vol50: float | None = None
+    vol252: float | None = None
     perf1m: float | None = Field(None, alias="perf1m")  # to_camel écrirait « perf1M »
     perf3m: float | None = Field(None, alias="perf3m")
     from_high52w: float | None = Field(None, alias="fromHigh52w")
@@ -321,6 +324,7 @@ class ScreenerQuery(ApiModel):
     order: Literal["asc", "desc"] = "desc"
     offset: int = Field(0, ge=0)
     limit: int = Field(20, ge=1, le=500)
+    view: Literal["rows", "points"] = "rows"
 
 
 class UniverseStatusOut(ApiModel):
@@ -330,12 +334,21 @@ class UniverseStatusOut(ApiModel):
     deep: DeepCoverageOut
 
 
+class ScreenerPoint(ApiModel):
+    """Un point de la carte PEG × volatilité."""
+    ticker: str
+    name: str
+    peg: float | None
+    vol252: float | None
+
+
 class ScreenerOut(ApiModel):
     total: int
     match_count: int
     missing_data: int
     universe: UniverseStatusOut
     stocks: list[ScreenerStock]
+    points: list[ScreenerPoint] | None = None  # avec `view = "points"`, à la place de la page de valeurs
 
 
 # --- Page d'une valeur ---------------------------------------------------------

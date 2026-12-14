@@ -38,7 +38,7 @@ export function stock(overrides: Partial<Stock> = {}): Stock {
     recommendationBreakdown: { strongBuy: 2, buy: 5, hold: 2, sell: 1, strongSell: 0 }, recommendationScoreChangePct: null,
     targetPrice: 120, lastClose: 100, lastCloseDate: '2026-11-26', dayChange: 0.5, dayChangePct: 0.5,
     upside: 20, upsidePct: 20,
-    vol10: 20, vol20: 21, vol30: 22, vol50: 23, nextEarningsDate: '2027-01-28',
+    vol10: 20, vol20: 21, vol30: 22, vol50: 23, vol252: 24, nextEarningsDate: '2027-01-28',
     dataStatus: 'ok', asOf: '2026-11-27T11:00:00Z',
     ...overrides,
   }
@@ -192,10 +192,12 @@ export function serveScreener(stocks: ScreenerStock[], universe: Partial<Univers
     const present = kept.filter((s) => s[key] != null)
     present.sort((a, b) => (key === 'name' ? sign * a.name.localeCompare(b.name, 'fr') : sign * (a[key]! - b[key]!)))
     const rows = [...present, ...kept.filter((s) => s[key] == null)]
+    const points = q.view === 'points' ? kept.map(({ ticker, name, peg, vol252 }) => ({ ticker, name, peg, vol252 })) : null
     return {
       total: stocks.length, matchCount: kept.length, missingData: missing,
       universe: { ...UNIVERSE_STATUS, ...universe },
-      stocks: rows.slice(q.offset, q.offset + q.limit),
+      stocks: points ? [] : rows.slice(q.offset, q.offset + q.limit),
+      points,
     } satisfies ScreenerResult
   }
 }

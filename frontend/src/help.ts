@@ -59,6 +59,10 @@ export const HELP: Record<ColumnId, Help> = {
   vol10: volHelp(10),
   vol30: volHelp(30),
   vol50: volHelp(50),
+  vol252: {
+    why: 'Volatilité sur un an : c’est celle qui sert à pricer un produit dans l’onglet Structuration. Plus elle est forte, plus le coupon est élevé, et plus le risque de franchir la protection l’est aussi.',
+    choices: 'Écart-type des rendements log journaliers de clôture des 252 dernières séances, annualisé par √252, en %, comme les autres volatilités. Vide si l’historique compte moins de 253 séances. Non colorée.',
+  },
   pe: {
     why: 'Ce que le marché paie pour une unité de bénéfice ; il se compare au secteur et à l’historique de la société.',
     choices: `Trailing : cours divisé par le bénéfice par action des 12 derniers mois publiés (Yahoo), sans estimation. Vide si le bénéfice est négatif. ` + lowerIsBetterScale(PE_BANDS),
@@ -234,6 +238,7 @@ export const SCREENER_HELP: Record<MetricId | 'name' | 'market' | 'sector' | 'co
   vol10: HELP.vol10,
   vol30: HELP.vol30,
   vol50: HELP.vol50,
+  vol252: HELP.vol252,
   perf1m: {
     why: 'Tendance récente du cours.',
     choices: 'Dernière clôture rapportée à celle d’il y a 21 séances, en %. Vide si l’historique est plus court. Non colorée.',

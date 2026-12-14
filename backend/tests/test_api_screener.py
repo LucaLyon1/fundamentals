@@ -70,6 +70,17 @@ def test_universe_status(client):
     assert universe["deep"] == {"fresh": 100, "total": 542, "running": False}
 
 
+def test_points_de_la_carte(client):
+    # Scénario « Tous les points » : toutes les valeurs, quatre champs, décomptes inchangés.
+    body = post(client, {"match": "all", "criteria": [], "view": "points"})
+    assert (body["total"], body["matchCount"], len(body["points"]), body["stocks"]) == (542, 542, 542, [])
+    assert set(body["points"][0]) == {"ticker", "name", "peg", "vol252"}
+    body = post(client, {"match": "all", "criteria": [{"kind": "range", "metric": "returnOnEquity", "min": 15}],
+                         "view": "points"})
+    assert (body["matchCount"], len(body["points"])) == (85, 85)
+    assert post(client, {"match": "all", "criteria": []})["points"] is None
+
+
 def test_deep_criterion_counts_missing_data(client):
     body = post(client, {"match": "all", "criteria": [{"kind": "range", "metric": "returnOnEquity", "min": 15}]})
     assert body["matchCount"] == 85  # ROE de 15 à 99

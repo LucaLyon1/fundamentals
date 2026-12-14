@@ -12,7 +12,7 @@ import { stockPath } from './router'
 export type Family = 'Identité' | 'Marché' | 'Valorisation' | 'Analystes' | 'Volatilité' | 'Dividende' | 'Agenda'
 
 export type ColumnId =
-  | 'name' | 'sector' | 'lastClose' | 'dayChangePct' | 'marketCap' | 'vol10' | 'vol30' | 'vol50'
+  | 'name' | 'sector' | 'lastClose' | 'dayChangePct' | 'marketCap' | 'vol10' | 'vol30' | 'vol50' | 'vol252'
   | 'pe' | 'eps' | 'peg' | 'evToEbitda' | 'priceToCf' | 'dividendYield' | 'exDividendDate'
   | 'consensus' | 'targetPrice' | 'upside' | 'nextEarningsDate'
 
@@ -68,9 +68,9 @@ const quoteAmount =(v: number | null, s: Stock, ctx: CurrencyContext) =>
   amount(formatNumber(v, 2), s.currency, ctx.quote)
 
 /** Volatilité : non colorée ; le surtitre « Volatilité » porte le sens, l'en-tête la période. */
-function vol(id: 'vol10' | 'vol30' | 'vol50', days: number): Column {
+function vol(id: 'vol10' | 'vol30' | 'vol50' | 'vol252', header: string): Column {
   return {
-    id, family: 'Volatilité', header: `${days} j`, align: 'right',
+    id, family: 'Volatilité', header, align: 'right',
     render: (s) => formatPercent(s[id]), sortKey: id,
   }
 }
@@ -148,9 +148,10 @@ export const COLUMNS: Column[] = [
     sortKey: 'upsidePct',
     tone: (s) => upsideTone(s.upsidePct),
   },
-  vol('vol10', 10),
-  vol('vol30', 30),
-  vol('vol50', 50),
+  vol('vol10', '10 j'),
+  vol('vol30', '30 j'),
+  vol('vol50', '50 j'),
+  vol('vol252', '1 an'),
   {
     id: 'dividendYield', family: 'Dividende', header: 'DIV%', align: 'right',
     render: (s) => formatPercent(s.dividendYield), sortKey: 'dividendYield',

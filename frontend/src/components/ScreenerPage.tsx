@@ -4,8 +4,12 @@ import type { CriterionDraft } from '../criteria'
 import { formatNumber } from '../format'
 import { CriteriaBuilder } from './CriteriaBuilder'
 import { LoadMore } from './LoadMore'
+import { ScreenerMap } from './ScreenerMap'
 import { ScreenerTable } from './ScreenerTable'
+import type { ScreenerView } from '../useScreener'
 
+import type { UnderlyingPick } from '../product'
+import { SelectionBar, type Selection } from './Selection'
 interface Props {
   data: ScreenerResult | null
   error: string | null
@@ -21,6 +25,9 @@ interface Props {
   onReset: () => void
   onSort: (key: ScreenerSort) => void
   onLoadMore: () => void
+  /** Tableau ou carte PEG × volatilité, conservé avec l'état du Screener. */
+  view?: ScreenerView
+  onViewChange?: (view: ScreenerView) => void
   /** Menu « Screens » (spec screener-presets). */
   screensMenu?: ReactNode
   /** Screen ouvert, affiché au-dessus du constructeur, et s'il a été modifié depuis. */
@@ -29,6 +36,9 @@ interface Props {
   ignoredCriteria?: number
   /** Passerelle vers le Terminal (spec ai-terminal) : premières valeurs retenues, dans l'ordre affiché. */
   onAnalyzeInTerminal?: (tickers: string[]) => void
+  /** Valeurs cochées pour structurer (spec stock-screener, « Sélection dans les résultats du Screener »). */
+  selection?: Selection
+  onStructure?: (picks: UnderlyingPick[]) => void
 }
 
 /** Valeurs transmises au Terminal : ses outils comparent au plus cinq valeurs. */
@@ -56,7 +66,7 @@ function euroNote(fx: FxRates): string {
 
 /** Onglet Screener (spec stock-screener) : univers et couverture, critères, décompte, résultats. */
 export function ScreenerPage(props: Props) {
-  const { data, error, onRetry, drafts, markets, sort, order, onSort, onLoadMore } = props
+  const { data, error, onRetry, drafts, markets, sort, order, onSort, onLoadMore, view = 'table' } = props
   const marketLabels = Object.fromEntries((markets ?? []).map((m) => [m.id, m.label]))
   const criteriaMetrics = drafts.flatMap((d) => (d.kind === 'range' ? [d.metric as MetricId] : []))
 
@@ -110,15 +120,35 @@ export function ScreenerPage(props: Props) {
             <span className="num">{data.matchCount}</span> valeurs retenues sur <span className="num">{data.total}</span>
             {data.missingData > 0 && <> · <span className="num">{data.missingData}</span> écartées faute de données</>}
           </p>
-          <ScreenerTable
-            stocks={data.stocks}
-            criteriaMetrics={criteriaMetrics}
-            sort={sort}
-            order={order}
-            onSort={onSort}
-            marketLabels={marketLabels}
-          />
-          <LoadMore shown={data.stocks.length} total={data.matchCount} onLoadMore={onLoadMore} />
+          {props.onViewChange && (
+            <div className="screener-view" role="group" aria-label="Vue des résultats">
+              {([['table', 'Tableau'], ['map', 'Carte PEG × Vol']] as const).map(([v, label]) => (
+                <button key={v} type="button" className={`filter-trigger${v === view ? ' is-on' : ''}`} aria-pressed={v === view}
+                  onClick={() => props.onViewChange!(v)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {view === 'map' ? (
+            // La réponse précédente (page de valeurs) reste affichée jusqu'à l'arrivée des points : chargement.
+            data.points ? <ScreenerMap points={data.points} selection={props.selection} />
+              : <p className="empty" role="status">Chargement…</p>
+          ) : data.points ? <p className="empty" role="status">Chargement…</p> : (
+            <>
+              <ScreenerTable
+                stocks={data.stocks}
+                criteriaMetrics={criteriaMetrics}
+                sort={sort}
+                order={order}
+                onSort={onSort}
+                marketLabels={marketLabels}
+                selection={props.selection}
+              />
+              <LoadMore shown={data.stocks.length} total={data.matchCount} onLoadMore={onLoadMore} />
+            </>
+          )}
+          {props.selection && props.onStructure && <SelectionBar selection={props.selection} onStructure={props.onStructure} />}
         </>
       ) : !error && <p className="empty" role="status">Chargement…</p>}
 

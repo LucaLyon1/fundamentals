@@ -61,6 +61,8 @@ export interface Stock {
   vol20: number | null
   vol30: number | null
   vol50: number | null
+  /** Volatilité 1 an, reprise de la couche légère de l'univers (null tant qu'elle n'est pas chargée). */
+  vol252: number | null
   nextEarningsDate: string | null
   dataStatus: DataStatus
   asOf: string | null
@@ -130,7 +132,7 @@ export function appendFilters(params: URLSearchParams, f: Filters) {
 
 /** Clés de tri acceptées par l'API (spec stock-snapshot, « Clés de tri »). */
 export type SortKey =
-  | 'name' | 'sector' | 'lastClose' | 'dayChangePct' | 'marketCap' | 'vol10' | 'vol20' | 'vol30' | 'vol50'
+  | 'name' | 'sector' | 'lastClose' | 'dayChangePct' | 'marketCap' | 'vol10' | 'vol20' | 'vol30' | 'vol50' | 'vol252'
   | 'pe' | 'eps' | 'peg' | 'evToEbitda' | 'priceToCf' | 'dividendYield' | 'exDividendDate' | 'recommendationScore'
   | 'targetPrice' | 'upsidePct' | 'nextEarningsDate'
 
@@ -332,7 +334,7 @@ export function fetchStock(ticker: string, signal?: AbortSignal): Promise<StockP
 /** Indicateurs de la couche légère de l'univers (spec universe-quotes). */
 export type LightMetric =
   | 'marketCapEur' | 'dayChangePct' | 'pe' | 'forwardPe' | 'priceToBook' | 'dividendYield' | 'recommendationScore'
-  | 'vol10' | 'vol30' | 'vol50' | 'perf1m' | 'perf3m' | 'fromHigh52w' | 'fromLow52w' | 'fromMa200'
+  | 'vol10' | 'vol30' | 'vol50' | 'vol252' | 'perf1m' | 'perf3m' | 'fromHigh52w' | 'fromLow52w' | 'fromMa200'
 /** Indicateurs tirés de la dernière fiche et des données approfondies. */
 export type DeepMetric =
   | 'peg' | 'upsidePct' | 'analystCount' | 'revenueGrowth' | 'earningsGrowth' | 'grossMargin' | 'operatingMargin'
@@ -364,6 +366,15 @@ export interface ScreenerQuery {
   order: SortOrder
   offset: number
   limit: number
+  /** `points` : toutes les valeurs retenues, réduites aux champs de la carte PEG × volatilité. */
+  view?: 'rows' | 'points'
+}
+
+export interface ScreenerPoint {
+  ticker: string
+  name: string
+  peg: number | null
+  vol252: number | null
 }
 
 export type ScreenerStock = {
@@ -404,6 +415,8 @@ export interface ScreenerResult {
   missingData: number
   universe: UniverseStatus
   stocks: ScreenerStock[]
+  /** Présent avec `view = "points"`, à la place de la page de valeurs. */
+  points?: ScreenerPoint[] | null
 }
 
 export function fetchScreener(query: ScreenerQuery, signal?: AbortSignal): Promise<ScreenerResult> {

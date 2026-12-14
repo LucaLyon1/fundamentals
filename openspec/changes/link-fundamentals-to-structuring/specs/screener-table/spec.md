@@ -28,10 +28,10 @@ L'infobulle de la colonne « 1 an » de la famille Volatilité SHALL indiquer qu
 ## MODIFIED Requirements
 
 ### Requirement: Colonnes et familles
-Le tableau SHALL afficher une ligne par valeur chargée de l'indice et ces 18 colonnes, dans cet ordre, regroupées par familles sous un surtitre :
+Le tableau SHALL afficher une ligne par valeur chargée de l'indice et ces 20 colonnes, dans cet ordre, regroupées par familles sous un surtitre :
 - Identité : Société, Secteur ;
 - Marché : Clôture, Var. j, Cap. ;
-- Valorisation : PER, EPS, PEG ;
+- Valorisation : PER, EPS, PEG, EV/EBITDA, P/CF ;
 - Analystes : Consensus, Objectif, Potentiel ;
 - Volatilité : 10 j, 30 j, 50 j, 1 an ;
 - Dividende : DIV%, EX-DIV ;
@@ -39,7 +39,7 @@ Le tableau SHALL afficher une ligne par valeur chargée de l'indice et ces 18 co
 
 #### Scenario: Indice complet
 - **WHEN** le S&P 100 est affiché
-- **THEN** le tableau contient d'abord 20 lignes et les 18 colonnes, sous les surtitres Identité, Marché, Valorisation, Analystes, Volatilité, Dividende et Agenda
+- **THEN** le tableau contient d'abord 20 lignes et les 20 colonnes, sous les surtitres Identité, Marché, Valorisation, Analystes, Volatilité, Dividende et Agenda
 
 #### Scenario: Libellés du dividende
 - **WHEN** le tableau est affiché

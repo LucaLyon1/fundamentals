@@ -33,6 +33,12 @@ describe('textes des infobulles', () => {
     expect(HELP.peg.choices).toMatch(/rouge à partir de 3, ou si nul ou négatif/)
   })
 
+  it('infobulle de la volatilité 1 an : 252 séances, volatilité du pricing', () => {
+    expect(HELP.vol252.choices).toMatch(/252 dernières séances/)
+    expect(HELP.vol252.choices).toMatch(/comme les autres volatilités/)
+    expect(HELP.vol252.why).toMatch(/pricer un produit dans l’onglet Structuration/)
+  })
+
   it('infobulle de volatilité : non colorée', () => {
     expect(HELP.vol10.choices).toMatch(/Non colorée/)
     expect(HELP.vol10.choices).not.toMatch(/Couleur/)

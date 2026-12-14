@@ -9,6 +9,7 @@ import { CONSENSUS_LABELS, SCORE_DECIMALS } from './ConsensusCell'
 import { DayChange } from './DayChange'
 import { HeaderCell } from './HeaderCell'
 import { Link } from './Link'
+import { PickCell, PickHeader, type Selection } from './Selection'
 
 interface Props {
   stocks: ScreenerStock[]
@@ -19,6 +20,7 @@ interface Props {
   onSort: (key: ScreenerSort) => void
   /** Libellé de chaque marché (« États-Unis »), depuis `GET /api/markets`. */
   marketLabels: Record<string, string>
+  selection?: Selection
 }
 
 interface Col {
@@ -54,7 +56,7 @@ function metricColumn(id: MetricId): Col {
 }
 
 /** Colonnes de fin, ajoutées si un critère ne les a pas déjà fait apparaître. */
-const TRAILING: MetricId[] = ['pe', 'dividendYield']
+const TRAILING: MetricId[] = ['pe', 'peg', 'vol252', 'dividendYield']
 
 function columns(criteriaMetrics: MetricId[], marketLabels: Record<string, string>): Col[] {
   const fromCriteria = [...new Set(criteriaMetrics)].filter((id) => id !== 'marketCapEur')
@@ -90,13 +92,14 @@ function columns(criteriaMetrics: MetricId[], marketLabels: Record<string, strin
 }
 
 /** Tableau des valeurs retenues par le Screener (spec stock-screener, « Colonnes des résultats du Screener »). */
-export function ScreenerTable({ stocks, criteriaMetrics, sort, order, onSort, marketLabels }: Props) {
+export function ScreenerTable({ stocks, criteriaMetrics, sort, order, onSort, marketLabels, selection }: Props) {
   const cols = columns(criteriaMetrics, marketLabels)
   return (
     <div className="table-wrap">
-      <table className="stocks screener-table">
+      <table className={`stocks screener-table${selection ? ' selectable' : ''}`}>
         <thead>
           <tr>
+            {selection && <PickHeader />}
             {cols.map((c, i) => (
               <HeaderCell
                 key={c.id}
@@ -113,13 +116,14 @@ export function ScreenerTable({ stocks, criteriaMetrics, sort, order, onSort, ma
         <tbody>
           {stocks.length === 0 && (
             <tr className="empty-row">
-              <td colSpan={cols.length}>
+              <td colSpan={cols.length + (selection ? 1 : 0)}>
                 <div className="empty-state"><span>Aucune valeur ne remplit ces critères</span></div>
               </td>
             </tr>
           )}
           {stocks.map((s) => (
             <tr key={s.ticker}>
+              {selection && <PickCell selection={selection} pick={{ ticker: s.ticker, name: s.name, exchange: null }} />}
               {cols.map((c, i) => {
                 const content = c.render(s)
                 const tone = content != null ? c.tone?.(s) : null

@@ -42,7 +42,7 @@ describe('useScreener', () => {
     await flush()
     expect(fetchMock.mock.calls[0][0]).toBe('/api/screener')
     expect(fetchMock.mock.calls[0][1]!.method).toBe('POST')
-    expect(body(0)).toEqual({ match: 'any', criteria: PE, sort: 'pe', order: 'asc', offset: 0, limit: 20 })
+    expect(body(0)).toEqual({ match: 'any', criteria: PE, sort: 'pe', order: 'asc', offset: 0, limit: 20, view: 'rows' })
   })
 
   it('revient à 20 lignes quand les critères changent', async () => {

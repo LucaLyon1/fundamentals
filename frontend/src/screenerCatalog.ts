@@ -48,6 +48,7 @@ export const METRICS: MetricInfo[] = [
   m({ id: 'vol10', header: 'Vol. 10 j', label: 'Volatilité 10 jours', family: 'Risque', unit: '%', decimals: 1 }),
   m({ id: 'vol30', header: 'Vol. 30 j', label: 'Volatilité 30 jours', family: 'Risque', unit: '%', decimals: 1 }),
   m({ id: 'vol50', header: 'Vol. 50 j', label: 'Volatilité 50 jours', family: 'Risque', unit: '%', decimals: 1 }),
+  m({ id: 'vol252', header: 'Vol. 1 an', label: 'Volatilité 1 an', family: 'Risque', unit: '%', decimals: 1 }),
   m({ id: 'beta', header: 'Bêta', label: 'Bêta', family: 'Risque', unit: 'ratio', decimals: 2, tone: betaTone }),
   m({ id: 'debtToEquity', header: 'Dette / FP', label: 'Dette / fonds propres', family: 'Risque', unit: 'ratio', decimals: 2, tone: debtToEquityTone }),
   m({ id: 'revenueGrowth', header: 'Croiss. CA', label: 'Croissance du chiffre d’affaires', family: 'Croissance et rentabilité', unit: '%', decimals: 1, signed: true, tone: growthTone }),

@@ -105,6 +105,7 @@ def light_quote(market: str, c: Constituent, quote: dict, closes: list[list], fx
         vol10=realized_vol(values, 10),
         vol30=realized_vol(values, 30),
         vol50=realized_vol(values, 50),
+        vol252=realized_vol(values, 252),
         perf1m=_perf(values, PERF_1M),
         perf3m=_perf(values, PERF_3M),
         # La clôture d'une séance terminée reste entre les bornes de 52 semaines.

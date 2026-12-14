@@ -470,6 +470,42 @@ th.sorted .sort-button {
   z-index: 2;
 }
 
+/* Case à cocher pour structurer (spec screener-table) : figée avant la colonne Société, hors des familles. */
+.stocks .pick {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.stocks th.pick,
+.stocks td.pick {
+  box-sizing: border-box;
+  width: 44px;
+  min-width: 44px;
+  max-width: 44px;
+  padding: 0 0 0 16px;
+}
+.stocks thead .pick { z-index: 2; }
+.stocks .pick label { display: inline-flex; padding: 6px 4px 6px 0; cursor: pointer; }
+.stocks .pick input { margin: 0; accent-color: var(--text-1); cursor: inherit; }
+.stocks .pick input:disabled { cursor: not-allowed; }
+.stocks.selectable .sticky { left: 44px; }
+
+.selection-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--gutter);
+  margin-top: 8px;
+  padding: 8px var(--gutter);
+  background: var(--panel);
+  border: 1px solid var(--text-2);
+  color: var(--text-1);
+}
+.selection-bar > span { margin-right: auto; }
+.selection-bar .micro { color: var(--text-2); }
+
 .company {
   display: flex;
   align-items: baseline;
@@ -511,7 +547,7 @@ th.sorted .sort-button {
   background: var(--hover);
 }
 
-.stocks td:nth-child(2) {
+.stocks td.col-sector {
   font-stretch: 90%;
   color: var(--text-2);
   white-space: nowrap;
@@ -520,9 +556,9 @@ th.sorted .sort-button {
   text-overflow: ellipsis;
 }
 
-/* Volatilités (colonnes 12 à 14) : chasse resserrée pour tenir dans 1 440 px */
-.stocks td:nth-child(n + 12):nth-child(-n + 14),
-.stocks thead tr:nth-child(2) th:nth-child(n + 12):nth-child(-n + 14) .sort-button {
+/* Volatilités : chasse resserrée pour tenir dans 1 440 px */
+.stocks td:is(.col-vol10, .col-vol30, .col-vol50, .col-vol252),
+.stocks th:is(.col-vol10, .col-vol30, .col-vol50, .col-vol252) .sort-button {
   font-stretch: 90%;
 }
 
@@ -1234,6 +1270,20 @@ th.sorted .sort-button {
   text-align: right;
   color: var(--text-2);
 }
+
+/* Bascule Tableau / Carte et carte PEG × volatilité (spec stock-screener). */
+.screener-view { display: flex; justify-content: flex-end; gap: 8px; margin: 0 0 12px; }
+.screener-map-count { margin: 0 0 4px; text-align: right; color: var(--text-3); }
+.map-chart .map-ref line { stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 4 4; }
+.map-chart .map-ref text { fill: var(--text-2); }
+.map-point { cursor: pointer; outline: none; }
+.screener-map .chart-tooltip .num { text-align: left; }
+.map-point[aria-disabled] { cursor: not-allowed; }
+.map-point .hit { fill: transparent; }
+.map-point .dot { fill: var(--text-2); stroke: var(--panel); stroke-width: 2; }
+.map-point.off-scale .dot { fill: var(--panel); stroke: var(--text-2); stroke-width: 1.5; }
+.map-point:hover .dot, .map-point:focus-visible .dot { stroke: var(--text-1); stroke-width: 2; }
+.map-point.is-picked .dot { fill: var(--series-2); stroke: var(--text-1); stroke-width: 2; }
 
 /* --- Screens (menu du Screener) -------------------------------------------- */
 .screener-screens { margin-left: auto; }
@@ -2837,6 +2887,11 @@ th.sorted .sort-button {
   .diag-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .diag-cards > ul { display: contents; }
+/* Monte Carlo : les cinq chiffres sur une rangée, au-dessus de la note de la simulation. */
+.diag-cards.mc-cards { grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0 0 var(--gutter); }
+@media (max-width: 1200px) {
+  .diag-cards.mc-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .diag-card {
   display: flex;
   flex-direction: column;

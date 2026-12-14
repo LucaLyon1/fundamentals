@@ -110,10 +110,14 @@ export function ProductComparison({ config, state, variants, onRemove, onResume 
                 <th scope="row">{label}</th>
                 {columns.map((c) => {
                   const text = read(c.state)
-                  const different = c !== reference && text !== read(reference.state)
+                  // A est marqué dès qu'une variante en diffère ; une variante, quand elle diffère de A.
+                  const different = c === reference
+                    ? columns.some((o) => o !== reference && read(o.state) !== text)
+                    : text !== read(reference.state)
+                  const why = c === reference ? 'différent d’une variante' : 'différent du produit en cours'
                   return (
                     <td key={c.letter} className={different ? 'is-different' : undefined}
-                      aria-label={different ? `${text}, différent du produit en cours` : undefined}>{text}</td>
+                      aria-label={different ? `${text}, ${why}` : undefined}>{text}</td>
                   )
                 })}
               </tr>
@@ -153,7 +157,7 @@ export function ProductComparison({ config, state, variants, onRemove, onResume 
         ))}
       </div>
       <p className="micro comparison-note">
-        Valeur marquée : différente du produit en cours (A). Chaque colonne reprend la simulation de référence de son
+        Valeur marquée : différente entre le produit en cours (A) et une variante. Chaque colonne reprend la simulation de référence de son
         produit (5 000 trajectoires, même graine).
       </p>
     </section>

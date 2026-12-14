@@ -29,7 +29,7 @@ Le sous-onglet « Comparaison » (`/structuration/comparaison`) SHALL mettre en 
 
 #### Scenario: Valeur différente du produit en cours
 - **WHEN** la variante B a une barrière de protection de 55 % et le produit en cours de 60 %
-- **THEN** la cellule de B affiche « 55 % » marquée comme différente, et les paramètres identiques ne sont pas marqués
+- **THEN** la cellule de B affiche « 55 % » marquée comme différente, la cellule de A (« 60 % ») est marquée aussi, et les paramètres identiques ne sont pas marqués
 
 #### Scenario: Aucune variante
 - **WHEN** aucune variante n'est gardée

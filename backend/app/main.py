@@ -26,7 +26,7 @@ from app.markets import MARKETS, Index, Universe, find_market, load_universe
 from app.models import (
     IndexCalendarOut, IndexOut, IndexSectorsOut, IndexStocksOut, MarketNewsItemOut, MarketNewsOut, MarketOut,
     NewsCategory, NewsTickerOut, RecommendationLabel, RevisionsOut, StockPageOut, StockSnapshot, DeepCoverageOut, EconomyGroupOut, MacroOut, MarketGroupOut, ValuationGroupOut,
-    ScreenerOut, ScreenerQuery, SearchResultOut, TerminalStreamRequest, UniverseOut, UniverseStatusOut,
+    ScreenerOut, ScreenerPoint, ScreenerQuery, SearchResultOut, TerminalStreamRequest, UniverseOut, UniverseStatusOut,
 )
 from app.basket_data import BasketData
 from app.news import NewsFetcher
@@ -199,7 +199,10 @@ def create_app(
         sort: SortKey | None = None,
         order: SortOrder = "asc",
     ) -> IndexStocksOut:
-        stocks = listing.stocks
+        # Volatilité 1 an reprise de la couche légère (spec stock-snapshot) : les fiches n'ont que 6 mois d'historique.
+        quotes = cache.read_universe()
+        stocks = [s.model_copy(update={"vol252": quotes[s.ticker].vol252 if s.ticker in quotes else None})
+                  for s in listing.stocks]
         close_dates = [s.last_close_date for s in stocks if s.last_close_date is not None]
         # Métadonnées sur tout l'indice, avant le filtre ; puis filtre, tri et découpe.
         matched = filters.apply(stocks)
@@ -299,7 +302,11 @@ def create_app(
         last = ensure_universe_fresh()
         rows = screener_rows(universe, cache.read_universe(), cache.read_all_snapshots(), cache.read_all_details())
         matched, missing = screen(rows, query.match, query.criteria)
-        matched = sort_rows(matched, query.sort, query.order)
+        points = None
+        if query.view == "points":  # toutes les valeurs retenues, sans tri ni pagination
+            points = [ScreenerPoint(ticker=r.ticker, name=r.name, peg=r.peg, vol252=r.vol252) for r in matched]
+        else:
+            matched = sort_rows(matched, query.sort, query.order)
         return ScreenerOut(
             total=len(rows),
             match_count=len(matched),
@@ -310,7 +317,8 @@ def create_app(
                 fx=cache.read_fx(),
                 deep=DeepCoverageOut(fresh=trickle.fresh_count(), total=len(rows), running=trickle.running),
             ),
-            stocks=matched[query.offset:query.offset + query.limit],
+            stocks=[] if points is not None else matched[query.offset:query.offset + query.limit],
+            points=points,
         )
 
     @app.get("/api/search", response_model=list[SearchResultOut])

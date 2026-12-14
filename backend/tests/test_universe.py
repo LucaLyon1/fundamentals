@@ -1,5 +1,7 @@
 """Couche légère de l'univers : calculs purs, sur les fixtures enregistrées le 2026-12-01 vers 08:51 UTC."""
 import json
+import math
+import statistics
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -105,6 +107,16 @@ def test_recent_listing():
     q = synthetic([100.0 + i % 3 for i in range(40)])
     assert q.perf1m is not None and q.vol30 is not None
     assert q.perf3m is None and q.vol50 is None
+
+
+def test_volatilite_un_an():
+    # Scénarios « Volatilité 1 an » et « Moins d'un an d'historique » : 252 rendements, soit 253 clôtures.
+    closes = [100.0 * (1.01 if i % 2 else 0.99) ** (i % 7) for i in range(300)]
+    q = synthetic(closes)
+    window = closes[-253:]
+    returns = [math.log(b / a) for a, b in zip(window, window[1:])]
+    assert q.vol252 == pytest.approx(statistics.stdev(returns) * math.sqrt(252) * 100)
+    assert synthetic(closes[:200]).vol252 is None
 
 
 def test_full_history_fields():

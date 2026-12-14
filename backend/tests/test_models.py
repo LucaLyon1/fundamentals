@@ -9,7 +9,7 @@ SPEC_FIELDS = {
     "dividendYield", "exDividendDate",
     "recommendationScore", "recommendationLabel", "analystCount", "recommendationBreakdown", "recommendationScoreChangePct",
     "targetPrice", "lastClose", "lastCloseDate", "dayChange", "dayChangePct", "upside", "upsidePct",
-    "vol10", "vol20", "vol30", "vol50",
+    "vol10", "vol20", "vol30", "vol50", "vol252",
     "nextEarningsDate",
     "dataStatus", "asOf",
 }
