@@ -41,6 +41,9 @@
   --series-3: var(--cons-hold);
   --series-4: var(--target-mean);
   --series-5: var(--text-3);
+  /* Échéancier du Diagnostic : rappel et coupon (identité, validés en daltonisme sur Panneau) */
+  --schedule-recall: #3d8bfd;
+  --schedule-coupon: #d68a2e;
 
   /* Typographie */
   --font: 'Archivo Variable', system-ui, sans-serif;

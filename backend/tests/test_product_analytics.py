@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 from app.product_analytics import (
-    MIN_LAUNCHES, add_months, backtest, grid_axis, launch_schedule, paths_by_maturity, pricing_grid, sensitivities,
+    IMPOSSIBLE_COUPON_BARRIER, MIN_LAUNCHES, add_months, backtest, grid_axis, launch_schedule, paths_by_maturity,
+    pricing_grid, sensitivities, sensitivity_grid,
     solve, solve_refusal,
 )
 from app.structurer import MarketInputs, ProductParams, resolve_terms, simulate_paths, structure
@@ -66,6 +67,44 @@ def test_colonne_d_un_autre_taux_egale_a_la_term_sheet_de_cette_maturite():
     g = pricing_grid(t, MARKET, USD)
     cell = g.cells[g.rows.index(60)][g.maturities.index(60)]
     assert cell.fair_pct == fair(t.model_copy(update={"maturity_months": 60}), MARKET.model_copy(update={"rate": 0.04}))
+
+
+# --- Matrice de sensibilité (spec product-sensitivity) ----------------------------------------------
+
+def product_cell(g):
+    return g.cells[g.rows.index(g.product_row)][g.columns.index(g.product_column)]
+
+
+def test_lignes_centrees_puis_decalees():
+    g = sensitivity_grid(terms(archetype="autocall_phoenix", protection_barrier_pct=15), MARKET, FLAT,
+                         "protection_barrier_pct", "maturity_months", paths=1_000)
+    assert (g.rows, g.columns) == ([10, 15, 20, 25, 30], [12, 24, 36, 48, 60])
+
+
+@pytest.mark.parametrize("row, column", [
+    ("protection_barrier_pct", "coupon_barrier_pct"), ("autocall_step_down_pct", "autocall_barrier_pct"),
+    ("coupon_barrier_pct", "vol"), ("vol", "maturity_months"),
+])
+def test_case_du_produit_egale_au_coupon_au_pair(row, column):
+    t = terms(archetype="autocall_phoenix")
+    g = sensitivity_grid(t, MARKET, FLAT, row, column)
+    assert product_cell(g).fair_pct == fair(t, MARKET)  # au bit près
+
+
+def test_axe_de_volatilite():
+    t = terms(archetype="autocall_phoenix")
+    g = sensitivity_grid(t, MARKET, FLAT, "protection_barrier_pct", "vol", paths=2_000)
+    assert g.columns == [-4, -2, 0, 2, 4] and g.product_column == 0
+    line = [c.fair_pct for c in g.cells[g.rows.index(g.product_row)]]
+    assert line == sorted(line)  # plus de volatilité, coupon au pair plus haut
+
+
+def test_combinaison_impossible():
+    t = terms(archetype="autocall_phoenix", coupon_barrier_pct=95, autocall_barrier_pct=100)
+    g = sensitivity_grid(t, MARKET, FLAT, "coupon_barrier_pct", "autocall_barrier_pct", paths=1_000)
+    cell = g.cells[g.rows.index(105)][g.columns.index(90)]
+    assert (cell.fair_pct, cell.loss_probability, cell.reason) == (None, None, IMPOSSIBLE_COUPON_BARRIER)
+    assert product_cell(g).reason is None
 
 
 def test_troncature_identique_a_une_simulation_directe():

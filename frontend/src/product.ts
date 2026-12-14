@@ -6,8 +6,18 @@ import type {
   BarrierObservation, BuilderArchetype, ProductBasketMode, ProductConfig, ProductFrequency, ProductParams,
   StepDownFrequency,
 } from './api'
+import { formatNumber } from './format'
 
 export const MAX_UNDERLYINGS = 10
+
+export const PRODUCT_DISCLAIMER = 'Simulation indicative sur paramètres historiques, ni cotation d’émetteur ni conseil '
+  + 'd’investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.'
+
+/** Durée de vie en années à une décimale (« 1,4 an », « 2,3 ans ») et en mois arrondis (« 17 mois »). */
+export function formatLife(years: number): { years: string; months: string } {
+  const text = formatNumber(years, 1) ?? ''
+  return { years: `${text} an${years >= 2 ? 's' : ''}`, months: `${Math.round(years * 12)} mois` }
+}
 
 /** Sous-jacent retenu : la place vient du résultat de recherche (l'API du produit ne la connaît pas). */
 export interface UnderlyingPick {
@@ -185,4 +195,18 @@ export function saveProduct(state: ProductState, storage: Storage = localStorage
   } catch {
     // Stockage indisponible (navigation privée, quota) : le produit vit le temps de la session.
   }
+}
+
+/** Requête du produit (tickers et paramètres) si la saisie est complète et valide, sinon `null` : aussi son empreinte. */
+export function productRequest(state: ProductState | null, config: ProductConfig | null): string | null {
+  if (!state || !config || state.underlyings.length === 0) return null
+  if (Object.keys(draftErrors(state.draft, config)).length > 0) return null
+  return JSON.stringify({ tickers: state.underlyings.map((u) => u.ticker), params: toParams(state.draft, state.underlyings.length) })
+}
+
+/** Raison de ne rien calculer hors du sous-onglet Produit (Diagnostic, Monte Carlo) : aucun sous-jacent ou saisie invalide. */
+export function productGate(state: ProductState, config: ProductConfig): string | null {
+  if (state.underlyings.length === 0) return 'Ajoutez au moins un sous-jacent dans le sous-onglet Produit.'
+  if (productRequest(state, config) == null) return 'Corrigez les paramètres du produit dans le sous-onglet Produit.'
+  return null
 }

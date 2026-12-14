@@ -168,3 +168,118 @@ def test_bornes_et_defauts_servis(tmp_path):
     assert config["bounds"]["maturityMonths"] == [12, 96]
     assert config["defaults"]["athena"]["observationFrequency"] == "annual"
     assert set(config["defaults"]) == {"autocall_phoenix", "athena"}
+
+
+# --- Diagnostic (spec product-diagnosis) -------------------------------------------------------
+
+def diagnosis(client, tickers, status=200, **params):
+    response = client.post("/api/products/diagnosis", json={"tickers": tickers, "params": params})
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+def test_diagnostic_du_worst_of(tmp_path):
+    # Scénarios « Même produit, même diagnostic », « Cohérence avec le sous-onglet Produit », « Panier de trois
+    # valeurs » et « Somme des rappels ».
+    client, _, _ = make_client(tmp_path)
+    basket = ["ASML.AS", "SAP.DE", "MC.PA"]
+    first = diagnosis(client, basket)
+    assert diagnosis(client, basket) == first
+    assert first["error"] is None
+    assert first["stats"]["referenceCouponPct"] == price(client, basket)["fairCouponPct"]
+    b = first["basket"]
+    assert b["count"] == 3 and b["upsideCount"] == sum(u["upsidePct"] is not None for u in first["underlyings"])
+    assert -1 < b["meanCorrelation"] < 1 and (b["correlationMethod"], b["correlationWindow"]) == ("daily", "1 an")
+    profile = first["profile"]
+    assert profile["label"] in ("prudent", "balanced", "aggressive")
+    assert [f["id"] for f in profile["factors"]] == ["volatility", "correlation", "loss"]
+    assert profile["factors"][2]["value"] == first["stats"]["lossProbability"]
+    risk = first["riskWorstOf"]
+    assert [a["ticker"] for a in risk["assets"]] == basket
+    assert sum(a["worstProbability"] for a in risk["assets"]) == pytest.approx(100)
+    rows = first["stats"]["observations"]
+    assert len(rows) == 12 and sum(r["recallProbability"] for r in rows) == pytest.approx(100)
+    assert first["stats"]["expectedLifeYears"] > 0
+
+
+def test_diagnostic_equipondere_et_valeur_seule(tmp_path):
+    # Scénarios « Panier équipondéré » et « Un seul sous-jacent ».
+    client, _, _ = make_client(tmp_path)
+    equal = diagnosis(client, ["ASML.AS", "SAP.DE", "MC.PA"], basketMode="equally_weighted")
+    assert equal["riskWorstOf"] is None and equal["stats"] is not None
+    assert [f["id"] for f in equal["profile"]["factors"]] == ["volatility", "loss"]
+    single = diagnosis(client, [OUTSIDE])
+    assert single["riskWorstOf"] is None and single["basket"]["meanCorrelation"] is None
+    assert single["basket"]["sectors"] == ["Industrials"]
+
+
+def test_diagnostic_impossible_et_erreurs(tmp_path):
+    client, _, _ = make_client(tmp_path)
+    empty = diagnosis(client, [])
+    assert empty["error"] == "aucun sous-jacent" and empty["basket"] is None and empty["stats"] is None
+    detail = diagnosis(client, ["ASML.AS"], status=422, maturityMonths=99)["detail"]
+    assert detail == [{"field": "maturityMonths", "message": "maturité : de 12 à 96 mois"}]
+
+
+# --- Monte Carlo (spec product-monte-carlo) ------------------------------------------------------
+
+def monte_carlo(client, tickers, paths, status=200, **params):
+    response = client.post("/api/products/monte-carlo", json={"tickers": tickers, "params": params, "paths": paths})
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+def test_monte_carlo_de_5000_redonne_le_diagnostic(tmp_path):
+    # Scénario « 5 000 trajectoires ».
+    client, _, _ = make_client(tmp_path)
+    basket = ["ASML.AS", "SAP.DE", "MC.PA"]
+    run = monte_carlo(client, basket, 5000)
+    reference = diagnosis(client, basket)["stats"]
+    assert run["stats"] == reference
+    assert run["paths"] == 5000 and run["seconds"] >= 0
+
+
+def test_monte_carlo_de_20000(tmp_path):
+    # Scénarios « Simulation de 20 000 trajectoires », « Quatre blocs », « Somme des barres ».
+    client, _, _ = make_client(tmp_path)
+    basket = ["ASML.AS", "SAP.DE", "MC.PA"]
+    run = monte_carlo(client, basket, 20000)
+    figures = run["figures"]
+    assert [p["paths"] for p in figures["convergence"]] == [5000, 10000, 15000, 20000]
+    assert figures["convergence"][-1]["fairCouponPct"] == run["stats"]["fairCouponPct"]
+    assert sum(b["probability"] for b in figures["life"]) == pytest.approx(100)
+    assert len(figures["sample"]) == 100 and max(len(p) for p in figures["sample"]) <= 12
+    again = monte_carlo(client, basket, 20000)
+    assert {**again, "seconds": 0} == {**run, "seconds": 0}
+
+
+def test_nombre_de_trajectoires_refuse(tmp_path):
+    # Scénario « Nombre refusé ».
+    client, _, _ = make_client(tmp_path)
+    detail = monte_carlo(client, ["ASML.AS"], 30000, status=422)["detail"]
+    assert detail == [{"field": "paths", "message": "trajectoires : 5 000, 20 000 ou 50 000"}]
+
+
+def test_matrice_de_sensibilite(tmp_path):
+    # Spec product-sensitivity : matrice 5 × 5, case du produit égale au coupon au pair affiché, 422 par champ.
+    client, _, _ = make_client(tmp_path)
+    tickers = ["ASML.AS", "SAP.DE", "MC.PA"]
+
+    def matrix(row, column=None, status=200, **params):
+        body = {"tickers": tickers, "params": params, "row": row} | ({"column": column} if column else {})
+        response = client.post("/api/products/sensitivity", json=body)
+        assert response.status_code == status, response.text
+        return response.json()
+
+    fair = price(client, tickers)["fairCouponPct"]
+    for column in (None, "autocall_barrier_pct", "vol"):
+        grid = matrix("protection_barrier_pct", column)["grid"]
+        assert len(grid["rows"]) == 5 and all(len(line) == 5 for line in grid["cells"])
+        cell = grid["cells"][grid["rows"].index(grid["productRow"])][grid["columns"].index(grid["productColumn"])]
+        assert cell["fairPct"] == fair
+    assert grid["column"] == "vol" and grid["columns"] == [-4, -2, 0, 2, 4]
+    assert matrix("protection_barrier_pct", "vol") == matrix("protection_barrier_pct", "vol")
+    assert matrix("maturity_months", "maturity_months", status=422)["detail"][0]["field"] == "column"
+    assert matrix("coupon_barrier_pct", status=422, archetype="athena")["detail"][0]["field"] == "row"
+    assert matrix("protection_barrier_pct", "rate", status=422)["detail"][0]["loc"][-1] == "column"
+    assert matrix("protection_barrier_pct", status=422, maturityMonths=200)["detail"][0]["field"] == "maturityMonths"

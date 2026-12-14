@@ -5,23 +5,30 @@ historiques complets, les données de marché et le pricing de `structurer`. Les
 une à la fois, et gardées 24 h dans `on_demand_cache`.
 """
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable
-from datetime import date
+from dataclasses import dataclass, field
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import Field
 from pydantic.alias_generators import to_camel
 
-from app.basket_data import FRESH_FOR, BasketData, RiskFreeRate
-from app.basket import MAX_BASKET, MIN_COMMON_RETURNS
+from app.basket_data import FRESH_FOR, BasketData, BasketFacts, ProductMarket, RiskFreeRate
+from app.basket import MAX_BASKET, MIN_COMMON_RETURNS, BasketAnalysis
 from app.markets import Constituent
-from app.models import ApiModel, Provenance, ScreenerStock
+from app.models import ApiModel, PricePoint, Provenance, ScreenerStock
+from app.product_analytics import SensitivityGrid, sensitivity_grid
+from app.product_diagnosis import (
+    MONTE_CARLO_PATHS, BasketSummary, MonteCarloFigures, ProductProfile, WorstOfRisk, basket_summary,
+    monte_carlo_figures, product_profile, worst_of_risk,
+)
 from app.snapshot import build_snapshot
 from app.source_yahoo import download, normalize
 from app.structurer import (
-    BOUNDS, DEFAULTS, FIELD_LABELS, PER_YEAR, ProductParams, ProductTerms, _fair, autocall_barriers, cashflows,
-    observation_months, resolve_terms, simulate_paths, stats,
+    BOUNDS, DEFAULTS, FIELD_LABELS, PER_YEAR, SAMPLE, ProductParams, ProductStats, ProductTerms, _fair, autocall_barriers,
+    cashflows, observation_months, resolve_terms, simulate_blocks, simulate_paths, stats,
 )
 
 BUILDER_ARCHETYPES = ("autocall_phoenix", "athena")
@@ -73,6 +80,55 @@ class ProductPriceOut(ApiModel):
     no_fair_value: bool = False
     value_at_coupon_pct: float | None = None
     rate: RiskFreeRate | None = None
+    provenance: Provenance | None = None
+
+
+class ProductDiagnosisOut(ApiModel):
+    """Diagnostic du produit : panier, risques du worst-of (nuls sinon), indicateurs de la simulation de référence."""
+    underlyings: list[ProductUnderlyingOut]
+    terms: ProductTerms
+    error: str | None = None
+    profile: ProductProfile | None = None  # « Prudent », « Équilibré » ou « Agressif », et ses facteurs notés
+    basket: BasketSummary | None = None
+    risk_worst_of: WorstOfRisk | None = None
+    stats: ProductStats | None = None
+    rate: RiskFreeRate | None = None
+    provenance: Provenance | None = None
+
+
+class MonteCarloIn(ProductPriceIn):
+    paths: int = MONTE_CARLO_PATHS[1]
+
+
+ProductAxis = Literal["protection_barrier_pct", "coupon_barrier_pct", "autocall_barrier_pct", "autocall_step_down_pct",
+                      "maturity_months"]
+
+
+class SensitivityIn(ProductPriceIn):
+    """Matrice de sensibilité (spec product-sensitivity) : le paramètre cliqué en lignes, un axe au choix en colonnes."""
+    row: ProductAxis
+    column: Literal[ProductAxis, "vol"] = "maturity_months"
+
+
+class SensitivityOut(ApiModel):
+    error: str | None = None  # produit incalculable
+    grid: SensitivityGrid | None = None
+    provenance: Provenance | None = None
+
+
+class ReportIn(ProductPriceIn):
+    """Produit du rapport PDF, et nombre de trajectoires de la dernière simulation de Monte Carlo qui le concerne."""
+    paths: int | None = None
+
+
+class MonteCarloOut(ApiModel):
+    terms: ProductTerms
+    schedule: list[ScheduleRow]
+    error: str | None = None
+    paths: int
+    seconds: float | None = None  # durée du calcul
+    stats: ProductStats | None = None
+    figures: MonteCarloFigures | None = None
     provenance: Provenance | None = None
 
 
@@ -182,12 +238,13 @@ class ProductService:
 
     # --- Calcul ------------------------------------------------------------------------
 
-    def price(self, request: ProductPriceIn) -> ProductPriceOut:
+    def _context(self, request: ProductPriceIn) -> "_Context":
+        """Sous-jacents, conditions et données de marché d'un produit, ou la raison qui empêche de le calculer."""
         tickers = list(dict.fromkeys(t.strip().upper() for t in request.tickers if t.strip()))
         terms, _ = resolve_terms(request.params, max(1, len(tickers)))
         plan = schedule(terms)
         if not tickers:
-            return ProductPriceOut(underlyings=[], terms=terms, schedule=plan, error="aucun sous-jacent")
+            return _Context(tickers, terms, plan, [], error="aucun sous-jacent")
         outside, missing = self._prepare(tickers)
         universe_rows = self.data.stock_rows(tickers)
         rows = universe_rows | outside
@@ -215,8 +272,8 @@ class ProductService:
                     upside_pct=row.upside_pct if row else None))
             return out
 
-        def refused(reason: str) -> ProductPriceOut:
-            return ProductPriceOut(underlyings=underlyings(), terms=terms, schedule=plan, error=reason)
+        def refused(reason: str) -> _Context:
+            return _Context(tickers, terms, plan, underlyings(), error=reason)
 
         unavailable = [t for t in tickers if t in missing or t not in rows]
         if unavailable:
@@ -233,20 +290,126 @@ class ProductService:
         market = self.data.product_market(built, terms.maturity_months)
         if isinstance(market, str):
             return refused(market)
-        out = ProductPriceOut(
-            underlyings=underlyings({u.ticker: (u.initial_level, u.initial_date) for u in market.underlyings}),
-            terms=terms, schedule=plan, rate=market.rate, provenance=market.provenance)
-        key = f"{market.inputs.model_dump_json()}|{terms.model_dump_json()}"
+        return _Context(tickers, terms, plan,
+                        underlyings({u.ticker: (u.initial_level, u.initial_date) for u in market.underlyings}),
+                        built=built, market=market, rows=rows)
+
+    def _simulate(self, ctx: "_Context") -> dict:
+        """Simulation de référence (5 000 trajectoires, graine 42), gardée en mémoire pour le calcul et le diagnostic."""
+        inputs = ctx.market.inputs
+        key = f"{inputs.model_dump_json()}|{ctx.terms.model_dump_json()}"
         with self._memo_guard:
             if key in self._memo:
                 self._memo.move_to_end(key)
-                return out.model_copy(update=self._memo[key])
-        flows = cashflows(terms, simulate_paths(terms, market.inputs), market.inputs.rate)
-        result = stats(terms, flows, _fair(flows))
-        priced = {"fair_coupon_pct": result.fair_coupon_pct, "no_fair_value": result.no_fair_value,
-                  "value_at_coupon_pct": result.value_at_coupon_pct}
+                return self._memo[key]
+        sim = simulate_paths(ctx.terms, inputs, keep_assets=ctx.terms.basket_mode == "worst_of")
+        flows = cashflows(ctx.terms, sim, inputs.rate)
+        result = stats(ctx.terms, flows, _fair(flows))
+        entry = {"stats": result,
+                 "risk": worst_of_risk(ctx.terms, ctx.tickers, sim, flows, result.loss_probability),
+                 # Échantillon du rapport : niveau du panier en % aux observations vécues, comme celui du Monte Carlo.
+                 "sample": [(sim.levels[p, :flows.lived[p]] * 100).tolist() for p in range(min(SAMPLE, len(flows.lived)))]}
         with self._memo_guard:
-            self._memo[key] = priced
+            self._memo[key] = entry
             while len(self._memo) > MEMO_SIZE:
                 self._memo.popitem(last=False)
-        return out.model_copy(update=priced)
+        return entry
+
+    def price(self, request: ProductPriceIn) -> ProductPriceOut:
+        return self._price(self._context(request))
+
+    def _price(self, ctx: "_Context") -> ProductPriceOut:
+        out = ProductPriceOut(underlyings=ctx.underlyings, terms=ctx.terms, schedule=ctx.plan, error=ctx.error)
+        if ctx.error:
+            return out
+        result = self._simulate(ctx)["stats"]
+        return out.model_copy(update={
+            "rate": ctx.market.rate, "provenance": ctx.market.provenance, "fair_coupon_pct": result.fair_coupon_pct,
+            "no_fair_value": result.no_fair_value, "value_at_coupon_pct": result.value_at_coupon_pct})
+
+    def diagnosis(self, request: ProductPriceIn) -> ProductDiagnosisOut:
+        """Agrégats du panier, risques du worst-of et indicateurs du produit (spec product-diagnosis)."""
+        return self._diagnosis(self._context(request))
+
+    def _diagnosis(self, ctx: "_Context") -> ProductDiagnosisOut:
+        out = ProductDiagnosisOut(underlyings=ctx.underlyings, terms=ctx.terms, error=ctx.error)
+        if ctx.error:
+            return out
+        entry = self._simulate(ctx)
+        analysis = ctx.built.analysis
+        u = ctx.underlyings
+        basket = basket_summary([r.sector for r in u], [r.dividend_yield for r in u], [r.upside_pct for r in u],
+                                analysis.aggregates, analysis.correlation)
+        worst_of = ctx.terms.basket_mode == "worst_of" and len(ctx.tickers) > 1
+        profile = product_profile(basket.mean_vol252, basket.mean_correlation, entry["stats"].loss_probability, worst_of)
+        return out.model_copy(update={
+            "profile": profile, "basket": basket, "risk_worst_of": entry["risk"], "stats": entry["stats"], "rate": ctx.market.rate,
+            "provenance": ctx.market.provenance})
+
+    def monte_carlo(self, request: MonteCarloIn) -> MonteCarloOut:
+        """Simulation à la demande par blocs de 5 000 trajectoires (spec product-monte-carlo)."""
+        return self._monte_carlo(self._context(request), request.paths)
+
+    def _monte_carlo(self, ctx: "_Context", paths: int) -> MonteCarloOut:
+        out = MonteCarloOut(terms=ctx.terms, schedule=ctx.plan, error=ctx.error, paths=paths)
+        if ctx.error:
+            return out
+        started = time.perf_counter()
+        run = simulate_blocks(ctx.terms, ctx.market.inputs, paths)
+        result = stats(ctx.terms, run.flows, _fair(run.flows))
+        figures = monte_carlo_figures(run, observation_months(ctx.terms), result.reference_coupon_pct or 0.0)
+        return out.model_copy(update={
+            "stats": result, "figures": figures, "seconds": time.perf_counter() - started,
+            "provenance": ctx.market.provenance})
+
+    def sensitivity(self, request: SensitivityIn) -> SensitivityOut:
+        """Matrice de sensibilité sur les données et la simulation de référence du sous-onglet Produit ; axes vérifiés
+        par l'appelant."""
+        ctx = self._context(request)
+        if ctx.error:
+            return SensitivityOut(error=ctx.error)
+        lo, hi = BOUNDS["maturity_months"]
+        rates = self.data.product_rates(ctx.market.rate.currency, list(range(int(lo), int(hi) + 1)))
+        grid = sensitivity_grid(ctx.terms, ctx.market.inputs, rates, request.row, request.column)
+        return SensitivityOut(grid=grid, provenance=ctx.market.provenance)
+
+    def report_parts(self, request: ProductPriceIn, paths: int | None = None) -> "ReportParts":
+        """Chiffres du rapport PDF (spec product-report) : ceux du calcul, du diagnostic et, si `paths` est donné, du
+        Monte Carlo, sur un seul contexte et la même simulation de référence que l'écran."""
+        ctx = self._context(request)
+        series = {}
+        if not ctx.error:
+            for t in ctx.tickers:
+                found = self.data.long_series(t)
+                series[t] = found[1] if found else []
+        return ReportParts(price=self._price(ctx), diagnosis=self._diagnosis(ctx),
+                           monte_carlo=self._monte_carlo(ctx, paths) if paths and not ctx.error else None,
+                           generated_at=self.data.clock(), series=series, stocks=ctx.rows,
+                           analysis=ctx.built.analysis if ctx.built and not ctx.error else None,
+                           sample=self._simulate(ctx)["sample"] if not ctx.error else [])
+
+
+@dataclass
+class ReportParts:
+    price: ProductPriceOut
+    diagnosis: ProductDiagnosisOut
+    monte_carlo: MonteCarloOut | None
+    generated_at: datetime
+    # Pour les fiches par actif : clôtures quotidiennes, ligne du Screener (note des analystes) et analyse du panier
+    # (volatilités 30 jours et 1 an, matrice des corrélations).
+    series: dict[str, list[PricePoint]] = field(default_factory=dict)
+    stocks: dict[str, ScreenerStock] = field(default_factory=dict)
+    analysis: BasketAnalysis | None = None
+    sample: list[list[float]] = field(default_factory=list)  # trajectoires de la simulation de référence
+
+
+@dataclass
+class _Context:
+    tickers: list[str]
+    terms: ProductTerms
+    plan: list[ScheduleRow]
+    underlyings: list[ProductUnderlyingOut]
+    error: str | None = None
+    built: BasketFacts | None = None
+    market: ProductMarket | None = None
+    rows: dict[str, ScreenerStock] = field(default_factory=dict)

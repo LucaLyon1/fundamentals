@@ -26,6 +26,9 @@ if (-not (Test-Path (Join-Path $backend '.venv\Scripts\Activate.ps1'))) {
     Write-Error "Venv du backend introuvable : voir backend/README.md, section Installation."
     exit 1
 }
+# Rapport PDF de Structuration : Chromium sans interface (Playwright). Ne télécharge rien s'il est déjà là.
+& (Join-Path $backend '.venv\Scripts\python.exe') -m playwright install --only-shell chromium
+if ($LASTEXITCODE -ne 0) { Write-Warning "Chromium non installé : le sous-onglet Rapport ne pourra pas générer de PDF." }
 Open-Window 'API (8000)' $backend '.venv\Scripts\Activate.ps1; uvicorn app.main:app --reload'
 
 if (-not (Test-Path (Join-Path $frontend 'node_modules'))) {

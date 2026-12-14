@@ -34,6 +34,7 @@ function open(stored: Partial<ProductState> | null, price: (body: Sent) => Produ
   }
   window.history.replaceState(null, '', '/structuration')
   const sent: Sent[] = []
+  const matrices: string[] = []
   const fetchMock = mockApi({
     '/api/markets': MARKETS,
     '/api/products/config': PRODUCT_CONFIG,
@@ -43,12 +44,32 @@ function open(stored: Partial<ProductState> | null, price: (body: Sent) => Produ
       sent.push(body)
       return price(body)
     },
+    '/api/products/sensitivity': (_: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init!.body))
+      matrices.push(`${body.row} × ${body.column}`)
+      return sensitivity(body.row, body.column)
+    },
   })
   render(<App />)
-  return { fetchMock, sent }
+  return { fetchMock, sent, matrices }
 }
 
 const field = (label: string) => screen.getByLabelText(label)
+
+/** Matrice factice : protection 50 à 70 % en lignes ; case (0, 0) impossible, case du produit (60 %, 3 ans) à 8 %. */
+function sensitivity(row: string, column: string) {
+  const maturity = column === 'maturity_months'
+  return {
+    error: null, provenance: null,
+    grid: {
+      row, column, rows: [50, 55, 60, 65, 70], columns: maturity ? [12, 24, 36, 48, 60] : [90, 95, 100, 105, 110],
+      cells: [0, 1, 2, 3, 4].map((i) => [0, 1, 2, 3, 4].map((j) => (i + j === 0
+        ? { fairPct: null, lossProbability: null, reason: 'combinaison impossible : barrière de coupon au-dessus de la barrière de rappel' }
+        : { fairPct: 6 + i * 0.5 + j * 0.5, lossProbability: 10 + i, reason: null }))),
+      productRow: 60, productColumn: maturity ? 36 : 100,
+    },
+  }
+}
 const result = () => screen.getByRole('region', { name: 'Résultat' })
 /** Espaces typographiques de format.ts (fine, insécable) ramenées à des espaces simples. */
 const plain = (text: string | null) => (text ?? '').replace(/[\u00a0\u2009]/g, ' ')
@@ -257,5 +278,49 @@ describe('résultat', () => {
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['N°', 'Mois', 'Rappel'])
     expect(within(table).getAllByRole('row').slice(1).map((r) => plain(r.textContent))).toEqual(
       ['112100 %', '224100 %', '336Échéance · protection 60 % à maturité'])
+  })
+})
+
+describe('matrice de sensibilité', () => {
+  const icon = (name: string) => screen.getByRole('button', { name: `Sensibilité de ${name}` })
+
+  it('une icône par paramètre, sans barrière de coupon pour l’Athena, inactives sur saisie invalide', async () => {
+    // Scénarios « Athena » et « Produit incalculable ».
+    open({ underlyings: [pick('ASML.AS')] })
+    await within(await screen.findByRole('region', { name: 'Résultat' })).findByText(/par an/)
+    for (const name of ['maturité', 'barrière de rappel', 'dégressivité', 'barrière de coupon', 'barrière de protection']) {
+      expect(icon(name)).toBeEnabled()
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Athena' }))
+    expect(screen.queryByRole('button', { name: 'Sensibilité de barrière de coupon' })).toBeNull()
+    await userEvent.clear(field('Maturité'))
+    await userEvent.type(field('Maturité'), '200')
+    expect(icon('barrière de protection')).toBeDisabled()
+  })
+
+  it('protection × maturité, case du produit encadrée, autre axe, fermeture et focus rendu', async () => {
+    // Scénarios « Icône d'un champ », « Changer d'axe », « Combinaison impossible », « Survol d'une case », « Fermeture ».
+    const { matrices } = open({ underlyings: [pick('ASML.AS')] })
+    await within(await screen.findByRole('region', { name: 'Résultat' })).findByText(/par an/)
+    await userEvent.click(icon('barrière de protection'))
+    const dialog = screen.getByRole('dialog', { name: 'Sensibilité · Barrière de protection' })
+    await within(dialog).findByRole('table')
+    const cell = dialog.querySelector('td[aria-current="true"]')!
+    expect(plain(cell.textContent)).toBe('8,00 %perte 12 %')
+    expect(plain(cell.getAttribute('title'))).toBe('Barrière de protection 60 % · 3 ans : coupon au pair 8,00 % par an, perte en capital 12 %')
+    expect(within(dialog).getAllByRole('columnheader').map((h) => plain(h.textContent)))
+      .toEqual(['Barrière de protection', '1 an', '2 ans', '3 ans', '4 ans', '5 ans'])
+    const impossible = within(dialog).getAllByRole('row')[1].querySelector('td')!
+    expect(impossible.textContent).toBe('—')
+    expect(impossible.getAttribute('title')).toMatch(/^combinaison impossible/)
+    const axis = within(dialog).getByLabelText('Axe des colonnes')
+    expect(within(axis).getAllByRole('option').map((o) => o.textContent))
+      .toEqual(['Barrière de coupon', 'Barrière de rappel', 'Dégressivité', 'Maturité', 'Volatilité'])
+    await userEvent.selectOptions(axis, 'autocall_barrier_pct')
+    await within(dialog).findByRole('columnheader', { name: /110/ })
+    expect(matrices).toEqual(['protection_barrier_pct × maturity_months', 'protection_barrier_pct × autocall_barrier_pct'])
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Fermer' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(icon('barrière de protection')).toHaveFocus()
   })
 })

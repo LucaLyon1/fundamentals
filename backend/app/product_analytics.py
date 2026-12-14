@@ -125,20 +125,83 @@ def _row_param(terms: ProductTerms) -> Literal["protection_barrier_pct", "capita
 
 def pricing_grid(terms: ProductTerms, market: MarketInputs, rates: dict[int, float], paths: int = PATHS) -> PricingGrid:
     param = _row_param(terms)
-    center = getattr(terms, param)
-    rows = grid_axis(center, GRID_ROW_STEP, *BOUNDS[param])
-    maturities = [int(m) for m in grid_axis(terms.maturity_months, GRID_MONTH_STEP, *BOUNDS["maturity_months"])]
-    sims = paths_by_maturity(terms, market, rates, maturities, paths)
+    g = sensitivity_grid(terms, market, rates, param, "maturity_months", paths)
+    cells = [[GridCell(fair_pct=c.fair_pct, loss_probability=c.loss_probability or 0.0) for c in line] for line in g.cells]
+    return PricingGrid(measure=_measure(terms), row_param=param, rows=g.rows, maturities=[int(m) for m in g.columns],
+                       cells=cells, product_row=g.product_row, product_maturity=terms.maturity_months)
+
+
+# --- Matrice de sensibilité (spec product-sensitivity) --------------------------------------------
+
+GridAxis = Literal["protection_barrier_pct", "coupon_barrier_pct", "autocall_barrier_pct", "autocall_step_down_pct",
+                   "maturity_months", "capital_protection_floor_pct", "vol"]
+AXIS_STEPS = {"protection_barrier_pct": 5.0, "coupon_barrier_pct": 5.0, "autocall_barrier_pct": 5.0,
+              "autocall_step_down_pct": 1.0, "maturity_months": 12.0, "capital_protection_floor_pct": 5.0}
+VOL_SHIFTS = [-4.0, -2.0, 0.0, 2.0, 4.0]  # points de volatilité, sur tous les sous-jacents à la fois
+IMPOSSIBLE_COUPON_BARRIER = "combinaison impossible : barrière de coupon au-dessus de la barrière de rappel"
+
+
+class SensitivityCell(ApiModel):
+    fair_pct: float | None = None  # coupon (ou participation) au pair ; nul sans valeur positive ou si impossible
+    loss_probability: float | None = None
+    reason: str | None = None  # motif d'une combinaison impossible
+
+
+class SensitivityGrid(ApiModel):
+    """Coupon au pair et probabilité de perte : lignes × colonnes, deux axes au choix."""
+    row: GridAxis
+    column: GridAxis
+    rows: list[float]
+    columns: list[float]  # décalages en points pour la volatilité
+    cells: list[list[SensitivityCell]]  # une liste par ligne, une cellule par colonne
+    product_row: float
+    product_column: float
+
+
+def _axis_values(terms: ProductTerms, axis: GridAxis) -> list[float]:
+    if axis == "vol":
+        return VOL_SHIFTS
+    return grid_axis(_axis_value(terms, axis), AXIS_STEPS[axis], *BOUNDS[axis])
+
+
+def _axis_value(terms: ProductTerms, axis: GridAxis) -> float:
+    return 0.0 if axis == "vol" else float(getattr(terms, axis) or 0.0)
+
+
+def sensitivity_grid(terms: ProductTerms, market: MarketInputs, rates: dict[int, float], row: GridAxis,
+                     column: GridAxis, paths: int = PATHS) -> SensitivityGrid:
+    """Mêmes tirages pour toutes les cases ; la case du produit égale la term sheet au bit près. Une maturité en axe
+    prend le taux de chaque maturité ; sinon, le taux du produit."""
+    rows, columns = _axis_values(terms, row), _axis_values(terms, column)
+    by_maturity = "maturity_months" in (row, column)
+    maturities = sorted({int(m) for m in (rows if row == "maturity_months" else columns)}) if by_maturity \
+        else [terms.maturity_months]
+    shifts = rows if row == "vol" else columns if column == "vol" else [0.0]
+    sims: dict[tuple[float, int], Paths] = {}
+    for shift in shifts:
+        shifted = market if shift == 0 else _bumped(market, vols=[max(v + shift / 100, MIN_VOL) for v in market.vols])
+        if by_maturity:
+            for m, sim in paths_by_maturity(terms, shifted, rates, maturities, paths).items():
+                sims[(shift, m)] = sim
+        else:
+            sims[(shift, terms.maturity_months)] = simulate_paths(terms, shifted, paths=paths)
     cells = []
-    for row in rows:
+    for r in rows:
         line = []
-        for m in maturities:
-            cell_terms = terms.model_copy(update={param: row, "maturity_months": m})
-            flows = _flows(cell_terms, sims[m], rates[m])
-            line.append(GridCell(fair_pct=_positive(_fair(flows)), loss_probability=_loss(flows)))
+        for c in columns:
+            update = {axis: (int(v) if axis == "maturity_months" else v)
+                      for axis, v in ((row, r), (column, c)) if axis != "vol"}
+            t = terms.model_copy(update=update)
+            shift = r if row == "vol" else c if column == "vol" else 0.0
+            if t.coupon_barrier_pct is not None and t.autocall_barrier_pct is not None \
+                    and t.coupon_barrier_pct > t.autocall_barrier_pct:
+                line.append(SensitivityCell(reason=IMPOSSIBLE_COUPON_BARRIER))
+                continue
+            flows = _flows(t, sims[(shift, t.maturity_months)], rates[t.maturity_months] if by_maturity else market.rate)
+            line.append(SensitivityCell(fair_pct=_positive(_fair(flows)), loss_probability=_loss(flows)))
         cells.append(line)
-    return PricingGrid(measure=_measure(terms), row_param=param, rows=rows, maturities=maturities, cells=cells,
-                       product_row=center, product_maturity=terms.maturity_months)
+    return SensitivityGrid(row=row, column=column, rows=rows, columns=columns, cells=cells,
+                           product_row=_axis_value(terms, row), product_column=_axis_value(terms, column))
 
 
 # --- Solveur -------------------------------------------------------------------------------------

@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>
+  /* Mise en page provisoire (spec product-report) : fond blanc, une police sans empattement, filets fins, sans logo.
+     Les couleurs ne servent que dans les graphiques ; tout reste lisible en niveaux de gris. */
+  @page { size: A4 portrait; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: #1a1a1a; font: 9.5pt/1.45 Arial, Helvetica, sans-serif; }
+  header { margin-bottom: 6mm; padding-bottom: 4mm; border-bottom: 1.5px solid #1a1a1a; }
+  h1 { margin: 0 0 2mm; font-size: 17pt; line-height: 1.25; }
+  .dates { margin: 0; color: #444; }
+  h2 { margin: 0 0 3mm; font-size: 12pt; }
+  section { margin-bottom: 5mm; break-inside: avoid; }
+  section.flows { break-inside: auto; }
+  section.flows h2, section.flows .lead { break-after: avoid; }
+  table { width: 100%; border-collapse: collapse; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  th, td { padding: 1.6mm 2mm 1.6mm 0; border-bottom: 0.5pt solid #bbb; text-align: left; vertical-align: top; }
+  thead th { border-bottom: 1pt solid #1a1a1a; color: #333; font-size: 8pt; font-weight: 700; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tfoot th, tfoot td { font-weight: 700; }
+  tfoot tr:first-child > * { border-top: 1pt solid #1a1a1a; }
+  .terms th { width: 24%; font-weight: 400; color: #444; }
+  .terms td { width: 26%; padding-right: 4mm; }
+  .figures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm 6mm; margin: 0 0 4mm; }
+  .figures div { margin: 0; }
+  .figures dt { color: #444; font-size: 8pt; }
+  .figures dd { margin: 0; font-size: 11pt; font-weight: 700; }
+  .lead { margin: 0 0 3mm; font-size: 11pt; }
+  .lead strong { font-size: 13pt; }
+  .note { margin: 2mm 0 0; color: #444; font-size: 8pt; }
+  .note.above { margin: 0 0 2mm; break-after: avoid; }
+  .maturity td { font-weight: 700; }
+  .ticker { color: #444; font-size: 8pt; }
+  .chart { display: block; width: 100%; height: auto; }
+  .chart .grid { stroke: #d0d0d0; stroke-width: 0.6; }
+  .chart .tick, .chart .axis-label, .chart .barrier-label { fill: #444; font-size: 10px; }
+  .chart .barrier { stroke: #444; stroke-width: 1; stroke-dasharray: 4 3; }
+  .chart .payoff { fill: none; stroke: #1b4f8f; stroke-width: 2; stroke-linejoin: round; }
+  .chart .payoff-touched { fill: none; stroke: #b3402e; stroke-width: 1.5; stroke-dasharray: 5 3; }
+  /* Bleu foncé et rouge clair : des gris différents à l'impression en noir et blanc. */
+  .chart .bar { fill: #1b4f8f; }
+  .chart .bar.is-loss { fill: #cf6a55; }
+  .legend { margin: 1mm 0 0; color: #444; font-size: 8pt; }
+  /* Parties sur leur page ; fiches par actif en grille de deux, jamais coupées. */
+  .part { break-before: page; }
+  #details-par-actif { break-inside: auto; }  /* plusieurs fiches : la partie peut courir sur deux pages */
+  .part-title { margin: 0 0 5mm; padding-bottom: 2mm; border-bottom: 1pt solid #1a1a1a; font-size: 14pt; }
+  h3 { margin: 5mm 0 3mm; font-size: 11pt; }
+  .tone-good { color: #1e7a3c; }
+  .tone-neutral { color: #8a6100; }
+  .tone-bad { color: #b3261e; }
+  .assets { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+  .asset { break-inside: avoid; padding: 3.5mm 4mm; border: 0.5pt solid #bbb; border-radius: 2mm; background: #f6f6f4; }
+  .asset p { margin: 0; }
+  .asset-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 3mm; }
+  .asset-name { font-size: 11pt; font-weight: 700; }
+  .asset-price { font-size: 15pt; font-weight: 700; white-space: nowrap; }
+  .asset-price span { margin-left: 1mm; color: #444; font-size: 8pt; font-weight: 400; }
+  .tags { margin: 1.5mm 0 2mm !important; display: flex; flex-wrap: wrap; gap: 1.5mm; align-items: center; }
+  .tag { padding: 0.4mm 2mm; border-radius: 1mm; background: #e4e2dc; font-size: 7.5pt; }
+  .tag-note { color: #666; font-size: 7.5pt; }
+  .range-block { margin-bottom: 1.5mm; }
+  .range-label { color: #444; font-size: 7pt; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+  .range { position: relative; height: 1.6mm; margin: 0.6mm 0 0.6mm; border-radius: 1mm;
+    background: linear-gradient(to right, #e8b4ad 0 33.33%, #ecd7a2 33.33% 66.67%, #b5d6bd 66.67% 100%); }
+  .range .dot { position: absolute; top: 50%; width: 3mm; height: 3mm; border: 0.6mm solid #fff; border-radius: 50%;
+    transform: translate(-50%, -50%); }
+  .range .dot.tone-good { background: #1e7a3c; }
+  .range .dot.tone-neutral { background: #8a6100; }
+  .range .dot.tone-bad { background: #b3261e; }
+  .range-values { display: flex; justify-content: space-between; color: #555; font-size: 7pt; }
+  .range-last { position: relative; height: 3.2mm; font-size: 7.5pt; font-weight: 700; }
+  .range-last span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 1.5mm; margin: 1mm 0 2mm !important; }
+  .chip { padding: 0.5mm 2mm; border-left: 0.8mm solid currentColor; border-radius: 0.8mm; background: #fff; font-size: 7.5pt; }
+  .asset-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1mm; margin: 0; padding-top: 2mm;
+    border-top: 0.5pt solid #ccc; text-align: center; }
+  .asset-stats div { margin: 0; }
+  .asset-stats dt { color: #444; font-size: 6.5pt; text-transform: uppercase; }
+  .asset-stats dd { margin: 0.5mm 0 0; font-size: 10pt; font-weight: 700; }
+  .asset-stats .stat-note { margin: 0; color: #555; font-size: 6.5pt; font-weight: 400; }
+  .asset-dividend { margin-top: 1.5mm !important; color: #444; font-size: 8pt; text-align: center; }
+  .correlation { break-inside: avoid; }
+  /* Carte de chaleur : triangle inférieur, chaque case teintée de la zone de sa note (tons de la fourchette). */
+  .heatmap { width: auto; border-collapse: separate; border-spacing: 0.6mm; }
+  .heatmap th, .heatmap td { padding: 1.6mm 2.5mm; border: none; font-size: 8.5pt; }
+  .heatmap thead th { font-size: 7.5pt; }
+  .heatmap tbody th { color: #333; font-size: 7.5pt; font-weight: 700; }
+  .heatmap td { min-width: 16mm; border-radius: 1mm; font-weight: 700; text-align: center; }
+  .heatmap td.empty { background: none; }
+  .tone-border-good { border-color: #1e7a3c; }
+  .tone-border-neutral { border-color: #8a6100; }
+  .tone-border-bad { border-color: #b3261e; }
+  .reading { display: flex; justify-content: space-between; gap: 4mm; margin: 3mm 0 0; padding: 2.5mm 4mm;
+    border-width: 0.5pt; border-style: solid; border-radius: 2mm; }
+  /* Résultats simulés : cartes du rendu des fiches par actif, barre en pied ; tons et rouge de protection partagés. */
+  .finding { margin: 0 0 4mm; font-size: 11pt; }
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; }
+  .card { display: flex; flex-direction: column; padding: 3mm 3.5mm; border: 0.5pt solid #bbb; border-radius: 2mm;
+    background: #f6f6f4; break-inside: avoid; }
+  .card p { margin: 0; }
+  .card-label { color: #444; font-size: 6.5pt; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+  .card-value { margin-top: 1mm !important; font-size: 13pt; font-weight: 700; white-space: nowrap; }
+  .card-note { margin-top: 0.5mm !important; color: #555; font-size: 7pt; }
+  .meter { position: relative; height: 1.6mm; margin-top: auto; border-radius: 1mm; background: #e4e2dc; }
+  .card .meter { margin-top: 2.5mm; }
+  .meter .fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 1mm; background: #8a8a8a; }
+  .bg-good { background: #1e7a3c !important; }
+  .bg-neutral { background: #8a6100 !important; }
+  .bg-bad { background: #b3261e !important; }
+  .meter.split { display: flex; gap: 0.5mm; background: none; }
+  .meter.split span { border-radius: 1mm; }
+  .meter.split .is-recall { background: #1b4f8f; }
+  .meter.split .is-maturity { flex: 1; background: #bdbdbd; }
+  .meter.range .band { position: absolute; top: 0; bottom: 0; border-radius: 1mm;
+    background: linear-gradient(to right, #e8b4ad, #b5d6bd); }
+  .meter.range .nominal { position: absolute; top: -0.8mm; bottom: -0.8mm; width: 0.3mm; background: #1a1a1a; }
+  .meter.range .median { position: absolute; top: 50%; width: 2.6mm; height: 2.6mm; border: 0.5mm solid #fff;
+    border-radius: 50%; background: #1a1a1a; transform: translate(-50%, -50%); }
+  .paths { margin-top: 5mm; break-inside: avoid; }
+  .paths h3 { margin-top: 0; }
+  .chart .path { fill: none; stroke-width: 0.8; stroke-opacity: 0.55; stroke-linejoin: round; }
+  .chart .path-recalled { stroke: #1e7a3c; }
+  .chart .path-protected { stroke: #8a6100; }
+  .chart .path-loss { stroke: #b3261e; }
+  .chart .limit { fill: none; stroke-width: 1.4; }
+  .chart .limit-call { stroke: #1a1a1a; }
+  .chart .limit-coupon { stroke: #1a1a1a; stroke-dasharray: 5 3; }
+  .chart .limit-protection { stroke: #b3261e; }
+  .chart .limit-label { fill: #1a1a1a; font-size: 9.5px; font-weight: 700; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+  .chart .limit-label-protection { fill: #b3261e; }
+  .outcomes { display: flex; flex-wrap: wrap; gap: 1.5mm 5mm; margin: 1.5mm 0 0; font-size: 8pt; }
+  .outcome { display: inline-flex; align-items: center; gap: 1.5mm; }
+  .swatch { display: inline-block; width: 3mm; height: 1.2mm; border-radius: 0.5mm; }
+  /* Diagnostic du panier : cartes des Résultats simulés ; barre de score en segments, facteurs en trois zones teintées
+     des tons de la fourchette des fiches, point dans le ton de la note. */
+  #diagnostic .cards + .cards, #diagnostic .rule + .cards { margin-top: 3mm; }
+  .note.rule { margin: 2mm 0 0; }
+  .score { display: flex; gap: 0.6mm; height: 1.6mm; margin-top: auto; padding-top: 2.5mm; box-sizing: content-box; }
+  .score span { flex: 1; border-radius: 0.5mm; background: #e4e2dc; }
+  .gauge { position: relative; height: 1.6mm; margin-top: 2.5mm; }
+  .gauge .zone { position: absolute; top: 0; bottom: 0; }
+  .gauge .zone:first-child { border-radius: 1mm 0 0 1mm; }
+  .gauge .zone:nth-child(3) { border-radius: 0 1mm 1mm 0; }
+  .zone-good { background: #b5d6bd; }
+  .zone-neutral { background: #ecd7a2; }
+  .zone-bad { background: #e8b4ad; }
+  .gauge .dot { position: absolute; top: 50%; width: 3mm; height: 3mm; border: 0.6mm solid #fff; border-radius: 50%;
+    transform: translate(-50%, -50%); }
+  /* Échéancier : rappel en bleu foncé, coupon en orange, échéance évidée ; même graphique que le Diagnostic. */
+  .schedule-chart { margin-bottom: 3mm; break-inside: avoid; }
+  .schedule-chart .outcomes { margin: 0 0 1mm; }
+  .schedule-chart .swatch { width: 2.5mm; height: 2.5mm; }
+  .chart .sched-recall { fill: #1b4f8f; }
+  .chart .sched-recall.is-maturity { fill: #1b4f8f; fill-opacity: 0.15; stroke: #1b4f8f; stroke-width: 1.2; }
+  .chart .sched-coupon { fill: #d68a2e; }
+  .chart .baseline { stroke: #888; stroke-width: 0.8; }
+  .chart .value-label { fill: #1a1a1a; font-size: 10px; font-weight: 700; }
+  .swatch.is-recall { background: #1b4f8f; }
+  .swatch.is-coupon { background: #d68a2e; }
+  .swatch.is-maturity { border: 0.3mm solid #1b4f8f; background: #dfe6ef; }
+  footer { margin-top: 8mm; padding-top: 3mm; border-top: 0.5pt solid #bbb; color: #444; font-size: 8pt; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{ title }}</h1>
+  <p class="dates">Généré le {{ generated | long_date }}{% if data_date %} · Données au {{ data_date | long_date }}{% endif %}</p>
+</header>
+
+<section id="caracteristiques">
+  <h2>Caractéristiques du produit</h2>
+  <table class="terms">
+    <tbody>
+    {# Deux paires par ligne : la page de tête garde le diagnostic et le risque worst-of. #}
+    {% for pair in characteristics | batch(2) %}
+      <tr>{% for label, value in pair %}<th scope="row">{{ label }}</th><td>{{ value }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section id="diagnostic">
+  <h2>Diagnostic du panier</h2>
+  {% if profile_cards %}
+  {% set pc = profile_cards %}
+  <div class="cards">
+    <div class="card">
+      <p class="card-label">Profil du produit</p>
+      <p class="card-value tone-{{ pc.tone }}">{{ pc.label }}</p>
+      <p class="card-note">{{ pc.score }} point{{ 's' if pc.score > 1 }} sur {{ pc.max }}</p>
+      <div class="score">{% for i in range(pc.max) %}<span{% if i < pc.score %} class="bg-{{ pc.tone }}"{% endif %}></span>{% endfor %}</div>
+    </div>
+    {% for f in pc.factors %}
+    <div class="card">
+      <p class="card-label">{{ f.label }}</p>
+      <p class="card-value tone-{{ f.tone }}">{{ f.value }}</p>
+      <p class="card-note tone-{{ f.tone }}">{{ f.word }}</p>
+      <div class="gauge">
+        <span class="zone zone-{{ f.zones[0] }}" style="left: 0; width: {{ '%.1f' | format(f.cuts[0]) }}%"></span>
+        <span class="zone zone-{{ f.zones[1] }}" style="left: {{ '%.1f' | format(f.cuts[0]) }}%; width: {{ '%.1f' | format(f.cuts[1] - f.cuts[0]) }}%"></span>
+        <span class="zone zone-{{ f.zones[2] }}" style="left: {{ '%.1f' | format(f.cuts[1]) }}%; width: {{ '%.1f' | format(100 - f.cuts[1]) }}%"></span>
+        <span class="dot bg-{{ f.tone }}" style="left: {{ '%.1f' | format(f.at) }}%"></span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="note rule">Chaque facteur compte 0 (faible), 1 (modéré) ou 2 (élevé) : 0 ou 1 point, Prudent ; 2 ou 3, Équilibré ; 4 et plus, Agressif ; une perte en capital de plus de 25 % rend toujours le produit Agressif. Volatilité : faible sous 25 %, élevée au-dessus de 35 % ; corrélation (worst-of) : risque faible à 0,6 ou plus, élevé sous 0,3 ; perte en capital : faible sous 10 %, élevée au-dessus de 25 %.</p>
+  {% endif %}
+  <div class="cards">
+  {% for c in basket_cards %}
+    <div class="card">
+      <p class="card-label">{{ c.label }}</p>
+      <p class="card-value{% if c.tone %} tone-{{ c.tone }}{% endif %}">{{ c.value }}</p>
+      <p class="card-note">{{ c.note }}</p>
+    </div>
+  {% endfor %}
+  </div>
+  <p class="note">
+    {{ basket.sectors | length }} secteur{{ 's' if basket.sectors | length > 1 }}{% if basket.sectors %} : {{ basket.sectors | join(', ') }}{% endif %}.
+  </p>
+</section>
+
+{% if risk %}
+<section id="risque-worst-of">
+  <h2>Risque worst-of</h2>
+  <table>
+    <thead>
+      <tr><th>Société</th><th class="n">Sous la protection</th><th class="n">La moins performante</th></tr>
+    </thead>
+    <tbody>
+    {% for a in risk.assets %}
+      <tr><td>{{ names.get(a.ticker, a.ticker) }}</td><td class="n">{{ a.below_protection_probability | pct(1) }}</td><td class="n">{{ a.worst_probability | pct(1) }}</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr><th scope="row">Risque moyen des valeurs</th><td class="n">{{ risk.mean_risk | pct(1) }}</td><td></td></tr>
+      <tr><th scope="row">La moins performante sous la protection</th><td class="n">{{ risk.worst_below_protection_probability | pct(1) }}</td><td></td></tr>
+      <tr><th scope="row">Perte en capital du produit</th><td class="n">{{ risk.loss_probability | pct(1) }}</td><td></td></tr>
+    </tfoot>
+  </table>
+  <p class="note">Probabilités simulées. Sous la protection : performance de la valeur à l’échéance sous {{ risk.protection_barrier_pct | level }}, que le produit ait été rappelé ou non. La moins performante : à la fin de vie du produit, rappel ou échéance.</p>
+</section>
+{% endif %}
+
+{# Détails par actif et corrélation : une partie sur sa page, une fiche par sous-jacent (spec product-report). #}
+<section id="details-par-actif" class="part">
+  <h2 class="part-title">Détails par actif &amp; corrélation</h2>
+  <div class="assets">
+  {% for a in assets %}
+    <article class="asset">
+      <div class="asset-head">
+        <div>
+          <p class="asset-name">{{ a.u.name }}</p>
+          <p class="ticker">{{ a.u.ticker }}</p>
+        </div>
+        <p class="asset-price">{{ a.u.initial_level | num(2) }}<span>{{ a.u.currency or '' }}</span></p>
+      </div>
+      <p class="tags">
+        {% if a.u.sector %}<span class="tag">{{ a.u.sector }}</span>{% endif %}
+        {% if a.u.market %}<span class="tag">{{ markets.get(a.u.market, a.u.market) }}</span>{% endif %}
+        {% if a.u.initial_date %}<span class="tag-note">clôture du {{ a.u.initial_date | long_date }}</span>{% endif %}
+      </p>
+      {% for label, r in (('52 semaines', a.range52), ('4 semaines', a.range4)) %}
+      {% if r %}
+      <div class="range-block">
+        <p class="range-label">{{ label }}</p>
+        <p class="range-last"><span style="left: {{ '%.1f' | format([[r.at, 8] | max, 92] | min) }}%">{{ r.last | num(2) }}</span></p>
+        <div class="range"><span class="dot tone-{{ r.tone }}" style="left: {{ '%.1f' | format(r.at) }}%"></span></div>
+        <p class="range-values"><span>{{ r.low | num(2) }}</span><span>{{ r.high | num(2) }}</span></p>
+      </div>
+      {% endif %}
+      {% endfor %}
+      {% if a.averages %}
+      <p class="chips">
+        {% for m in a.averages %}
+        <span class="chip tone-{{ 'bad' if m.below else 'good' }}">{{ 'Sous' if m.below else 'Sur' }} MM{{ m.window }} · {{ m.value | num(2) }}</span>
+        {% endfor %}
+      </p>
+      {% endif %}
+      <dl class="asset-stats">
+        <div><dt>Vol. 30 j</dt><dd class="tone-{{ a.vol30_tone }}">{{ a.vol30 | pct(1) }}</dd></div>
+        <div><dt>Vol. 1 an</dt><dd class="tone-{{ a.vol252_tone }}">{{ a.u.vol252 | pct(1) }}</dd></div>
+        <div><dt>PEG</dt><dd class="tone-{{ a.peg_tone }}">{{ a.u.peg | num(2) }}</dd></div>
+        <div><dt>Analystes</dt><dd class="tone-{{ a.analyst[1] if a.analyst else 'none' }}">{{ a.analyst_score | num(2) }}</dd>{% if a.analyst %}<dd class="stat-note">{{ a.analyst[0] }}</dd>{% endif %}</div>
+        <div><dt>Potentiel</dt><dd class="tone-{{ a.upside_tone }}">{{ a.u.upside_pct | pct(1, True) }}</dd></div>
+      </dl>
+      <p class="asset-dividend">Dividende : <strong>{{ a.u.dividend_yield | pct(1) }}</strong></p>
+    </article>
+  {% endfor %}
+  </div>
+  <p class="note">Fourchettes sur les clôtures quotidiennes ; le point marque le dernier cours, dans le tiers bas, médian ou haut. Sous ou sur MM20, MM50 : cours sous ou au-dessus de ses moyennes mobiles sur 20 et 50 séances. Analystes : note moyenne, de 1 (achat fort) à 5 (vente forte).</p>
+
+  {% if correlation %}
+  <div class="correlation">
+    <h3>Corrélation</h3>
+    <table class="heatmap">
+      <thead><tr><th></th>{% for t in correlation.columns %}<th class="n">{{ t }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for r in correlation.rows %}
+        <tr><th scope="row">{{ r.ticker }}</th>
+        {% for c in r.cells %}<td class="n{% if c %} zone-{{ c.tone }}{% endif %}">{{ c.value | num(2) if c else '—' }}</td>{% endfor %}
+        {% for _ in range(correlation.columns | length - r.cells | length) %}<td class="empty"></td>{% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if correlation.mean is not none %}
+    <p class="reading tone-border-{{ correlation.tone }}"><span>{{ correlation.reading }}</span><strong class="tone-{{ correlation.tone }}">Moyenne : {{ correlation.mean | num(2) }}</strong></p>
+    {% endif %}
+    <p class="note">Corrélation sur {{ method }}, {{ basket.correlation_window }} : faible sous 0,3, forte à 0,6 et plus{% if worst_of %} ; en rouge, faible (risque pour un worst-of), en vert, forte{% else %} ; en vert, faible (diversification), en rouge, forte{% endif %}.</p>
+  </div>
+  {% endif %}
+</section>
+
+<section id="resultats" class="part">
+  <h2 class="part-title">Résultats simulés</h2>
+  {% if finding %}<p class="finding">{{ finding }}</p>{% endif %}
+  <div class="cards">
+  {% for c in cards %}
+    <div class="card">
+      <p class="card-label">{{ c.label }}</p>
+      <p class="card-value{% if c.tone %} tone-{{ c.tone }}{% endif %}">{{ c.value }}</p>
+      <p class="card-note{% if c.tone %} tone-{{ c.tone }}{% endif %}">{{ c.note }}</p>
+      {% if c.bar and c.bar.split is defined %}
+      <div class="meter split"><span class="is-recall" style="width: {{ '%.1f' | format(c.bar.split) }}%"></span><span class="is-maturity"></span></div>
+      {% elif c.bar and c.bar.range is defined %}
+      <div class="meter range">
+        <span class="band" style="left: {{ '%.1f' | format(c.bar.range[0]) }}%; width: {{ '%.1f' | format(c.bar.range[2] - c.bar.range[0]) }}%"></span>
+        <span class="nominal" style="left: 50%"></span>
+        <span class="median" style="left: {{ '%.1f' | format(c.bar.range[1]) }}%"></span>
+      </div>
+      {% elif c.bar %}
+      <div class="meter"><span class="fill{% if c.tone %} bg-{{ c.tone }}{% endif %}" style="width: {{ '%.1f' | format([[c.bar.fill, 0] | max, 100] | min) }}%"></span></div>
+      {% endif %}
+    </div>
+  {% endfor %}
+  </div>
+  <p class="note">Simulation de référence : 5 000 trajectoires, au coupon {{ 'saisi' if user_coupon else 'au pair' }}. Rappel probable à 70 % et plus, incertain de 40 à 70 % ; perte en capital faible sous 10 %, élevée au-dessus de 25 %. Total remboursé : plage de P10 à P90 sur 0 à 200 % du nominal, point à la médiane, trait au nominal.</p>
+  {% if paths_chart %}
+  <div class="paths">
+    <h3>Trajectoires simulées du panier</h3>
+    {{ paths_chart }}
+    <p class="outcomes">
+    {% for o in outcomes %}<span class="outcome"><span class="swatch bg-{{ o.tone }}"></span>{{ o.count }} {{ o.label }}</span>{% endfor %}
+    </p>
+    <p class="legend">{{ sample_size }} premières trajectoires de la simulation de référence, niveau du {{ 'moins performant' if worst_of else 'panier' }} en % du niveau initial à chaque observation, arrêtées à leur rappel. Barrière de rappel en trait plein, de coupon en tirets, de protection en rouge.</p>
+  </div>
+  {% endif %}
+</section>
+
+{# Un échéancier court reste sur une page ; un long (plus de 24 lignes) continue, en-tête répété. #}
+<section id="echeancier"{% if stats.observations | length > 24 %} class="flows"{% endif %}>
+  <h2>Échéancier</h2>
+  <div class="schedule-chart">
+    <p class="outcomes">
+      <span class="outcome"><span class="swatch is-recall"></span>Rappel à la date</span>
+      <span class="outcome"><span class="swatch is-coupon"></span>Coupon versé</span>
+      <span class="outcome"><span class="swatch is-maturity"></span>Arrivée à l’échéance</span>
+    </p>
+    {{ schedule_chart }}
+  </div>
+  <p class="note above">À l’échéance, la probabilité de rappel est celle d’y arriver.</p>
+  <table>
+    <thead>
+      <tr>
+        <th class="n">N°</th><th class="n">Mois</th><th class="n">Barrière de rappel</th>
+        {% if phoenix %}<th class="n">Barrière de coupon</th>{% endif %}
+        <th class="n">Probabilité de rappel</th><th class="n">Probabilité de coupon</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for r in stats.observations %}
+      <tr{% if r.maturity %} class="maturity"{% endif %}>
+        <td class="n">{{ r.index }}</td><td class="n">{{ r.month }}</td>
+        {% if r.maturity %}
+        <td class="n" colspan="{{ 2 if phoenix else 1 }}">Échéance</td>
+        {% else %}
+        <td class="n">{{ r.autocall_barrier_pct | level }}</td>
+        {% if phoenix %}<td class="n">{{ r.coupon_barrier_pct | level }}</td>{% endif %}
+        {% endif %}
+        <td class="n">{{ r.recall_probability | pct(1) }}</td><td class="n">{{ r.coupon_probability | pct(1) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section id="profil-de-remboursement">
+  <h2>Profil de remboursement à l’échéance</h2>
+  {{ payoff_chart }}
+  <p class="legend">Remboursement à l’échéance, dernier coupon compris, en % du nominal, selon la performance finale du panier, sans rappel anticipé ni coupons mémorisés.</p>
+</section>
+
+{% if mc %}
+<section id="monte-carlo">
+  <h2>Monte Carlo</h2>
+  <p class="lead">Simulation sur <strong>{{ mc.paths | num(0) }} trajectoires</strong></p>
+  <dl class="figures">
+    <div><dt>Coupon au pair</dt><dd>{{ mc.stats.fair_coupon_pct | pct(2) }} par an</dd></div>
+    <div><dt>Durée de vie espérée</dt><dd>{{ mc.stats.expected_life_years | life }}</dd></div>
+    <div><dt>Perte en capital</dt><dd>{{ mc.stats.loss_probability | pct(1) }}</dd></div>
+    <div><dt>Total remboursé sous le nominal</dt><dd>{{ mc.figures.below_nominal_probability | pct(1) }}</dd></div>
+  </dl>
+  {{ histogram_chart }}
+  <p class="legend">Distribution du total remboursé (coupons compris), en % du nominal ; en rouge, les classes sous le nominal.</p>
+</section>
+{% endif %}
+
+<footer id="avertissement">{{ disclaimer }}</footer>
+</body>
+</html>

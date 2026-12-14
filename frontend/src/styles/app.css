@@ -2717,6 +2717,19 @@ th.sorted .sort-button {
 }
 
 .product-label { color: var(--text-2); font-size: var(--fs-cell); }
+/* Libellé et icône de sensibilité en coin, côté champ (spec product-sensitivity). */
+.product-label-cell { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.product-sensitivity-open { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; }
+.product-sensitivity-open svg { fill: currentColor; }
+.product-sensitivity-open:disabled { opacity: 0.35; cursor: default; }
+.product-sensitivity-open:disabled:hover { color: var(--text-3); border-color: transparent; }
+.product-sensitivity { width: min(860px, 96vw); }
+.product-sensitivity-axis { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
+.product-sensitivity-grid { transition: opacity 150ms; }
+.product-sensitivity-grid.is-stale { opacity: 0.5; }
+.product-sensitivity .term-heat td, .product-sensitivity .term-heat th { padding: 8px 12px; }
+.product-sensitivity .term-heat th[scope="row"] { text-align: left; }
+.product-sensitivity .product-disclaimer { margin: 0; }
 .product-control { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .product-input { width: 88px; text-align: right; }
 .product-select { width: auto; min-width: 150px; }
@@ -2764,6 +2777,179 @@ th.sorted .sort-button {
   white-space: nowrap;
 }
 
+/* Diagnostic et Monte Carlo (specs product-diagnosis, product-monte-carlo) : sections empilées dans l'ordre de lecture,
+   chiffres en paires ; un résultat périmé reste affiché à 50 % d'opacité. */
+.product-diagnosis,
+.product-monte-carlo,
+.product-mc-result { display: flex; flex-direction: column; gap: var(--section-gap); transition: opacity 150ms; }
+.product-diagnosis.is-stale,
+.product-mc-result.is-stale { opacity: 0.5; }
+.product-redirect { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.product-redirect .empty { margin: 0; }
+.product-redirect-link { color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; }
+
+.product-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--gutter);
+  margin: 0 0 var(--gutter);
+}
+
+.product-kpi { margin: 0; }
+.product-kpi dt { margin: 0 0 4px; }
+.product-kpi dd { margin: 0; }
+.product-kpi-value { color: var(--text-1); font-size: 20px; font-weight: 600; text-align: left; }
+.product-kpi-note { margin-top: 2px !important; color: var(--text-3); }
+.product-sectors { margin: 0 0 var(--gutter); color: var(--text-2); }
+.product-risk-legend { margin: -4px 0 var(--gutter); color: var(--text-3); max-width: 760px; }
+/* Constat d'une section : sous son titre, en Texte 1, la phrase que ses chiffres démontrent. */
+.product-finding { margin: -4px 0 var(--gutter); color: var(--text-1); font-size: var(--fs-section); max-width: 900px; }
+/* Un seul tableau par section : les comparaisons du worst-of en pied, sous la colonne « Sous la protection ». */
+.product-risk-table,
+.product-probabilities { max-width: 760px; }
+.product-risk-table td,
+.product-risk-table th { height: 44px; vertical-align: middle; }
+.product-risk-table tfoot tr:first-child > * { border-top: 1px solid var(--rule-strong); }
+.product-risk-table tfoot th { color: var(--text-2); }
+.product-risk-table tfoot td { color: var(--text-1); font-weight: 550; }
+.product-probabilities { margin-top: 8px; }
+.product-probabilities + .product-schedule-legend { margin-top: 8px; }
+/* Grands chiffres : chiffres proportionnels ; les chiffres tabulaires restent aux colonnes. */
+.product-kpi-value,
+.product-factor-value,
+.product-profile-label { font-variant-numeric: proportional-nums; }
+
+/* Cartes du Diagnostic : même largeur, quatre par rangée ; chiffres en tête, barre en pied, alignée d'une carte à l'autre. */
+.diag-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gutter);
+  margin: 0 0 var(--section-gap);
+}
+@media (max-width: 1000px) {
+  .diag-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.diag-cards > ul { display: contents; }
+.diag-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 16px 16px;
+  background: var(--hover);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  list-style: none;
+}
+.diag-card p { margin: 0; }
+.diag-card .group-title { margin: 0 0 4px; }
+.diag-card .product-kpi-value,
+.product-factor-value,
+.product-profile-label { font-size: 24px; font-weight: 600; line-height: 1.2; text-align: left; }
+.product-profile-label { font-weight: 650; }
+.product-profile-score,
+.product-kpi-note { color: var(--text-3); }
+.product-factor-level { font-size: var(--fs-micro); }
+.diag-card-bar { display: block; margin-top: auto; padding-top: 14px; }
+.product-profile-rule { margin: 0; color: var(--text-3); max-width: 900px; }
+/* Rappel anticipé et aller à l'échéance : deux chiffres côte à côte, une barre partagée. */
+.diag-split { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--gutter); align-content: start; }
+.diag-split .diag-card-bar { grid-column: 1 / -1; }
+.diag-split .product-kpi { display: flex; flex-direction: column; justify-content: space-between; }
+.diag-card .num { text-align: left; }
+
+/* Barres : piste Filet fort de 6 px ; remplissage en Texte 3, ou dans la couleur de la note. */
+.diag-track { position: relative; display: block; height: 6px; background: var(--rule-strong); border-radius: 3px; }
+.diag-fill { position: absolute; top: 0; bottom: 0; left: 0; color: var(--text-3); background: currentColor; border-radius: 3px; }
+/* Facteur noté : trois zones teintées aux seuils, point de la valeur cerclé du fond de la carte. */
+.diag-gauge { position: relative; display: block; height: 6px; }
+.diag-zone { position: absolute; top: 0; bottom: 0; background: currentColor; opacity: 0.3; }
+.diag-zone:first-child { border-radius: 3px 0 0 3px; }
+.diag-zone:nth-child(3) { border-radius: 0 3px 3px 0; }
+.diag-dot {
+  position: absolute; top: 50%; width: 12px; height: 12px; background: currentColor; border: 2px solid var(--hover);
+  border-radius: 50%; transform: translate(-50%, -50%);
+}
+.diag-score { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; height: 6px; }
+.diag-score > span { color: var(--rule-strong); background: currentColor; border-radius: 2px; }
+.diag-split-bar { display: flex; gap: 2px; height: 6px; }
+.diag-split-bar > span { border-radius: 3px; }
+.diag-split-bar .is-recall { background: var(--schedule-recall); }
+.diag-split-bar .is-maturity { background: var(--text-3); }
+/* Échéancier : légende, graphique à barres groupées, infobulle au survol, tableau repliable. */
+.schedule-legend { display: flex; flex-wrap: wrap; gap: 6px var(--gutter); margin: 0 0 8px; color: var(--text-2); }
+.schedule-legend > span { display: inline-flex; align-items: center; }
+.schedule-swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; }
+.schedule-swatch.is-recall { background: var(--schedule-recall); }
+.schedule-swatch.is-coupon { background: var(--schedule-coupon); }
+.schedule-swatch.is-maturity { border: 1.5px solid var(--schedule-recall); background: transparent; }
+.schedule-chart { position: relative; max-width: 1000px; }
+.product-chart .sched-recall { fill: var(--schedule-recall); }
+.product-chart .sched-coupon { fill: var(--schedule-coupon); }
+.product-chart .sched-recall.is-maturity { fill: var(--schedule-recall); fill-opacity: 0.18; stroke: var(--schedule-recall); stroke-width: 1.5; }
+.product-chart .is-dimmed { opacity: 0.35; }
+.product-chart .sched-hit { fill: transparent; }
+.schedule-swatch.is-current { border: 2px solid var(--schedule-coupon); border-radius: 50%; background: transparent; }
+.product-chart .value { fill: var(--text-1); font-size: 11px; font-variant-numeric: tabular-nums; }
+.schedule-tooltip {
+  position: absolute; top: 0; z-index: 1; min-width: 200px; padding: 8px 12px; pointer-events: none;
+  background: var(--panel); border: 1px solid var(--rule-strong); border-radius: 4px; font-size: var(--fs-cell);
+}
+.schedule-tooltip p { display: flex; align-items: center; gap: 0; margin: 2px 0; color: var(--text-2); }
+.schedule-tooltip .num { margin-left: auto; padding-left: var(--gutter); color: var(--text-1); }
+.schedule-tooltip-head { color: var(--text-1) !important; font-weight: 600; }
+.product-schedule-table { margin-top: 8px; }
+.product-schedule-table summary { color: var(--text-2); cursor: pointer; }
+
+.product-diagnosis .tone-very-good { color: var(--tone-very-good); }
+.product-diagnosis .tone-good { color: var(--tone-good); }
+.product-diagnosis .tone-neutral { color: var(--tone-neutral); }
+.product-diagnosis .tone-bad { color: var(--tone-bad); }
+.product-diagnosis .tone-very-bad { color: var(--tone-very-bad); }
+
+/* Bouton « Rapport » en bas du sous-onglet Produit (spec product-report), sa note en micro à côté. */
+.product-report-actions { display: flex; align-items: center; gap: var(--gutter); }
+.product-report-actions .micro { color: var(--text-3); }
+.product-report .topbar-error { margin: var(--gutter) 0 0; }
+
+.product-mc-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gutter); }
+.product-run:disabled { opacity: 0.6; cursor: not-allowed; }
+.product-stale-note { color: var(--amber); font-size: var(--fs-cell); }
+.product-mc-empty { margin: 0; }
+.product-mc-time { color: var(--text-3); font-weight: 400; }
+
+.product-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--section-gap); }
+@media (max-width: 1100px) {
+  .product-chart-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.product-chart-card .group-title { margin: 0 0 8px; }
+.product-chart-note { margin: 8px 0 0; color: var(--text-3); }
+
+/* Graphiques : histogramme et durée de vie en Texte 2, perte en Baisse ; trajectoires en Texte 3 très léger ; barrières
+   de rappel en Texte 1, de coupon en Texte 2 (tirets), de protection en Baisse. */
+/* Monte Carlo en couleurs de sens : gain en Hausse, perte en Baisse ; rappel en bleu de l'échéancier, échéance évidée ;
+   trajectoires selon leur issue (rappelée, protégée à l'échéance en ambre, sous la protection). */
+.product-chart .hist-bar { fill: var(--up); }
+.product-chart .life-bar { fill: var(--schedule-recall); }
+.product-chart .life-bar.is-maturity { fill: var(--schedule-recall); fill-opacity: 0.18; stroke: var(--schedule-recall); stroke-width: 1.5; }
+.product-chart .hist-bar.is-loss { fill: var(--down); }
+.product-chart .convergence-line { stroke: var(--schedule-recall); }
+.product-chart .convergence-point { fill: var(--schedule-recall); }
+.product-chart .path-line { fill: none; stroke-width: 1; stroke-opacity: 0.4; }
+.product-chart .path-line.is-recalled { stroke: var(--up); }
+.product-chart .path-line.is-protected { stroke: var(--amber); }
+.product-chart .path-line.is-loss { stroke: var(--down); }
+.product-chart .barrier { fill: none; stroke-width: 1.5; }
+.product-chart .barrier-call { stroke: var(--text-1); }
+.product-chart .barrier-coupon { stroke: var(--text-2); stroke-dasharray: 5 4; }
+.product-chart .barrier-protection { stroke: var(--down); }
+.product-chart .barrier-label { font-size: 11px; fill: var(--text-2); }
+.product-chart .barrier-label.is-protection { fill: var(--down); }
+.product-chart .chart-marker.is-nominal .ref-line { stroke: var(--rule-strong); }
+
 @media (prefers-reduced-motion: reduce) {
-  .product-result { transition: none; }
+  .product-result,
+  .product-diagnosis,
+  .product-mc-result { transition: none; }
 }

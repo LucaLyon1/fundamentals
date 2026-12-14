@@ -3,8 +3,9 @@ import numpy as np
 import pytest
 
 from app.structurer import (
-    MarketInputs, Paths, ProductParams, autocall_barriers, cashflows, final_autocall_level, nearest_correlation,
-    observation_months, payoff, payoff_point, resolve_terms, simulate_paths, structure, term_value,
+    MarketInputs, Paths, ProductParams, _fair, autocall_barriers, cashflows, final_autocall_level, nearest_correlation,
+    observation_months, payoff, payoff_point, resolve_terms, simulate_blocks, simulate_paths, stats, structure,
+    term_value,
 )
 
 MARKET = MarketInputs(tickers=["A", "B", "C"], vols=[0.25, 0.30, 0.22], dividends=[0.01, 0.02, 0.03],
@@ -228,3 +229,40 @@ def test_minimum_par_observation_de_la_barriere_americaine():
     assert (sim.min_levels <= sim.levels + 1e-12).all()
     assert (sim.touched == (sim.min_levels[:, -1] < 0.6)).all()  # `touched` inchangé
     assert simulate_paths(terms(archetype="autocall_phoenix"), MARKET).min_levels is None
+
+
+def test_performances_par_valeur_sans_changer_le_tirage():
+    t = terms(archetype="autocall_phoenix")
+    plain, kept = simulate_paths(t, MARKET), simulate_paths(t, MARKET, keep_assets=True)
+    assert plain.asset_levels is None and kept.asset_levels.shape == (5000, 12, 3)
+    assert np.array_equal(plain.levels, kept.levels)  # tirage inchangé
+    assert np.array_equal(kept.asset_levels.min(axis=2), kept.levels)  # worst-of : le minimum des valeurs
+
+
+# --- Monte Carlo par blocs (spec product-monte-carlo) -----------------------------------------
+
+def test_un_bloc_redonne_la_simulation_de_reference():
+    t = terms(archetype="autocall_phoenix")
+    reference = cashflows(t, simulate_paths(t, MARKET), MARKET.rate)
+    run = simulate_blocks(t, MARKET, 5000)
+    assert stats(t, run.flows, _fair(run.flows)) == stats(t, reference, _fair(reference))
+    assert run.convergence == [(5000, _fair(reference))]
+
+
+def test_blocs_reproductibles_et_convergence():
+    t = terms(archetype="autocall_phoenix")
+    a, b = simulate_blocks(t, MARKET, 20000), simulate_blocks(t, MARKET, 20000)
+    assert stats(t, a.flows, _fair(a.flows)) == stats(t, b.flows, _fair(b.flows)) and a.sample == b.sample
+    assert [n for n, _ in a.convergence] == [5000, 10000, 15000, 20000]
+    assert a.convergence[-1][1] == _fair(a.flows)
+    assert len(a.flows.life) == 20000
+    with pytest.raises(ValueError):
+        simulate_blocks(t, MARKET, 30001)
+
+
+def test_echantillon_arrete_a_la_fin_de_vie():
+    t = terms(archetype="autocall_phoenix")
+    run = simulate_blocks(t, MARKET, 5000)
+    assert len(run.sample) == 100
+    assert [len(p) for p in run.sample] == run.flows.lived[:100].tolist()
+    assert any(len(p) < 12 for p in run.sample)  # des trajectoires rappelées avant l'échéance

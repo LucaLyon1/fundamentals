@@ -107,3 +107,15 @@ export const STRESS_BANDS: Record<string, readonly number[]> = { 'hy-spread': [2
 
 export const valuationTone = (percentile: number | null) => higherIsWorse(percentile, VALUATION_PERCENTILE_BANDS)
 export const stressTone = (id: string, v: number | null) => (STRESS_BANDS[id] ? higherIsWorse(v, STRESS_BANDS[id]) : null)
+
+/**
+ * Facteurs de risque du profil d'un produit (spec product-diagnosis) : faible en Favorable, modéré en Neutre, élevé en
+ * Très défavorable. Les notes viennent de l'API ; seule la volatilité de chaque sous-jacent est notée ici, aux mêmes
+ * seuils que la volatilité moyenne (faible sous 25 %, élevée au-dessus de 35 %).
+ */
+export const RISK_TONES: Record<0 | 1 | 2, Tone> = { 0: 'good', 1: 'neutral', 2: 'very-bad' }
+export const VOLATILITY_RISK_BANDS = [25, 35] as const
+export function volatilityRiskTone(v: number | null): Tone | null {
+  if (v == null) return null
+  return RISK_TONES[v < VOLATILITY_RISK_BANDS[0] ? 0 : v > VOLATILITY_RISK_BANDS[1] ? 2 : 1]
+}

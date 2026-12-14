@@ -1,6 +1,6 @@
 /** Contrat de l'API (specs market-universe, stock-snapshot, market-data-refresh). */
 import type {
-  Provenance, TerminalEvent, TerminalStatus, TerminalStreamRequest, TerminalView, TerminalViewInput, TerminalViewSummary, VisualTemplate,
+  ProductStats, Provenance, TerminalEvent, TerminalStatus, TerminalStreamRequest, TerminalView, TerminalViewInput, TerminalViewSummary, VisualTemplate,
 } from './terminalTypes'
 
 export interface IndexInfo {
@@ -620,6 +620,166 @@ export interface ProductPrice {
 
 export function priceProduct(tickers: string[], params: ProductParams, signal?: AbortSignal): Promise<ProductPrice> {
   return postJson<ProductPrice>('/api/products/price', { tickers, params }, signal)
+}
+
+// --- Diagnostic et Monte Carlo du produit (specs product-diagnosis, product-monte-carlo) ---------
+
+/** Moyennes équipondérées du panier ; un dividende absent compte pour 0 %, un potentiel inconnu est écarté. */
+export interface BasketSummary {
+  count: number
+  meanVol252: number | null
+  /** Nulle pour une seule valeur. */
+  meanCorrelation: number | null
+  correlationMethod: 'daily' | 'weekly'
+  correlationWindow: string
+  meanDividendYield: number
+  meanUpsidePct: number | null
+  /** Nombre de valeurs de la moyenne du potentiel. */
+  upsideCount: number
+  sectors: string[]
+}
+
+export interface AssetRisk {
+  ticker: string
+  /** Performance à l'échéance sous la protection, rappel ou non, en %. */
+  belowProtectionProbability: number
+  /** La moins performante à la fin de vie du produit, en %. */
+  worstProbability: number
+}
+
+export interface WorstOfRisk {
+  protectionBarrierPct: number
+  assets: AssetRisk[]
+  meanRisk: number
+  worstBelowProtectionProbability: number
+  lossProbability: number
+}
+
+/** Facteur de risque du profil : 0 faible, 1 modéré, 2 élevé (spec product-diagnosis). */
+export interface RiskFactor {
+  id: 'volatility' | 'correlation' | 'loss'
+  value: number
+  level: 0 | 1 | 2
+}
+
+export interface ProductProfile {
+  label: 'prudent' | 'balanced' | 'aggressive'
+  score: number
+  factors: RiskFactor[]
+}
+
+export interface ProductDiagnosis {
+  underlyings: ProductUnderlying[]
+  terms: ProductTerms
+  error: string | null
+  profile: ProductProfile | null
+  basket: BasketSummary | null
+  riskWorstOf: WorstOfRisk | null
+  stats: ProductStats | null
+  rate: RiskFreeRate | null
+  provenance: Provenance | null
+}
+
+export function diagnoseProduct(tickers: string[], params: ProductParams, signal?: AbortSignal): Promise<ProductDiagnosis> {
+  return postJson<ProductDiagnosis>('/api/products/diagnosis', { tickers, params }, signal)
+}
+
+export const MONTE_CARLO_PATHS = [5000, 20000, 50000] as const
+export type MonteCarloPaths = (typeof MONTE_CARLO_PATHS)[number]
+
+export interface MonteCarloFigures {
+  convergence: { paths: number; fairCouponPct: number | null }[]
+  /** Classes de 5 points du total remboursé (non actualisé), en % du nominal. */
+  histogram: { low: number; high: number; probability: number }[]
+  belowNominalProbability: number
+  /** Probabilité que le produit s'arrête à chaque observation (rappel ou échéance). */
+  life: { index: number; month: number; probability: number }[]
+  /** Niveau du panier en %, aux observations vécues : chaque trajectoire s'arrête à sa fin de vie. */
+  sample: number[][]
+}
+
+export interface MonteCarloResult {
+  terms: ProductTerms
+  schedule: ScheduleRow[]
+  error: string | null
+  paths: number
+  /** Durée du calcul, en secondes. */
+  seconds: number | null
+  stats: ProductStats | null
+  figures: MonteCarloFigures | null
+  provenance: Provenance | null
+}
+
+/** Matrice de sensibilité (spec product-sensitivity) : le paramètre cliqué en lignes, un axe au choix en colonnes. */
+export type ProductAxis = 'protection_barrier_pct' | 'coupon_barrier_pct' | 'autocall_barrier_pct' | 'autocall_step_down_pct'
+  | 'maturity_months'
+export type SensitivityColumn = ProductAxis | 'vol'
+
+export interface SensitivityCell {
+  fairPct: number | null // nul : aucun coupon positif au pair, ou combinaison impossible
+  lossProbability: number | null
+  reason: string | null // motif d'une combinaison impossible
+}
+
+export interface ProductSensitivity {
+  error: string | null
+  grid: {
+    row: ProductAxis
+    column: SensitivityColumn
+    rows: number[]
+    columns: number[] // décalages en points pour la volatilité
+    cells: SensitivityCell[][]
+    productRow: number
+    productColumn: number
+  } | null
+  provenance: Provenance | null
+}
+
+export function productSensitivity(tickers: string[], params: ProductParams, row: ProductAxis, column: SensitivityColumn,
+  signal?: AbortSignal): Promise<ProductSensitivity> {
+  return postJson<ProductSensitivity>('/api/products/sensitivity', { tickers, params, row, column }, signal)
+}
+
+export function runMonteCarlo(tickers: string[], params: ProductParams, paths: MonteCarloPaths,
+  signal?: AbortSignal): Promise<MonteCarloResult> {
+  return postJson<MonteCarloResult>('/api/products/monte-carlo', { tickers, params, paths }, signal)
+}
+
+/** Rapport PDF du produit (spec product-report) : le fichier et son nom, donné par le serveur. */
+export interface ProductReportFile {
+  blob: Blob
+  fileName: string
+}
+
+/** Message d'une erreur du rapport : `detail` du serveur, chaîne ou liste de champs en cause. */
+function reportError(detail: unknown, status: number): string {
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail)) {
+    const messages = detail.map((d) => (d as { message?: string }).message).filter(Boolean)
+    if (messages.length > 0) return messages.join(' ; ')
+  }
+  return `L'API a renvoyé une erreur (${status}).`
+}
+
+export async function fetchProductReport(tickers: string[], params: ProductParams, paths: number | null,
+  signal?: AbortSignal): Promise<ProductReportFile> {
+  let response: Response
+  try {
+    response = await fetch('/api/products/report', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tickers, params, ...(paths != null ? { paths } : {}) }), signal,
+    })
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    throw new ApiError("L'API ne répond pas.")
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null
+    throw new ApiError(reportError(body?.detail, response.status), response.status)
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? ''
+  const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'rapport.pdf'
+  return { blob: await response.blob(), fileName }
 }
 
 // --- Market-wide News (spec market-news) ----------------------------------------

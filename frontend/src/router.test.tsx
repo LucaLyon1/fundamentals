@@ -1,7 +1,7 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Link } from './components/Link'
-import { isIndexTab, isTab, navigate, parseRoute, stockPath, TABS, useRoute } from './router'
+import { isIndexTab, isTab, navigate, parseRoute, stockPath, STRUCTURING_TABS, TABS, useRoute } from './router'
 
 afterEach(() => window.history.replaceState(null, '', '/'))
 
@@ -66,6 +66,10 @@ describe('routeur', () => {
     expect(parseRoute('/structuration')).toEqual({ name: 'structuring', sub: 'product' })
     expect(parseRoute('/structuration/')).toEqual({ name: 'structuring', sub: 'product' })
     expect(parseRoute('/structuration/inconnu')).toEqual({ name: 'structuring', sub: 'product' })
+    // Sous-onglets Diagnostic et Monte Carlo (specs product-diagnosis, product-monte-carlo).
+    expect(parseRoute('/structuration/diagnostic')).toEqual({ name: 'structuring', sub: 'diagnosis' })
+    expect(parseRoute('/structuration/monte-carlo/')).toEqual({ name: 'structuring', sub: 'monte-carlo' })
+    expect(STRUCTURING_TABS.map((t) => t.label)).toEqual(['Produit', 'Diagnostic', 'Monte Carlo'])
     expect(isIndexTab({ name: 'structuring', sub: 'product' })).toBe(false)
     expect(TABS.at(-1)).toEqual({ route: 'structuring', path: '/structuration', label: 'Structuration' })
   })

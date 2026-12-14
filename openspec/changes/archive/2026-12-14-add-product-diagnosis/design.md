@@ -59,8 +59,15 @@ Ces définitions sont une lecture de « risque moyen » à valider avec le struc
 ### 6. Graphiques
 Histogramme, barres de durée de vie, faisceau de trajectoires et convergence sont tracés en SVG avec les utilitaires de `chart.ts`, comme le graphique de cours, sans nouvelle bibliothèque, aux couleurs de `DESIGN.md`.
 
+### 7. Profil du produit
+- Demandé après la première application : un profil « Prudent », « Équilibré » ou « Agressif » en tête du Diagnostic, expliqué par des valeurs colorées.
+- Trois facteurs notés 0, 1 ou 2 (volatilité moyenne, corrélation moyenne du worst-of, probabilité de perte en capital), somme convertie en profil ; une perte au-dessus de 25 % donne toujours Agressif.
+- Calculé par le backend (`product_diagnosis.py`) : le rapport PDF (`add-product-report`) reprendra le même verdict sans dupliquer les seuils.
+- Couleurs : l'échelle de connotation existante (Favorable, Neutre, Très défavorable). Exception assumée à `DESIGN.md`, qui ne colore pas les volatilités d'une valeur : dans le profil d'un produit, la volatilité est un facteur de risque.
+
 ## Risks / Trade-offs
 
 - [50 000 trajectoires, barrière américaine, 10 valeurs, 8 ans : environ 10 s] → mesurer pendant l'application. Au-delà de 15 s, retirer 50 000 des choix proposés plutôt que de complexifier le calcul.
+  - Mesuré le 2026-12-11 (Phoenix worst-of, 10 valeurs, 96 mois, mensuel, barrière américaine) : 3,4 s pour 20 000 trajectoires, 8,7 s pour 50 000. On garde 50 000. Un Phoenix trimestriel de 3 ans sur 3 valeurs : 0,1 s pour 50 000.
 - [« Risque moyen » mal interprété] → définition isolée dans une fonction, libellés explicites à l'écran, validation avec le structureur à l'essai réel.
 - [Diagnostic recalculé à chaque frappe] → il n'est demandé que quand le sous-onglet est affiché, après le recalcul du produit.

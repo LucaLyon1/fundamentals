@@ -1,0 +1,424 @@
+"""Rapport PDF d'un produit de l'onglet Structuration (spec product-report).
+
+Les chiffres viennent du service de produit (même simulation de référence que l'écran) ; le gabarit HTML
+`templates/product_report.html` est rendu en PDF par Chromium sans interface (Playwright, design, décision 1).
+"""
+from datetime import date
+from zoneinfo import ZoneInfo
+from html import escape
+from pathlib import Path
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup
+
+from app.product_service import ReportParts
+from app.report_charts import PATH_OUTCOMES, histogram_svg, path_outcome, paths_svg, payoff_svg, schedule_svg
+from app.structurer import ARCHETYPE_LABELS, FIELD_LABELS, final_autocall_level, observation_months, payoff, term_value
+
+INSTALL = "python -m playwright install --only-shell chromium"
+DISCLAIMER = ("Simulation indicative sur paramètres historiques, ni cotation d’émetteur ni conseil d’investissement. "
+              "Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.")
+MONTHS = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
+FILE_ARCHETYPES = {"autocall_phoenix": "Phoenix", "athena": "Athena"}
+TITLE_MODES = {"worst_of": " worst-of", "best_of": " best-of", "equally_weighted": " équipondéré", "single": ""}
+MARKETS = {"europe": "Europe", "us": "États-Unis", "asia": "Asie"}
+METHODS = {"daily": "rendements quotidiens", "weekly": "rendements hebdomadaires"}
+PROFILE_LABELS = {"prudent": "Prudent", "balanced": "Équilibré", "aggressive": "Agressif"}
+NBSP, THIN = "\u00a0", "\u202f"
+PARIS = ZoneInfo("Europe/Paris")
+TERM_FIELDS = ("basket_mode", "maturity_months", "observation_frequency", "autocall_barrier_pct",
+               "autocall_step_down_pct", "autocall_step_down_frequency", "coupon_barrier_pct", "memory_coupon",
+               "protection_barrier_pct", "barrier_observation")
+
+_env = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
+                   autoescape=select_autoescape(["html"]), trim_blocks=True, lstrip_blocks=True)
+
+
+class ReportUnavailable(Exception):
+    """Le navigateur qui rend les PDF est introuvable."""
+
+
+# --- Formats (ceux de l'écran : virgule décimale, espace fine des milliers, espace insécable avant %) -----------------
+
+def num(v: float | None, decimals: int = 1, signed: bool = False) -> str:
+    if v is None:
+        return "—"
+    text = f"{v:{'+' if signed else ''},.{decimals}f}".replace(",", THIN).replace(".", ",").replace("-", "−")
+    return text
+
+
+def pct(v: float | None, decimals: int = 1, signed: bool = False) -> str:
+    return "—" if v is None else f"{num(v, decimals, signed)}{NBSP}%"
+
+
+def level(v: float | None) -> str:
+    """Barrière : sans décimale si elle est entière."""
+    return "—" if v is None else pct(v, 0 if float(v).is_integer() else 1)
+
+
+def long_date(d: date) -> str:
+    return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
+
+
+def life(years: float) -> str:
+    """« 1,4 an (17 mois) », comme le Diagnostic."""
+    return f"{num(years, 1)} an{'s' if years >= 2 else ''} ({round(years * 12)} mois)"
+
+
+_env.filters.update(num=num, pct=pct, level=level, long_date=long_date, life=life)
+
+
+# --- Contenu ------------------------------------------------------------------------------------------------------
+
+def _names(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} et {names[-1]}"
+
+
+def generated_on(parts: ReportParts) -> date:
+    """Date de génération, à Paris."""
+    return parts.generated_at.astimezone(PARIS).date()
+
+
+def title(parts: ReportParts) -> str:
+    """« Autocall Phoenix worst-of sur ASML Holding N.V. et SAP SE »."""
+    terms = parts.price.terms
+    return (f"{ARCHETYPE_LABELS[terms.archetype]}{TITLE_MODES[terms.basket_mode]} sur "
+            f"{_names([u.name for u in parts.price.underlyings])}")
+
+
+def file_name(parts: ReportParts) -> str:
+    """`Phoenix_ASML.AS-SAP.DE-MC.PA_2026-12-11.pdf` : sans espace ni accent."""
+    tickers = "-".join(u.ticker for u in parts.price.underlyings)
+    return f"{FILE_ARCHETYPES[parts.price.terms.archetype]}_{tickers}_{generated_on(parts).isoformat()}.pdf"
+
+
+def _characteristics(parts: ReportParts) -> list[tuple[str, str]]:
+    """Tous les paramètres du produit, en clair, puis le coupon de référence."""
+    terms, price = parts.price.terms, parts.price
+    rows = [("Mécanisme", ARCHETYPE_LABELS[terms.archetype])]
+    for name in TERM_FIELDS:
+        value = getattr(terms, name)
+        if value is None or (name == "autocall_step_down_frequency" and not terms.autocall_step_down_pct):
+            continue
+        rows.append((FIELD_LABELS[name].capitalize(), term_value(name, value)))
+    fair = "aucun" if price.no_fair_value or price.fair_coupon_pct is None else f"{pct(price.fair_coupon_pct, 2)} par an"
+    if terms.coupon_rate_annual_pct is not None:
+        rows.append(("Coupon", f"{pct(terms.coupon_rate_annual_pct, 2)} par an"))
+        rows.append(("Coupon au pair", fair))
+        rows.append(("Valeur au coupon saisi", f"{pct(price.value_at_coupon_pct, 2)} du nominal"))
+    else:
+        rows.append(("Coupon au pair", fair))
+    return rows
+
+
+# --- Détails par actif et corrélation (spec product-report) ----------------------------------------------------------
+# Tons d'impression : « good », « neutral », « bad », aux seuils de l'application (colorScale.ts, profil du produit).
+
+RANGE_52W, RANGE_4W = 252, 20  # séances
+
+
+def vol_tone(v: float | None) -> str | None:
+    return None if v is None else "good" if v < 25 else "bad" if v > 35 else "neutral"
+
+
+def peg_tone(v: float | None) -> str | None:
+    return None if v is None else "bad" if v <= 0 else "good" if v < 1.5 else "neutral" if v < 2 else "bad"
+
+
+def upside_tone(v: float | None) -> str | None:
+    return None if v is None else "good" if v >= 5 else "neutral" if v > -5 else "bad"
+
+
+def analyst(score: float | None) -> tuple[str, str] | None:
+    """Note moyenne des analystes (1 achat fort à 5 vente forte), en mots et en ton."""
+    if score is None:
+        return None
+    word = ("Achat fort" if score < 1.5 else "Achat" if score < 2.5 else "Conserver" if score < 3.5
+            else "Vente" if score < 4.5 else "Vente forte")
+    return word, "good" if score < 2.5 else "neutral" if score < 3.5 else "bad"
+
+
+def _range(closes: list[float], window: int) -> dict | None:
+    """Plus bas, dernier cours et plus haut sur `window` séances ; `at` : position du cours, de 0 à 100."""
+    if not closes:
+        return None
+    span = closes[-window:]
+    low, high, last = min(span), max(span), closes[-1]
+    at = (last - low) / (high - low) * 100 if high > low else 50.0
+    return {"low": low, "high": high, "last": last, "at": at,
+            "tone": "bad" if at < 100 / 3 else "neutral" if at < 200 / 3 else "good"}
+
+
+def _average(closes: list[float], window: int) -> dict | None:
+    """Moyenne mobile sur `window` séances, et si le cours est dessous."""
+    if len(closes) < window:
+        return None
+    value = sum(closes[-window:]) / window
+    return {"window": window, "value": value, "below": closes[-1] < value}
+
+
+def asset_details(parts: ReportParts) -> list[dict]:
+    """Fiche de chaque sous-jacent, dans l'ordre du panier."""
+    rows = {r.ticker: r for r in parts.analysis.rows} if parts.analysis else {}
+    out = []
+    for u in parts.price.underlyings:
+        closes = [p.close for p in parts.series.get(u.ticker, [])]
+        row, stock = rows.get(u.ticker), parts.stocks.get(u.ticker)
+        vol30 = row.vol30 if row else None
+        out.append({
+            "u": u, "range52": _range(closes, RANGE_52W), "range4": _range(closes, RANGE_4W),
+            "averages": [a for a in (_average(closes, 20), _average(closes, 50)) if a is not None],
+            "vol30": vol30, "vol30_tone": vol_tone(vol30), "vol252_tone": vol_tone(u.vol252),
+            "peg_tone": peg_tone(u.peg), "upside_tone": upside_tone(u.upside_pct),
+            "analyst_score": stock.recommendation_score if stock else None,
+            "analyst": analyst(stock.recommendation_score if stock else None),
+        })
+    return out
+
+
+CORRELATION_WORDS = ("faible", "modérée", "forte")
+CORRELATION_READINGS = {
+    True: ("Corrélation faible : chaque valeur peut décrocher seule, le worst-of en est plus risqué.",
+           "Corrélation modérée : le worst-of garde une part du risque propre à chaque valeur.",
+           "Corrélation forte : les valeurs évoluent ensemble, le worst-of en est moins risqué."),
+    False: ("Corrélation faible : bonne diversification du panier.",
+            "Corrélation modérée : diversification partielle du panier.",
+            "Corrélation forte : les valeurs évoluent ensemble, le panier est peu diversifié."),
+}
+
+
+def _correlation_level(v: float) -> int:
+    return 0 if v < 0.3 else 2 if v >= 0.6 else 1
+
+
+def correlation_pairs(parts: ReportParts) -> dict | None:
+    """Carte de chaleur des corrélations (triangle inférieur, sans la diagonale) : chaque paire dans le ton de sa note
+    aux seuils du profil, puis la moyenne et sa lecture selon le mode de panier. Pour un worst-of, une corrélation
+    faible est un risque ; pour les autres paniers, une diversification."""
+    if parts.analysis is None or len(parts.analysis.correlation.tickers) < 2:
+        return None
+    corr, worst_of = parts.analysis.correlation, parts.price.terms.basket_mode == "worst_of"
+    tones = ("bad", "neutral", "good") if worst_of else ("good", "neutral", "bad")
+    rows = [{"ticker": corr.tickers[i],
+             "cells": [None if corr.matrix[i][j] is None else
+                       {"value": corr.matrix[i][j], "tone": tones[_correlation_level(corr.matrix[i][j])]} for j in range(i)]}
+            for i in range(1, len(corr.tickers))]
+    head = {"columns": corr.tickers[:-1], "rows": rows}
+    mean = parts.diagnosis.basket.mean_correlation if parts.diagnosis.basket else None
+    if mean is None:
+        return {**head, "mean": None, "reading": None, "tone": None}
+    k = _correlation_level(mean)
+    return {**head, "mean": mean, "reading": CORRELATION_READINGS[worst_of][k], "tone": tones[k]}
+
+
+# --- Diagnostic du panier : profil et facteurs notés, moyennes du panier, en cartes ---------------------------------
+
+LEVEL_TONES = ("good", "neutral", "bad")
+FACTOR_LABELS = {"volatility": "Volatilité 1 an moyenne", "correlation": "Corrélation moyenne", "loss": "Perte en capital"}
+FACTOR_WORDS = {"volatility": ("faible", "modérée", "élevée"), "loss": ("faible", "modérée", "élevée"),
+                "correlation": ("risque faible", "risque modéré", "risque élevé")}
+# Barre de chaque facteur : plage, seuils du profil, ton de chaque zone (une corrélation faible est un risque).
+FACTOR_SCALES = {"volatility": (60.0, (25.0, 35.0), ("good", "neutral", "bad")),
+                 "correlation": (1.0, (0.3, 0.6), ("bad", "neutral", "good")),
+                 "loss": (100.0, (10.0, 25.0), ("good", "neutral", "bad"))}
+PROFILE_TONES = {"prudent": "good", "balanced": "neutral", "aggressive": "bad"}
+
+
+def _share(v: float, top: float) -> float:
+    return min(100.0, max(0.0, v / top * 100))
+
+
+def profile_cards(parts: ReportParts) -> dict | None:
+    """Verdict du profil avec ses points, puis chaque facteur noté avec sa barre à trois zones aux seuils du profil."""
+    profile = parts.diagnosis.profile
+    if profile is None:
+        return None
+    factors = []
+    for f in profile.factors:
+        top, (a, b), zones = FACTOR_SCALES[f.id]
+        factors.append({"label": FACTOR_LABELS[f.id], "value": num(f.value, 2) if f.id == "correlation" else pct(f.value),
+                        "word": FACTOR_WORDS[f.id][f.level], "tone": LEVEL_TONES[f.level], "zones": zones,
+                        "cuts": (_share(a, top), _share(b, top)), "at": _share(f.value, top)})
+    return {"label": PROFILE_LABELS[profile.label], "tone": PROFILE_TONES[profile.label], "score": profile.score,
+            "max": 2 * len(profile.factors), "factors": factors}
+
+
+def basket_cards(parts: ReportParts) -> list[dict]:
+    """Moyennes du panier ; volatilité et corrélation dans le ton de leur facteur, potentiel dans le sien."""
+    basket, profile = parts.diagnosis.basket, parts.diagnosis.profile
+    tones = {f.id: LEVEL_TONES[f.level] for f in profile.factors} if profile else {}
+    corr_note = (f"{METHODS[basket.correlation_method]}, {basket.correlation_window}" if basket.mean_correlation is not None
+                 else "une seule valeur")
+    upside_note = f"sur {basket.upside_count} valeur{'s' if basket.upside_count > 1 else ''}" if basket.upside_count < basket.count else "objectifs des analystes"
+    return [
+        {"label": "Volatilité 1 an moyenne", "value": pct(basket.mean_vol252), "tone": tones.get("volatility"), "note": "équipondérée"},
+        {"label": "Corrélation moyenne", "value": num(basket.mean_correlation, 2), "tone": tones.get("correlation"), "note": corr_note},
+        {"label": "Dividende moyen", "value": pct(basket.mean_dividend_yield), "tone": None, "note": "rendement du dividende"},
+        {"label": "Potentiel moyen", "value": pct(basket.mean_upside_pct, 1, True), "tone": upside_tone(basket.mean_upside_pct),
+         "note": upside_note},
+    ]
+
+
+# --- Résultats simulés : cartes, constat, trajectoires ------------------------------------------------------------
+
+RECALL_READINGS = ("Rappel peu probable", "Rappel incertain", "Rappel probable")
+LOSS_WORDS = ("faible", "modérée", "élevée")
+OUTCOME_LABELS = {"recalled": "rappelées avant l’échéance", "protected": "à l’échéance, au-dessus de la protection",
+                  "loss": "à l’échéance, sous la protection"}
+OUTCOME_TONES = {"recalled": "good", "protected": "neutral", "loss": "bad"}
+
+
+def out_of_ten(p: float) -> str:
+    """Une probabilité en clair, comme les constats du Diagnostic : « 7 fois sur 10 »."""
+    n = round(p / 10)
+    return "moins d’une fois sur 10" if n == 0 else f"{n} fois sur 10"
+
+
+def recall_level(p: float) -> int:
+    """Rappel anticipé : probable à 70 % ou plus, incertain de 40 à 70 %, peu probable dessous."""
+    return 2 if p >= 70 else 1 if p >= 40 else 0
+
+
+def loss_level(p: float) -> int:
+    """Seuils du facteur « perte en capital » du profil : faible sous 10 %, élevée au-dessus de 25 %."""
+    return 0 if p < 10 else 2 if p > 25 else 1
+
+
+def result_cards(parts: ReportParts) -> list[dict]:
+    """Huit cartes des résultats simulés, dans l'ordre du Diagnostic. `bar`, là seulement où sa longueur a un sens :
+    remplissage de 0 à 100 % ou partage du rappel et de l'échéance ; `tone` colore la valeur et la barre."""
+    st, terms = parts.diagnosis.stats, parts.price.terms
+    user = terms.coupon_rate_annual_pct is not None
+    months = round(st.expected_life_years * 12)
+    cards = [
+        {"label": "Durée de vie espérée", "value": f"{num(st.expected_life_years, 1)} an{'s' if st.expected_life_years >= 2 else ''}",
+         "note": f"{months} mois sur {terms.maturity_months}"},
+        {"label": "Coupon saisi" if user else "Coupon au pair",
+         "value": f"{pct(st.reference_coupon_pct, 2)} par an" if st.reference_coupon_pct is not None and (user or not st.no_fair_value) else "aucun",
+         "note": "coupon de la simulation"},
+    ]
+    recall = st.early_recall_probability
+    if recall is not None:
+        k = recall_level(recall)
+        cards.append({"label": "Rappel anticipé · échéance", "value": f"{pct(recall)} · {pct(100 - recall)}",
+                      "note": RECALL_READINGS[k], "tone": ("bad", "neutral", "good")[k], "bar": {"split": recall}})
+    loss = st.loss_probability
+    if loss is not None:
+        k = loss_level(loss)
+        cards.append({"label": "Perte en capital", "value": pct(loss), "note": f"probabilité {LOSS_WORDS[k]}",
+                      "tone": ("good", "neutral", "bad")[k], "bar": {"fill": loss}})
+    breach = st.protection_breach_probability
+    if breach is not None:
+        k = loss_level(breach)
+        cards.append({"label": "Protection franchie", "value": pct(breach), "note": "barrière touchée ou finie dessous",
+                      "tone": ("good", "neutral", "bad")[k]})
+    cards += [
+        {"label": "Perte moyenne si perte", "value": pct(st.mean_loss_pct), "note": "en % du nominal"},
+        {"label": "Part des coupons versés", "value": pct(st.coupon_ratio), "note": "sur la durée de vie",
+         "bar": {"fill": st.coupon_ratio} if st.coupon_ratio is not None else None},
+        {"label": "Total remboursé P10 · P50 · P90",
+         "value": f"{pct(st.repayment_p10, 0)} · {pct(st.repayment_p50, 0)} · {pct(st.repayment_p90, 0)}",
+         "note": "coupons compris, en % du nominal"},
+    ]
+    return cards
+
+
+def result_finding(parts: ReportParts) -> str | None:
+    st = parts.diagnosis.stats
+    if st.early_recall_probability is None or st.loss_probability is None:
+        return None
+    return (f"Rappelé avant l’échéance {out_of_ten(st.early_recall_probability)} ; "
+            f"perte en capital {out_of_ten(st.loss_probability)}.")
+
+
+def path_outcomes(parts: ReportParts) -> list[dict]:
+    """Nombre de trajectoires de l'échantillon par issue, pour la légende du graphique."""
+    n, protection = len(parts.diagnosis.stats.observations), parts.price.terms.protection_barrier_pct
+    if protection is None or not parts.sample:
+        return []
+    counts = {o: 0 for o in PATH_OUTCOMES}
+    for p in parts.sample:
+        counts[path_outcome(p, n, protection)] += 1
+    return [{"id": o, "label": OUTCOME_LABELS[o], "tone": OUTCOME_TONES[o], "count": counts[o]} for o in PATH_OUTCOMES]
+
+
+def _paths_chart(parts: ReportParts) -> Markup | None:
+    terms = parts.price.terms
+    if not parts.sample or terms.protection_barrier_pct is None:
+        return None
+    rows = parts.diagnosis.stats.observations
+    call = [None if r.maturity else r.autocall_barrier_pct for r in rows]
+    coupon = terms.coupon_barrier_pct if terms.archetype == "autocall_phoenix" else None
+    return Markup(paths_svg(parts.sample, observation_months(terms), call, coupon, terms.protection_barrier_pct))
+
+
+def _barriers(parts: ReportParts) -> list[tuple[str, float]]:
+    terms = parts.price.terms
+    out = [("Protection", terms.protection_barrier_pct)]
+    if terms.archetype == "autocall_phoenix":
+        out.append(("Coupon", terms.coupon_barrier_pct))
+    elif terms.archetype == "athena":
+        out.append(("Coupon", final_autocall_level(terms)))  # coupons cumulés payés à l'échéance au-dessus de ce niveau
+    return [(label, value) for label, value in out if value is not None]
+
+
+def report_html(parts: ReportParts) -> str:
+    """Page HTML du rapport ; `parts` doit décrire un produit calculable."""
+    diagnosis, stats = parts.diagnosis, parts.diagnosis.stats
+    terms = parts.price.terms
+    dates = [u.initial_date for u in parts.price.underlyings if u.initial_date is not None]
+    names = {u.ticker: u.name for u in parts.price.underlyings}
+    points = payoff(terms, stats.reference_coupon_pct or 0.0, None)
+    mc = parts.monte_carlo
+    return _env.get_template("product_report.html").render(
+        title=title(parts), generated=generated_on(parts), data_date=max(dates, default=None),
+        characteristics=_characteristics(parts), underlyings=parts.price.underlyings, markets=MARKETS,
+        assets=asset_details(parts), correlation=correlation_pairs(parts),
+        basket=diagnosis.basket, method=METHODS[diagnosis.basket.correlation_method],
+        profile=diagnosis.profile, profile_label=PROFILE_LABELS[diagnosis.profile.label] if diagnosis.profile else None,
+        risk=diagnosis.risk_worst_of, names=names, stats=stats, user_coupon=terms.coupon_rate_annual_pct is not None,
+        phoenix=terms.archetype == "autocall_phoenix",
+        payoff_chart=Markup(payoff_svg(points, _barriers(parts))),
+        profile_cards=profile_cards(parts), basket_cards=basket_cards(parts),
+        schedule_chart=Markup(schedule_svg(stats.observations)),
+        cards=result_cards(parts), finding=result_finding(parts), paths_chart=_paths_chart(parts),
+        outcomes=path_outcomes(parts), sample_size=len(parts.sample),
+        worst_of=terms.basket_mode == "worst_of" and len(parts.price.underlyings) > 1,
+        mc=mc if mc is not None and mc.stats is not None else None,
+        histogram_chart=Markup(histogram_svg(mc.figures.histogram)) if mc is not None and mc.figures else None,
+        disclaimer=DISCLAIMER)
+
+
+def _footer(text: str, generated: date) -> str:
+    return ('<div style="width:100%;padding:0 16mm;font:7.5px Arial,Helvetica,sans-serif;color:#444;'
+            'display:flex;justify-content:space-between;gap:12px">'
+            f'<span>{escape(text)}</span><span>Généré le {long_date(generated)}</span>'
+            '<span>Page <span class="pageNumber"></span> / <span class="totalPages"></span></span></div>')
+
+
+def render_pdf(html: str, footer_title: str, generated: date) -> bytes:
+    """PDF A4 portrait, pied de page « titre · date · Page n / N » ; un Chromium lancé par rapport (décision 4)."""
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError as e:
+        raise ReportUnavailable(f"Playwright n'est pas installé : pip install -e . puis {INSTALL}") from e
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.set_content(html, wait_until="load")
+                return page.pdf(format="A4", print_background=True, display_header_footer=True,
+                                header_template="<span></span>", footer_template=_footer(footer_title, generated),
+                                margin={"top": "16mm", "bottom": "18mm", "left": "16mm", "right": "16mm"})
+            finally:
+                browser.close()
+    except Error as e:
+        if "Executable doesn't exist" in str(e):
+            raise ReportUnavailable(f"Chromium introuvable : lancer « {INSTALL} » dans le venv du backend") from e
+        raise
+
+
+def product_report(parts: ReportParts) -> tuple[bytes, str]:
+    """PDF du rapport et son nom de fichier."""
+    return render_pdf(report_html(parts), title(parts), generated_on(parts)), file_name(parts)

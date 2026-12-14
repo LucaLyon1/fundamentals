@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ApiError, fetchProductConfig, priceProduct, type ProductConfig, type ProductPrice } from './api'
 import {
-  defaultDraft, draftErrors, loadProduct, MAX_UNDERLYINGS, saveProduct, toParams, type ProductDraft, type ProductState,
+  ApiError, diagnoseProduct, fetchProductConfig, priceProduct, runMonteCarlo, type MonteCarloPaths, type MonteCarloResult,
+  type ProductConfig, type ProductParams,
+} from './api'
+import {
+  defaultDraft, draftErrors, loadProduct, MAX_UNDERLYINGS, productRequest, saveProduct, type ProductDraft, type ProductState,
   type UnderlyingPick,
 } from './product'
 import { useDebounced } from './useScreener'
@@ -53,43 +56,43 @@ export function useProduct(active: boolean) {
   }
 }
 
+type ProductCall<T> = (tickers: string[], params: ProductParams, signal?: AbortSignal) => Promise<T>
+
 /**
- * Calcul du produit : 400 ms après la dernière modification valide, la requête précédente annulée. `stale` : le
- * résultat affiché ne correspond plus au formulaire (calcul en cours, saisie invalide ou pas encore envoyée).
+ * Appel de l'API sur le produit en cours : 400 ms après la dernière modification valide, la requête précédente
+ * annulée. `stale` : le résultat affiché ne correspond plus au formulaire
+ * (calcul en cours, saisie invalide ou pas encore envoyée).
  */
-export function useProductPrice(state: ProductState | null, config: ProductConfig | null) {
+function useProductCall<T>(state: ProductState | null, config: ProductConfig | null, call: ProductCall<T>) {
   const errors = useMemo(() => (state && config ? draftErrors(state.draft, config) : {}), [state, config])
-  const valid = state != null && state.underlyings.length > 0 && Object.keys(errors).length === 0
-  const key = valid ? JSON.stringify({
-    tickers: state.underlyings.map((u) => u.ticker), params: toParams(state.draft, state.underlyings.length),
-  }) : null
+  const key = productRequest(state, config)
   const sent = useDebounced(key, PRICE_DEBOUNCE_MS)
   const [attempt, setAttempt] = useState(0)
   // Dernière réponse et dernier échec, chacun avec la requête qui l'a produit : le calcul est en cours tant que la
   // requête envoyée (texte et tentative) n'a ni l'une ni l'autre.
-  const [data, setData] = useState<{ key: string; attempt: number; price: ProductPrice } | null>(null)
+  const [data, setData] = useState<{ key: string; attempt: number; value: T } | null>(null)
   const [failure, setFailure] = useState<{ key: string; attempt: number; message: string } | null>(null)
 
   useEffect(() => {
     if (sent == null) return
     const current = new AbortController()
     const { tickers, params } = JSON.parse(sent)
-    priceProduct(tickers, params, current.signal)
-      .then((price) => setData({ key: sent, attempt, price }))
+    call(tickers, params, current.signal)
+      .then((value) => setData({ key: sent, attempt, value }))
       .catch((e: Error) => {
         if (e.name !== 'AbortError') {
           setFailure({ key: sent, attempt, message: e instanceof ApiError ? e.message : 'Calcul impossible.' })
         }
       })
     return () => current.abort()
-  }, [sent, attempt])
+  }, [sent, attempt, call])
 
   const settled = (r: { key: string; attempt: number } | null) => r != null && r.key === sent && r.attempt === attempt
   const loading = sent != null && !settled(data) && !settled(failure)
   const error = failure && settled(failure) ? failure.message : null
 
   return {
-    price: data?.price ?? null,
+    value: data?.value ?? null,
     errors,
     error,
     loading,
@@ -97,3 +100,46 @@ export function useProductPrice(state: ProductState | null, config: ProductConfi
     retry: () => setAttempt((n) => n + 1),
   }
 }
+
+/** Calcul du produit du sous-onglet Produit (spec product-builder). */
+export function useProductPrice(state: ProductState | null, config: ProductConfig | null) {
+  const { value, ...rest } = useProductCall(state, config, priceProduct)
+  return { price: value, ...rest }
+}
+
+/** Diagnostic du produit (spec product-diagnosis) : monté avec son sous-onglet, il n'est demandé que là. */
+export function useProductDiagnosis(state: ProductState | null, config: ProductConfig | null) {
+  const { value, ...rest } = useProductCall(state, config, diagnoseProduct)
+  return { diagnosis: value, ...rest }
+}
+
+/**
+ * Monte Carlo à la demande (spec product-monte-carlo) : le dernier résultat et l'empreinte du produit simulé vivent au
+ * niveau de l'application, pas dans le navigateur. Une empreinte différente du produit courant marque le résultat périmé.
+ */
+export function useMonteCarlo(state: ProductState | null, config: ProductConfig | null) {
+  const [paths, setPaths] = useState<MonteCarloPaths>(20000)
+  const [running, setRunning] = useState<{ startedAt: number } | null>(null)
+  const [result, setResult] = useState<{ key: string; value: MonteCarloResult } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const key = productRequest(state, config)
+
+  const run = () => {
+    if (key == null || running) return
+    const { tickers, params } = JSON.parse(key)
+    setRunning({ startedAt: Date.now() })
+    setError(null)
+    runMonteCarlo(tickers, params, paths)
+      .then((value) => setResult({ key, value }))
+      .catch((e: Error) => setError(e instanceof ApiError ? e.message : 'Simulation impossible.'))
+      .finally(() => setRunning(null))
+  }
+
+  return {
+    paths, setPaths, run, running, error, ready: key != null,
+    result: result?.value ?? null,
+    stale: result != null && result.key !== key,
+  }
+}
+
+export type MonteCarloState = ReturnType<typeof useMonteCarlo>

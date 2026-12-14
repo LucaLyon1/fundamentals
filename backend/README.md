@@ -12,7 +12,10 @@ py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 python --version   # Python 3.12.x
+python -m playwright install --only-shell chromium
 ```
+
+La dernière commande télécharge le Chromium sans interface qui rend le rapport PDF de Structuration (environ 300 Mo sur disque, dans `%LOCALAPPDATA%\ms-playwright`). `start.ps1` la relance à chaque démarrage : elle ne télécharge rien si Chromium est déjà là. Sans lui, `POST /api/products/report` répond 503 avec cette commande. Derrière un proxy qui bloque le téléchargement, définir `HTTPS_PROXY` avant de la lancer.
 
 ## Lancement
 
@@ -255,13 +258,17 @@ Le détail des champs d'une fiche est dans `/docs`, et le comportement attendu d
 
 ### Structuration
 
-L'onglet Structuration s'appuie sur trois endpoints (specs `ticker-search` et `product-builder`).
+L'onglet Structuration s'appuie sur sept endpoints (specs `ticker-search`, `product-builder`, `product-diagnosis`, `product-monte-carlo`, `product-report` et `product-sensitivity`).
 
 | Endpoint | Réponse |
 |---|---|
 | `GET /api/search?q=…` | Actions trouvées par Yahoo Finance : `[{ ticker, name, exchange, inUniverse }]`, 8 au plus, sans les marchés OTC. Moins de 2 caractères : `[]`. Résultat gardé 24 h dans `on_demand_cache` (clé `search:{q}`) ; si Yahoo ne répond pas, le dernier résultat gardé est servi, sinon 503 « Recherche indisponible, réessayez ». |
 | `GET /api/products/config` | `{ bounds, defaults }` : bornes de chaque paramètre numérique (`[min, max]`) et défauts de l'Autocall Phoenix et de l'Athena. |
 | `POST /api/products/price` | Coupon au pair, valeur au coupon saisi et échéancier d'un produit (voir ci-dessous). |
+| `POST /api/products/diagnosis` | Diagnostic du produit sur la simulation de référence (voir ci-dessous). |
+| `POST /api/products/monte-carlo` | Monte Carlo à la demande, par blocs de 5 000 trajectoires (voir ci-dessous). |
+| `POST /api/products/sensitivity` | Matrice de sensibilité 5 × 5 : corps de `/price`, `row` (barrière de protection, de coupon, de rappel, dégressivité ou maturité) et `column` (un autre de ces paramètres ou `vol`, décalage de −4 à +4 points de toutes les volatilités ; maturité par défaut). Coupon au pair, probabilité de perte et motif d'une combinaison impossible par case ; la case du produit égale le coupon au pair de `/price`. 422 par champ (axe égal aux lignes, barrière de coupon de l'Athena). ~1,5 s. |
+| `POST /api/products/report` | Rapport PDF du produit (voir ci-dessous). |
 
 **Corps de `POST /api/products/price`** : `{ tickers, params }`.
 - `tickers` : de 1 à 10 tickers, dans l'ordre de la liste. Une valeur hors univers est acceptée : sa fiche et son historique complet sont récupérés à la demande, gardés 24 h, une valeur à la fois.
@@ -283,6 +290,22 @@ $body = @{ tickers = @("ASML.AS", "SAP.DE", "HO.PA"); params = @{
 } } | ConvertTo-Json -Depth 4
 Invoke-RestMethod -Method Post "http://127.0.0.1:8000/api/products/price" -ContentType "application/json" -Body $body
 ```
+
+**`POST /api/products/diagnosis`** reçoit le corps de `/price` et en partage les erreurs. La simulation de référence (5 000 trajectoires, graine 42) est gardée en mémoire avec le calcul : passer de Produit à Diagnostic ne resimule pas. Réponse `{ underlyings, terms, error, profile, basket, riskWorstOf, stats, rate, provenance }` :
+- `profile` : `label` (`prudent`, `balanced` ou `aggressive`), `score` et `factors` (`volatility`, `correlation` pour un worst-of seulement, `loss`), chacun `{ id, value, level }` avec `level` 0 (faible), 1 (modéré) ou 2 (élevé). Seuils : volatilité moyenne 25 et 35 %, corrélation moyenne 0,6 et 0,3, perte en capital 10 et 25 % (bornes modérées) ; somme 0–1 Prudent, 2–3 Équilibré, 4+ Agressif, perte au-dessus de 25 % toujours Agressif ;
+- `basket` : `count`, `meanVol252`, `meanCorrelation` (nulle pour une valeur), `correlationMethod` et `correlationWindow` (méthode de `basket-analytics`), `meanDividendYield` (dividende absent à 0 %), `meanUpsidePct` et `upsideCount` (potentiels connus seulement), `sectors` (distincts, dans l'ordre du panier) ;
+- `riskWorstOf` (worst-of de deux valeurs ou plus, sinon `null`) : pour chaque valeur, `belowProtectionProbability` (performance à l'échéance sous la protection, rappel ou non) et `worstProbability` (la moins performante à la fin de vie, total de 100 %) ; puis `meanRisk`, `worstBelowProtectionProbability` et `lossProbability` ;
+- `stats` : les indicateurs du moteur (`expectedLifeYears`, `earlyRecallProbability`, `lossProbability`, `meanLossPct`, `protectionBreachProbability`, `couponRatio`, `repaymentP10/P50/P90`, `referenceCouponPct`) et `observations`, avec `recallProbability` et `couponProbability` à chaque date.
+
+**`POST /api/products/monte-carlo`** reçoit le corps de `/price` et `paths` : 5 000, 20 000 (défaut) ou 50 000 ; un autre nombre donne une 422 `{ "field": "paths", "message": "trajectoires : 5 000, 20 000 ou 50 000" }`. Le bloc `i` est tiré avec la graine `42 + i` : 5 000 trajectoires redonnent exactement le diagnostic. Réponse `{ terms, schedule, error, paths, seconds, stats, figures, provenance }`, avec `figures` :
+- `convergence` : coupon au pair cumulé après chaque bloc ;
+- `histogram` : classes de 5 points du total remboursé (non actualisé, coupons compris), `{ low, high, probability }`, et `belowNominalProbability` ;
+- `life` : probabilité d'arrêt à chaque observation (rappel ou échéance) ;
+- `sample` : 100 trajectoires du premier bloc, niveau du panier en % à chaque observation vécue.
+
+Sur le même Phoenix, le 2026-12-11 : diagnostic en 1,7 s (durée de vie espérée 2,34 ans, risque moyen des valeurs 32,1 %, la moins performante sous la protection 69,5 %, perte en capital 56,4 %). Monte Carlo : 0,01 s de calcul pour 5 000 trajectoires (mêmes chiffres que le diagnostic), 0,05 s pour 20 000, 0,12 s pour 50 000, environ 1,5 s par requête avec la lecture des données. Pire cas mesuré (10 valeurs, 96 mois, mensuel, barrière américaine) : 8,7 s pour 50 000.
+
+**`POST /api/products/report`** reçoit le corps de `/price` et, en option, `paths` (5 000, 20 000 ou 50 000), le nombre de trajectoires de la dernière simulation de Monte Carlo du produit ; sans `paths`, pas de section Monte Carlo. La réponse est le PDF (`application/pdf`), nommé par `Content-Disposition` : `Phoenix_ASML.AS-SAP.DE-HO.PA_2026-12-11.pdf`. Les chiffres viennent du service de produit (même simulation de référence que `/price` et `/diagnosis`), le gabarit `app/templates/product_report.html` est rendu par Chromium sans interface (Playwright), un navigateur lancé par rapport. Erreurs : 422 pour des paramètres invalides (`detail` en liste de champs, comme `/price`) ou un produit impossible à calculer (`detail` en phrase) ; 503 si Chromium est introuvable, avec la commande d'installation. Le rapport comprend une partie « Détails par actif & corrélation » : fourchettes 52 et 4 semaines et moyennes mobiles 20 et 50 séances tirées de l'historique long, volatilités, PEG, note des analystes, potentiel, dividende, corrélation de chaque paire et sa lecture selon le mode de panier. La partie « Résultats simulés » met les indicateurs en cartes et trace les 100 premières trajectoires de la simulation de référence (gardées en mémoire avec elle), colorées par issue. Sur le même Phoenix avec 20 000 trajectoires : 4 à 10 s selon la machine, dont l'essentiel au lancement de Chromium, 4 pages.
 
 ## Terminal IA
 

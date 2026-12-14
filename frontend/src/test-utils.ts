@@ -1,9 +1,10 @@
 import { vi } from 'vitest'
 import type {
   Criterion, MetricId, ScreenerQuery, ScreenerResult, ScreenerStock, UniverseStatus,
-  IndexStocks, IndexSummary, Market, ProductConfig, ProductPrice, ProductUnderlying, RecommendationLabel, Sector,
-  SectorStats, SortKey, Stock, StockPageData,
+  IndexStocks, IndexSummary, Market, MonteCarloResult, ProductConfig, ProductDiagnosis, ProductPrice, ProductUnderlying,
+  RecommendationLabel, Sector, SectorStats, SortKey, Stock, StockPageData,
 } from './api'
+import type { ProductStats } from './terminalTypes'
 import markets from './__fixtures__/markets.json'
 import { METRICS } from './screenerCatalog'
 
@@ -252,6 +253,68 @@ export function productPrice(tickers: string[], overrides: Partial<ProductPrice>
     error: null, fairCouponPct: 8.4, noFairValue: false, valueAtCouponPct: null,
     rate: { currency: 'EUR', rate: 2.5, label: 'Taux de dépôt de la BCE', note: null },
     provenance: { sources: ['yahoo:history'], asOf: '2026-12-10T18:00:00Z', stale: false },
+    ...overrides,
+  }
+}
+
+/** Indicateurs simulés d'un Phoenix trimestriel de 3 ans : 72 % de rappel anticipé, durée de vie de 1,42 an. */
+export function productStats(overrides: Partial<ProductStats> = {}): ProductStats {
+  const recalls = [20, 12, 9, 7, 5, 4, 4, 3, 3, 3, 2, 28]
+  return {
+    fairCouponPct: 8.4, fairParticipationPct: null, noFairValue: false, referenceCouponPct: 8.4, valueAtCouponPct: null,
+    earlyRecallProbability: 72, expectedLifeYears: 1.42, lossProbability: 9.5, meanLossPct: 41.2,
+    protectionBreachProbability: 9.5, couponRatio: 88, repaymentP10: 92, repaymentP50: 106, repaymentP90: 112,
+    observations: recalls.map((p, i) => ({
+      index: i + 1, month: 3 * (i + 1), maturity: i === 11, autocallBarrierPct: i === 11 ? null : 100,
+      couponBarrierPct: 70, recallProbability: p, couponProbability: 90 - i,
+    })),
+    ...overrides,
+  }
+}
+
+/** Réponse de `POST /api/products/diagnosis` : worst-of des valeurs données, sauf surcharge. */
+export function productDiagnosis(tickers: string[], overrides: Partial<ProductDiagnosis> = {}): ProductDiagnosis {
+  const price = productPrice(tickers)
+  return {
+    underlyings: tickers.map((t, i) => productUnderlying(t, i === 2 ? { sector: 'Consumer Cyclical', upsidePct: null } : {})),
+    terms: price.terms, error: null,
+    profile: {
+      label: 'balanced', score: 3, factors: [
+        { id: 'volatility', value: 31.2, level: 1 },
+        ...(tickers.length > 1 ? [{ id: 'correlation' as const, value: 0.48, level: 1 as const }] : []),
+        { id: 'loss', value: 9.5, level: 0 },
+      ],
+    },
+    basket: {
+      count: tickers.length, meanVol252: 31.2, meanCorrelation: tickers.length > 1 ? 0.48 : null,
+      correlationMethod: 'daily', correlationWindow: '1 an', meanDividendYield: 1.5, meanUpsidePct: 12.5,
+      upsideCount: Math.min(tickers.length, 2), sectors: tickers.length > 2 ? ['Technology', 'Consumer Cyclical'] : ['Technology'],
+    },
+    riskWorstOf: tickers.length > 1 ? {
+      protectionBarrierPct: 60, meanRisk: 10.2, worstBelowProtectionProbability: 21.7, lossProbability: 9.5,
+      assets: tickers.map((t, i) => ({ ticker: t, belowProtectionProbability: 9 + i, worstProbability: [50, 30, 20][i] ?? 0 })),
+    } : null,
+    stats: productStats(), rate: price.rate, provenance: price.provenance,
+    ...overrides,
+  }
+}
+
+/** Réponse de `POST /api/products/monte-carlo` : quatre blocs pour 20 000 trajectoires, sauf surcharge. */
+export function monteCarloResult(tickers: string[], paths = 20000, overrides: Partial<MonteCarloResult> = {}): MonteCarloResult {
+  const price = productPrice(tickers)
+  return {
+    terms: price.terms, schedule: price.schedule, error: null, paths, seconds: 3.4, stats: productStats(),
+    figures: {
+      convergence: Array.from({ length: paths / 5000 }, (_, i) => ({ paths: 5000 * (i + 1), fairCouponPct: 8.3 + i * 0.03 })),
+      histogram: [
+        { low: 30, high: 35, probability: 4 }, { low: 60, high: 65, probability: 5.5 }, { low: 100, high: 105, probability: 30 },
+        { low: 105, high: 110, probability: 60.5 },
+      ],
+      belowNominalProbability: 9.5,
+      life: productStats().observations.map((r) => ({ index: r.index, month: r.month, probability: r.recallProbability! })),
+      sample: [[95, 102], [90, 85, 99, 101], [80, 70, 65, 60, 58, 55, 52, 50, 49, 47, 45, 44]],
+    },
+    provenance: price.provenance,
     ...overrides,
   }
 }

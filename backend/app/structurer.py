@@ -5,7 +5,7 @@ cache. La simulation est un Monte Carlo neutre au risque, corrélé par Cholesky
 mêmes chiffres. Les montants sont en % du nominal, les barrières en % du niveau initial, les probabilités en %.
 """
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Literal
 
 import numpy as np
@@ -282,6 +282,9 @@ class Paths:
     # Barrière américaine : minimum du panier depuis le départ, à chaque observation (trajectoires × observations).
     # Les analyses (spec product-analytics) y testent d'autres barrières et des maturités plus courtes.
     min_levels: np.ndarray | None = None
+    # Performance de chaque valeur aux observations (trajectoires × observations × valeurs), sur demande
+    # (`keep_assets`) : les risques du worst-of du diagnostic (spec product-diagnosis) en ont besoin.
+    asset_levels: np.ndarray | None = None
 
 
 def _aggregate(perf: np.ndarray, mode: BasketMode) -> np.ndarray:
@@ -309,7 +312,7 @@ def _basket_level(log_perf: np.ndarray, mode: BasketMode) -> np.ndarray:
 
 def simulate_paths(terms: ProductTerms, market: MarketInputs, *, seed: int = SEED, paths: int = PATHS,
                    vol_mult: float = 1.0, corr_shift: float = 0.0, rate_shift: float = 0.0,
-                   shock: float = 0.0) -> Paths:
+                   shock: float = 0.0, keep_assets: bool = False) -> Paths:
     """Trajectoires neutres au risque, pas à pas : aux observations, avec des sous-pas hebdomadaires pour une
     barrière américaine. Le tirage aléatoire ne dépend que de la graine et de la grille : les scénarios de stress
     partagent les mêmes chocs que le central."""
@@ -327,6 +330,7 @@ def simulate_paths(terms: ProductTerms, market: MarketInputs, *, seed: int = SEE
     running_min = _basket_level(log_perf, terms.basket_mode)
     levels = np.empty((paths, len(months)))
     min_levels = np.empty((paths, len(months))) if american else None
+    asset_levels = np.empty((paths, len(months), n)) if keep_assets else None
     previous = 0
     for k, month in enumerate(months):
         dt = (month - previous) / 12 / sub
@@ -339,8 +343,10 @@ def simulate_paths(terms: ProductTerms, market: MarketInputs, *, seed: int = SEE
         levels[:, k] = _basket_level(log_perf, terms.basket_mode)
         if american:
             min_levels[:, k] = running_min
+        if keep_assets:
+            asset_levels[:, k, :] = np.exp(log_perf)
     touched = running_min < barrier if american else np.zeros(paths, dtype=bool)
-    return Paths(levels=levels, touched=touched, min_levels=min_levels)
+    return Paths(levels=levels, touched=touched, min_levels=min_levels, asset_levels=asset_levels)
 
 
 @dataclass(frozen=True)
@@ -471,11 +477,15 @@ def _pct(mask: np.ndarray) -> float:
     return float(mask.mean() * 100)
 
 
-def _fair(flows: Cashflows) -> float | None:
-    unit = float(flows.unit_pv.mean())
+def _fair_of(redemption_pv: np.ndarray, unit_pv: np.ndarray) -> float | None:
+    unit = float(unit_pv.mean())
     if unit <= 0:
         return None
-    return (100 - float(flows.redemption_pv.mean())) / unit
+    return (100 - float(redemption_pv.mean())) / unit
+
+
+def _fair(flows: Cashflows) -> float | None:
+    return _fair_of(flows.redemption_pv, flows.unit_pv)
 
 
 def stats(terms: ProductTerms, flows: Cashflows, fair: float | None) -> ProductStats:
@@ -570,3 +580,36 @@ def structure(terms: ProductTerms, market: MarketInputs, paths: int = PATHS) -> 
             loss_probability=_pct(flows.redemption < 100 - 1e-9), expected_life_years=float(flows.life.mean())))
     return ProductResult(terms=terms, stats=result, stress=stress,
                          payoff=payoff(terms, 0.0 if note else reference, result.fair_participation_pct))
+
+
+# --- Monte Carlo par blocs (spec product-monte-carlo) ------------------------------------------------
+
+BLOCK = PATHS  # trajectoires par bloc : le bloc 0 est la simulation de référence
+SAMPLE = 100  # trajectoires de l'échantillon, prises dans le bloc 0
+
+
+@dataclass(frozen=True)
+class BlockRun:
+    flows: Cashflows  # flux de toutes les trajectoires, bloc après bloc
+    convergence: list[tuple[int, float | None]]  # coupon au pair cumulé après chaque bloc : (trajectoires, coupon)
+    sample: list[list[float]]  # niveau du panier en %, aux observations vécues, des premières trajectoires du bloc 0
+
+
+def simulate_blocks(terms: ProductTerms, market: MarketInputs, paths: int) -> BlockRun:
+    """Blocs de `BLOCK` trajectoires, le bloc i à la graine `SEED + i`, réduits à leurs flux avant le suivant : la
+    mémoire ne dépend que d'un bloc. 5 000 trajectoires redonnent exactement la simulation de référence."""
+    if paths <= 0 or paths % BLOCK:
+        raise ValueError(f"un multiple de {BLOCK} trajectoires")
+    blocks: list[Cashflows] = []
+    convergence: list[tuple[int, float | None]] = []
+    sample: list[list[float]] = []
+    for i in range(paths // BLOCK):
+        sim = simulate_paths(terms, market, seed=SEED + i, paths=BLOCK)
+        flows = cashflows(terms, sim, market.rate)
+        blocks.append(flows)
+        convergence.append(((i + 1) * BLOCK, _fair_of(np.concatenate([b.redemption_pv for b in blocks]),
+                                                      np.concatenate([b.unit_pv for b in blocks]))))
+        if i == 0:
+            sample = [(sim.levels[p, :flows.lived[p]] * 100).tolist() for p in range(min(SAMPLE, BLOCK))]
+    merged = Cashflows(**{f.name: np.concatenate([getattr(b, f.name) for b in blocks]) for f in fields(Cashflows)})
+    return BlockRun(flows=merged, convergence=convergence, sample=sample)

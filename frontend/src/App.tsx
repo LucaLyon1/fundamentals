@@ -29,7 +29,7 @@ import { useIndexStocks } from './useIndexStocks'
 import { useMacro } from './useMacro'
 import { useMarketNews } from './useMarketNews'
 import { useNavigation } from './useNavigation'
-import { useProduct } from './useProduct'
+import { useMonteCarlo, useProduct } from './useProduct'
 
 interface SectorsTabProps {
   market: string
@@ -87,6 +87,8 @@ export default function App() {
   const onStructuring = route.name === 'structuring'
   // Produit en cours : conservé au changement d'onglet et dans le navigateur (spec product-builder).
   const product = useProduct(onStructuring)
+  // Dernière simulation de Monte Carlo : gardée au changement de sous-onglet et d'onglet (spec product-monte-carlo).
+  const monteCarlo = useMonteCarlo(product.state, product.config)
   const macro = useMacro(onMacro)
   const [newsCategories, setNewsCategories] = useState<NewsCategory[]>([])
   const [newsMinImportance, setNewsMinImportance] = useState(3)
@@ -271,6 +273,7 @@ export default function App() {
             onRemove={product.remove}
             onDraftChange={product.setDraft}
             onReset={product.reset}
+            monteCarlo={monteCarlo}
           />
         </main>
       )}

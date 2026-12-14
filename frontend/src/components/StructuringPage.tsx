@@ -1,21 +1,27 @@
 import { useState, type ReactNode } from 'react'
 import type {
-  BarrierObservation, ProductConfig, ProductFrequency, ProductPrice, ProductUnderlying, StepDownFrequency,
+  BarrierObservation, ProductAxis, ProductConfig, ProductFrequency, ProductPrice, ProductUnderlying,
+  StepDownFrequency,
 } from '../api'
 import { pegTone, upsideTone } from '../colorScale'
 import { ABSENT, formatDate, formatNumber, formatPercent } from '../format'
 import {
-  FREQUENCY_LABELS, MAX_UNDERLYINGS, PER_YEAR, PERIOD_NOUNS, switchArchetype, type NumericField, type ProductDraft,
+  FREQUENCY_LABELS, MAX_UNDERLYINGS, PER_YEAR, PERIOD_NOUNS, PRODUCT_DISCLAIMER, productRequest, switchArchetype, type NumericField,
+  type ProductDraft,
   type ProductState, type UnderlyingPick,
 } from '../product'
 import { STRUCTURING_TABS, type StructuringTab } from '../router'
-import type { AddOutcome } from '../useProduct'
-import { useProductPrice } from '../useProduct'
+import type { ObservationRow } from '../terminalTypes'
+import type { AddOutcome, MonteCarloState } from '../useProduct'
+import { useProductDiagnosis, useProductPrice } from '../useProduct'
 import { Link } from './Link'
+import { MonteCarloPanel } from './MonteCarloPanel'
+import { ScheduleChart } from './ProductCharts'
+import { ProductDiagnosis } from './ProductDiagnosis'
+import { ReportButton } from './ProductReport'
+import { SensitivityDialog } from './SensitivityDialog'
 import { TickerSearchField } from './TickerSearchField'
 
-export const PRODUCT_DISCLAIMER = 'Simulation indicative sur paramètres historiques, ni cotation d’émetteur ni conseil '
-  + 'd’investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.'
 
 interface Props {
   sub: StructuringTab
@@ -27,10 +33,13 @@ interface Props {
   onRemove: (ticker: string) => void
   onDraftChange: (draft: ProductDraft) => void
   onReset: () => void
+  monteCarlo: MonteCarloState
 }
 
-/** Onglet Structuration (spec product-builder) : sous-onglets, puis le produit en cours. */
-export function StructuringPage({ sub, config, configError, onRetryConfig, state, onAdd, onRemove, onDraftChange, onReset }: Props) {
+/** Onglet Structuration (specs product-builder, product-diagnosis, product-monte-carlo, product-report) : sous-onglets, puis le produit. */
+export function StructuringPage({
+  sub, config, configError, onRetryConfig, state, onAdd, onRemove, onDraftChange, onReset, monteCarlo,
+}: Props) {
   return (
     <>
       <div className="structuring-head">
@@ -47,27 +56,35 @@ export function StructuringPage({ sub, config, configError, onRetryConfig, state
         </p>
       )}
       {config && state
-        ? <ProductBuilder config={config} state={state} onAdd={onAdd} onRemove={onRemove} onDraftChange={onDraftChange} />
+        ? {
+          product: <ProductBuilder config={config} state={state} onAdd={onAdd} onRemove={onRemove} onDraftChange={onDraftChange}
+            monteCarlo={monteCarlo} />,
+          diagnosis: <ProductDiagnosis config={config} state={state} />,
+          'monte-carlo': <MonteCarloPanel config={config} state={state} mc={monteCarlo} />,
+        }[sub]
         : !configError && <p className="empty" role="status">Chargement…</p>}
     </>
   )
 }
 
-function ProductBuilder({ config, state, onAdd, onRemove, onDraftChange }: {
+function ProductBuilder({ config, state, onAdd, onRemove, onDraftChange, monteCarlo }: {
   config: ProductConfig; state: ProductState; onAdd: Props['onAdd']; onRemove: Props['onRemove']
-  onDraftChange: Props['onDraftChange']
+  onDraftChange: Props['onDraftChange']; monteCarlo: MonteCarloState
 }) {
   const priced = useProductPrice(state, config)
+  // Probabilités de l'échéancier : celles du Diagnostic, sur la même simulation de référence gardée par le backend.
+  const { diagnosis } = useProductDiagnosis(state, config)
   return (
     <div className="product-builder">
       <Underlyings state={state} price={priced.price} loading={priced.loading} onAdd={onAdd} onRemove={onRemove}
         onRetry={priced.retry} />
       <div className="product-columns">
         <MechanismForm config={config} draft={state.draft} count={state.underlyings.length} errors={priced.errors}
-          onChange={onDraftChange} />
+          onChange={onDraftChange} request={priced.price?.error ? null : productRequest(state, config)} />
         <ProductResult state={state} price={priced.price} stale={priced.stale} error={priced.error}
-          onRetry={priced.retry} />
+          onRetry={priced.retry} observations={diagnosis?.stats?.observations ?? null} />
       </div>
+      <ReportButton config={config} state={state} mc={monteCarlo} />
     </div>
   )
 }
@@ -204,12 +221,13 @@ function Toggle<T extends string>({ label, value, options, onChange }: {
   )
 }
 
-function Field({ id, label, unit, error, hint, children }: {
-  id: string; label: string; unit?: string; error?: string; hint?: ReactNode; children: ReactNode
+function Field({ id, label, unit, error, hint, action, children }: {
+  id: string; label: string; unit?: string; error?: string; hint?: ReactNode; action?: ReactNode; children: ReactNode
 }) {
+  const name = <label className="product-label" htmlFor={id}>{label}</label>
   return (
     <div className="product-field">
-      <label className="product-label" htmlFor={id}>{label}</label>
+      {action ? <div className="product-label-cell">{name}{action}</div> : name}
       <div className="product-control">
         {children}
         {unit && <span className="criterion-unit micro">{unit}</span>}
@@ -225,11 +243,23 @@ const COUPON_HINTS = {
   athena: 'Versé in fine, cumulé, au rappel ou à l’échéance',
 } as const
 
-function MechanismForm({ config, draft, count, errors, onChange }: {
+/** Champs qui ouvrent une matrice de sensibilité (spec product-sensitivity). */
+const SENSITIVITY_AXES: Partial<Record<NumericField, ProductAxis>> = {
+  maturityMonths: 'maturity_months', autocallBarrierPct: 'autocall_barrier_pct', autocallStepDownPct: 'autocall_step_down_pct',
+  couponBarrierPct: 'coupon_barrier_pct', protectionBarrierPct: 'protection_barrier_pct',
+}
+
+function MechanismForm({ config, draft, count, errors, onChange, request }: {
   config: ProductConfig; draft: ProductDraft; count: number; errors: Partial<Record<NumericField, string>>
   onChange: (d: ProductDraft) => void
+  request: string | null // nul : produit incalculable, matrices désactivées
 }) {
   const phoenix = draft.archetype === 'autocall_phoenix'
+  const [sensitivity, setSensitivity] = useState<{ row: ProductAxis; opener: HTMLButtonElement } | null>(null)
+  const close = () => {
+    sensitivity?.opener.focus()
+    setSensitivity(null)
+  }
   const set = (patch: Partial<ProductDraft>) => onChange({ ...draft, ...patch })
   const input = (field: NumericField, placeholder?: string) => (
     <input id={`product-${field}`} className="bound-input product-input" inputMode="decimal" value={draft.values[field]}
@@ -237,8 +267,20 @@ function MechanismForm({ config, draft, count, errors, onChange }: {
       aria-describedby={errors[field] ? `product-${field}-error` : undefined}
       onChange={(e) => set({ values: { ...draft.values, [field]: e.target.value } })} />
   )
+  const sensitivityButton = (f: NumericField, label: string) => {
+    const row = SENSITIVITY_AXES[f]
+    return row && (
+      <button type="button" className="screen-action product-sensitivity-open" disabled={!request}
+        aria-label={`Sensibilité de ${label.toLowerCase()}`} title={`Sensibilité de ${label.toLowerCase()}`}
+        onClick={(e) => setSensitivity({ row, opener: e.currentTarget })}>
+        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+          {[0, 4.5, 9].flatMap((x) => [0, 4.5, 9].map((y) => <rect key={`${x}-${y}`} x={x} y={y} width="3" height="3" rx="0.5" />))}
+        </svg>
+      </button>
+    )
+  }
   const field = (f: NumericField, label: string, unit: string, extra?: ReactNode, hint?: ReactNode) => (
-    <Field id={`product-${f}`} label={label} error={errors[f]} hint={hint}>
+    <Field id={`product-${f}`} label={label} error={errors[f]} hint={hint} action={sensitivityButton(f, label)}>
       {input(f)}
       <span className="criterion-unit micro">{unit}</span>
       {extra}
@@ -285,6 +327,9 @@ function MechanismForm({ config, draft, count, errors, onChange }: {
         hint={COUPON_HINTS[draft.archetype]}>
         {input('couponRateAnnualPct', 'au pair')}
       </Field>
+      {sensitivity && request && (
+        <SensitivityDialog request={request} row={sensitivity.row} phoenix={phoenix} onClose={close} />
+      )}
     </section>
   )
 }
@@ -296,8 +341,9 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const level = (v: number | null) => formatPercent(v, v != null && !Number.isInteger(v) ? 1 : 0)
 const years = (months: number) => (months % 12 ? `${months} mois` : `${months / 12} an${months >= 24 ? 's' : ''}`)
 
-function ProductResult({ state, price, stale, error, onRetry }: {
+function ProductResult({ state, price, stale, error, onRetry, observations }: {
   state: ProductState; price: ProductPrice | null; stale: boolean; error: string | null; onRetry: () => void
+  observations: ObservationRow[] | null
 }) {
   if (state.underlyings.length === 0) {
     return (
@@ -345,7 +391,7 @@ function ProductResult({ state, price, stale, error, onRetry }: {
             </p>
           )}
           {price.rate?.note && <p className="micro product-note">{price.rate.note}</p>}
-          <Schedule price={price} />
+          <Schedule price={price} observations={observations} />
           {price.provenance?.asOf && (
             <p className="micro product-source">
               Historiques au <span className="num">{formatDate(price.provenance.asOf)}</span>
@@ -359,7 +405,7 @@ function ProductResult({ state, price, stale, error, onRetry }: {
   )
 }
 
-function Schedule({ price }: { price: ProductPrice }) {
+function Schedule({ price, observations }: { price: ProductPrice; observations: ObservationRow[] | null }) {
   const t = price.terms
   const phoenix = t.archetype === 'autocall_phoenix'
   const observation = t.barrierObservation === 'american' ? 'continue' : 'à maturité'
@@ -374,36 +420,40 @@ function Schedule({ price }: { price: ProductPrice }) {
       <p className="micro product-schedule-legend">
         {capitalize(FREQUENCY_LABELS[t.observationFrequency].toLowerCase())}, {years(t.maturityMonths)}{stepDown}
       </p>
-      <table className="term-table product-schedule">
-        <thead>
-          <tr>
-            <th scope="col" className="num">N°</th>
-            <th scope="col" className="num">Mois</th>
-            <th scope="col" className="num">Rappel</th>
-            {phoenix && <th scope="col" className="num">Coupon</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {price.schedule.map((r) => (r.maturity
-            ? (
-              <tr key={r.index} className="product-maturity">
-                <td className="num">{r.index}</td>
-                <td className="num">{r.month}</td>
-                <td colSpan={phoenix ? 2 : 1} className="num">
-                  Échéance · protection {level(t.protectionBarrierPct)} {observation}
-                </td>
-              </tr>
-            )
-            : (
-              <tr key={r.index}>
-                <td className="num">{r.index}</td>
-                <td className="num">{r.month}</td>
-                <td className="num">{level(r.autocallBarrierPct)}</td>
-                {phoenix && <td className="num">{level(r.couponBarrierPct)}</td>}
-              </tr>
-            )))}
-        </tbody>
-      </table>
+      {observations && <ScheduleChart rows={observations} phoenix={phoenix} />}
+      <details className="product-schedule-table">
+        <summary className="micro">Voir le tableau</summary>
+        <table className="term-table product-schedule">
+          <thead>
+            <tr>
+              <th scope="col" className="num">N°</th>
+              <th scope="col" className="num">Mois</th>
+              <th scope="col" className="num">Rappel</th>
+              {phoenix && <th scope="col" className="num">Coupon</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {price.schedule.map((r) => (r.maturity
+              ? (
+                <tr key={r.index} className="product-maturity">
+                  <td className="num">{r.index}</td>
+                  <td className="num">{r.month}</td>
+                  <td colSpan={phoenix ? 2 : 1} className="num">
+                    Échéance · protection {level(t.protectionBarrierPct)} {observation}
+                  </td>
+                </tr>
+              )
+              : (
+                <tr key={r.index}>
+                  <td className="num">{r.index}</td>
+                  <td className="num">{r.month}</td>
+                  <td className="num">{level(r.autocallBarrierPct)}</td>
+                  {phoenix && <td className="num">{level(r.couponBarrierPct)}</td>}
+                </tr>
+              )))}
+          </tbody>
+        </table>
+      </details>
     </>
   )
 }

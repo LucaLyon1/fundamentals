@@ -6,7 +6,7 @@ Le structureur envoie à son client un rapport PDF du produit qu'il a composé e
 
 ## What Changes
 
-- Nouveau sous-onglet **« Rapport »** (`/structuration/rapport`), après Monte Carlo : il liste les sections du rapport du produit en cours et propose « Générer le PDF ».
+- Nouveau bouton **« Rapport »** en bas du sous-onglet Produit : il génère et télécharge le PDF du produit en cours (pas de sous-onglet Rapport).
 - Le PDF reprend, dans cet ordre :
   - l'en-tête (titre du produit, date de génération, date des données) ;
   - les caractéristiques du produit ;
@@ -27,7 +27,7 @@ Le structureur envoie à son client un rapport PDF du produit qu'il a composé e
 
 ### New Capabilities
 
-- `product-report` : le sous-onglet Rapport, le contenu et l'ordre des sections du PDF, sa cohérence avec l'écran, son format, son nom de fichier et son endpoint.
+- `product-report` : le bouton Rapport, le contenu et l'ordre des sections du PDF, sa cohérence avec l'écran, son format, son nom de fichier et son endpoint.
 
 ### Modified Capabilities
 
@@ -42,8 +42,8 @@ Aucune.
 - **Dépendances** :
   - `playwright` et `jinja2` dans `pyproject.toml` ;
   - Chromium installé par `python -m playwright install chromium`, environ 150 Mo, ajouté à `start.ps1` et au README.
-- **Frontend** : sous-onglet Rapport, téléchargement du fichier, `api.ts`, tests.
-- **Documentation** : `DESIGN.md` (le sous-onglet, pas encore la mise en page du PDF), `PLAN.md`, README backend.
+- **Frontend** : bouton Rapport du sous-onglet Produit, téléchargement du fichier, `api.ts`, tests.
+- **Documentation** : `DESIGN.md` (le bouton, pas encore la mise en page du PDF), `PLAN.md`, README backend.
 
 ## Hors périmètre
 
