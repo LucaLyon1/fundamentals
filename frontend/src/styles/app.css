@@ -2872,7 +2872,8 @@ th.sorted .sort-button {
   border-radius: 50%; transform: translate(-50%, -50%);
 }
 .diag-score { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; height: 6px; }
-.diag-score > span { color: var(--rule-strong); background: currentColor; border-radius: 2px; }
+.diag-score > span { background: currentColor; border-radius: 2px; }
+.diag-score > span:not([class]) { color: var(--rule-strong); }
 .diag-split-bar { display: flex; gap: 2px; height: 6px; }
 .diag-split-bar > span { border-radius: 3px; }
 .diag-split-bar .is-recall { background: var(--schedule-recall); }
@@ -2907,6 +2908,27 @@ th.sorted .sort-button {
 .product-diagnosis .tone-neutral { color: var(--tone-neutral); }
 .product-diagnosis .tone-bad { color: var(--tone-bad); }
 .product-diagnosis .tone-very-bad { color: var(--tone-very-bad); }
+
+/* Variantes et Comparaison (spec product-comparison). */
+.product-variant { display: flex; align-items: center; gap: var(--gutter); margin-bottom: var(--gutter); }
+.product-variant .micro { color: var(--text-2); }
+.comparison-table th[scope="col"] { vertical-align: top; text-align: left; }
+.comparison-table th[scope="row"] { color: var(--text-2); font-weight: 400; white-space: nowrap; }
+.comparison-table td, .comparison-table td.num { color: var(--text-2); text-align: left; }
+.comparison-table td.is-different { color: var(--text-1); font-weight: 600; box-shadow: inset 2px 0 0 var(--text-1); }
+.comparison-table td.is-stale { opacity: 0.5; }
+.comparison-group th { padding-top: 16px; color: var(--text-1); font-weight: 600; text-align: left; }
+.comparison-letter { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 4px;
+  border: 1px solid var(--rule-strong); border-radius: 4px; color: var(--text-1); font-size: 11px; font-weight: 650; }
+.comparison-actions { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.comparison-error { display: block; margin-top: 4px; color: var(--down); font-weight: 400; text-transform: none; letter-spacing: 0; }
+.comparison-schedules { display: grid; gap: var(--gutter); }
+.comparison-subtitle { margin: var(--section-gap) 0 10px; }
+.comparison-caption { margin: 0 0 6px; color: var(--text-2); }
+.comparison-profile .diag-cards { margin: 0 0 var(--gutter); }
+.comparison-schedules figure { margin: 0; min-width: 0; }
+.comparison-schedules figcaption { margin-bottom: 6px; color: var(--text-2); }
+.comparison-note { margin: var(--gutter) 0 0; color: var(--text-3); }
 
 /* Bouton « Rapport » en bas du sous-onglet Produit (spec product-report), sa note en micro à côté. */
 .product-report-actions { display: flex; align-items: center; gap: var(--gutter); }

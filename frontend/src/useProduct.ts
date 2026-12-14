@@ -4,8 +4,8 @@ import {
   type ProductConfig, type ProductParams,
 } from './api'
 import {
-  defaultDraft, draftErrors, loadProduct, MAX_UNDERLYINGS, productRequest, saveProduct, type ProductDraft, type ProductState,
-  type UnderlyingPick,
+  defaultDraft, draftErrors, freeLetter, loadProduct, loadVariants, MAX_UNDERLYINGS, productRequest, saveProduct, saveVariants,
+  VARIANT_LETTERS, type ProductDraft, type ProductState, type UnderlyingPick, type Variant, type VariantLetter,
 } from './product'
 import { useDebounced } from './useScreener'
 
@@ -50,10 +50,29 @@ export function useProduct(active: boolean) {
   const remove = (ticker: string) => state && update({ ...state, underlyings: state.underlyings.filter((u) => u.ticker !== ticker) })
   const setDraft = (draft: ProductDraft) => state && update({ ...state, draft })
   const reset = () => config && update({ underlyings: [], draft: defaultDraft(config) })
+  const replace = (next: ProductState) => update(next)
 
   return {
-    config, configError, retryConfig: () => setAttempt((n) => n + 1), state, add, remove, setDraft, reset,
+    config, configError, retryConfig: () => setAttempt((n) => n + 1), state, add, remove, setDraft, reset, replace,
   }
+}
+
+/** Variantes gardées (spec product-comparison) : conservées dans le navigateur, hors du produit en cours. */
+export function useVariants() {
+  const [variants, setVariants] = useState<Variant[]>(() => loadVariants())
+  const store = (next: Variant[]) => {
+    const sorted = VARIANT_LETTERS.flatMap((l) => next.find((v) => v.letter === l) ?? [])
+    setVariants(sorted)
+    saveVariants(sorted)
+  }
+  /** Garde le produit sous la première lettre libre ; `null` à trois variantes. */
+  const keep = (state: ProductState): VariantLetter | null => {
+    const letter = freeLetter(variants)
+    if (letter) store([...variants, { letter, state }])
+    return letter
+  }
+  const remove = (letter: VariantLetter) => store(variants.filter((v) => v.letter !== letter))
+  return { variants, keep, remove }
 }
 
 type ProductCall<T> = (tickers: string[], params: ProductParams, signal?: AbortSignal) => Promise<T>

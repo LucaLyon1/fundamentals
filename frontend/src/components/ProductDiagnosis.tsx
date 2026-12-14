@@ -123,11 +123,25 @@ const FACTOR_SCALES = {
 } as const
 
 function ProfileSection({ profile }: { profile: ProductProfile }) {
-  const tone = PROFILE_TONES[profile.label]
-  const max = 2 * profile.factors.length
   return (
     <section className="panel product-profile" aria-labelledby="diagnosis-profile">
       <h2 className="section-title" id="diagnosis-profile">Profil du produit</h2>
+      <ProfileCards profile={profile} />
+      <p className="micro product-profile-rule">
+        Chaque facteur compte 0 (faible), 1 (modéré) ou 2 (élevé) : 0 ou 1 point, Prudent ; 2 ou 3, Équilibré ; 4 et plus,
+        Agressif. Une perte en capital de plus de 25 % rend toujours le produit Agressif. Volatilité : faible sous 25 %,
+        élevée au-dessus de 35 % ; corrélation (worst-of) : risque faible à 0,6 ou plus, élevé sous 0,3 ; perte en capital :
+        faible sous 10 %, élevée au-dessus de 25 %.
+      </p>
+    </section>
+  )
+}
+
+/** Cartes du profil (verdict puis facteurs), reprises telles quelles par la Comparaison. */
+export function ProfileCards({ profile }: { profile: ProductProfile }) {
+  const tone = PROFILE_TONES[profile.label]
+  const max = 2 * profile.factors.length
+  return (
       <div className="diag-cards">
         <Card className="product-profile-verdict" bar={(
           <span className="diag-score">
@@ -153,13 +167,6 @@ function ProfileSection({ profile }: { profile: ProductProfile }) {
           ))}
         </ul>
       </div>
-      <p className="micro product-profile-rule">
-        Chaque facteur compte 0 (faible), 1 (modéré) ou 2 (élevé) : 0 ou 1 point, Prudent ; 2 ou 3, Équilibré ; 4 et plus,
-        Agressif. Une perte en capital de plus de 25 % rend toujours le produit Agressif. Volatilité : faible sous 25 %,
-        élevée au-dessus de 35 % ; corrélation (worst-of) : risque faible à 0,6 ou plus, élevé sous 0,3 ; perte en capital :
-        faible sous 10 %, élevée au-dessus de 25 %.
-      </p>
-    </section>
   )
 }
 

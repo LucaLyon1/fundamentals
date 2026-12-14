@@ -172,21 +172,57 @@ const MODES = ['worst_of', 'equally_weighted']
 const FREQUENCIES = Object.keys(PER_YEAR)
 const NUMERIC_FIELDS = Object.keys(UNITS) as NumericField[]
 
+/** Produit de la forme attendue (sous-jacents et brouillon complet). */
+function validProduct(raw: ProductState | null | undefined): raw is ProductState {
+  if (!raw || !Array.isArray(raw.underlyings) || raw.underlyings.length > MAX_UNDERLYINGS) return false
+  const d = raw.draft
+  return raw.underlyings.every((u) => typeof u?.ticker === 'string' && typeof u.name === 'string')
+    && ARCHETYPES.includes(d?.archetype) && MODES.includes(d.basketMode) && FREQUENCIES.includes(d.observationFrequency)
+    && ['observation', 'annual'].includes(d.autocallStepDownFrequency) && typeof d.memoryCoupon === 'boolean'
+    && ['european', 'american'].includes(d.barrierObservation)
+    && NUMERIC_FIELDS.every((f) => typeof d.values?.[f] === 'string')
+}
+
 /** Produit enregistré ; `null` s'il manque, est illisible ou d'une autre forme (on repart alors du défaut). */
 export function loadProduct(storage: Storage = localStorage): ProductState | null {
   try {
     const raw = JSON.parse(storage.getItem(STORAGE_KEY) ?? 'null') as ProductState | null
-    if (!raw || !Array.isArray(raw.underlyings) || raw.underlyings.length > MAX_UNDERLYINGS) return null
-    const d = raw.draft
-    const ok = raw.underlyings.every((u) => typeof u?.ticker === 'string' && typeof u.name === 'string')
-      && ARCHETYPES.includes(d?.archetype) && MODES.includes(d.basketMode) && FREQUENCIES.includes(d.observationFrequency)
-      && ['observation', 'annual'].includes(d.autocallStepDownFrequency) && typeof d.memoryCoupon === 'boolean'
-      && ['european', 'american'].includes(d.barrierObservation)
-      && NUMERIC_FIELDS.every((f) => typeof d.values?.[f] === 'string')
-    return ok ? raw : null
+    return validProduct(raw) ? raw : null
   } catch {
     return null
   }
+}
+
+// --- Variantes (spec product-comparison) ----------------------------------------------------------
+
+export const VARIANTS_KEY = 'fundamentals.variants.v1'
+export const VARIANT_LETTERS = ['B', 'C', 'D'] as const
+export type VariantLetter = typeof VARIANT_LETTERS[number]
+export interface Variant { letter: VariantLetter; state: ProductState }
+
+/** Variantes gardées, dans l'ordre de leur lettre ; une entrée illisible est ignorée sans écarter les autres. */
+export function loadVariants(storage: Storage = localStorage): Variant[] {
+  try {
+    const raw = JSON.parse(storage.getItem(VARIANTS_KEY) ?? '[]') as Variant[]
+    if (!Array.isArray(raw)) return []
+    const valid = raw.filter((v) => VARIANT_LETTERS.includes(v?.letter) && validProduct(v.state))
+    return VARIANT_LETTERS.flatMap((l) => valid.find((v) => v.letter === l) ?? [])
+  } catch {
+    return []
+  }
+}
+
+export function saveVariants(variants: Variant[], storage: Storage = localStorage): void {
+  try {
+    storage.setItem(VARIANTS_KEY, JSON.stringify(variants))
+  } catch {
+    // Stockage indisponible : les variantes vivent le temps de la session.
+  }
+}
+
+/** Première lettre libre parmi B, C et D ; `null` à trois variantes. */
+export function freeLetter(variants: Variant[]): VariantLetter | null {
+  return VARIANT_LETTERS.find((l) => !variants.some((v) => v.letter === l)) ?? null
 }
 
 export function saveProduct(state: ProductState, storage: Storage = localStorage): void {

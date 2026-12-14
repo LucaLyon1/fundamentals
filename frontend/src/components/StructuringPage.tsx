@@ -6,17 +6,18 @@ import type {
 import { pegTone, upsideTone } from '../colorScale'
 import { ABSENT, formatDate, formatNumber, formatPercent } from '../format'
 import {
-  FREQUENCY_LABELS, MAX_UNDERLYINGS, PER_YEAR, PERIOD_NOUNS, PRODUCT_DISCLAIMER, productRequest, switchArchetype, type NumericField,
+  freeLetter, FREQUENCY_LABELS, MAX_UNDERLYINGS, PER_YEAR, PERIOD_NOUNS, PRODUCT_DISCLAIMER, productRequest, switchArchetype, type NumericField,
   type ProductDraft,
-  type ProductState, type UnderlyingPick,
+  type ProductState, type UnderlyingPick, type VariantLetter,
 } from '../product'
-import { STRUCTURING_TABS, type StructuringTab } from '../router'
+import { navigate, STRUCTURING_TABS, type StructuringTab } from '../router'
 import type { ObservationRow } from '../terminalTypes'
 import type { AddOutcome, MonteCarloState } from '../useProduct'
-import { useProductDiagnosis, useProductPrice } from '../useProduct'
+import { useProductDiagnosis, useProductPrice, useVariants } from '../useProduct'
 import { Link } from './Link'
 import { MonteCarloPanel } from './MonteCarloPanel'
 import { ScheduleChart } from './ProductCharts'
+import { ProductComparison } from './ProductComparison'
 import { ProductDiagnosis } from './ProductDiagnosis'
 import { ReportButton } from './ProductReport'
 import { SensitivityDialog } from './SensitivityDialog'
@@ -33,13 +34,15 @@ interface Props {
   onRemove: (ticker: string) => void
   onDraftChange: (draft: ProductDraft) => void
   onReset: () => void
+  onReplace: (state: ProductState) => void
   monteCarlo: MonteCarloState
 }
 
 /** Onglet Structuration (specs product-builder, product-diagnosis, product-monte-carlo, product-report) : sous-onglets, puis le produit. */
 export function StructuringPage({
-  sub, config, configError, onRetryConfig, state, onAdd, onRemove, onDraftChange, onReset, monteCarlo,
+  sub, config, configError, onRetryConfig, state, onAdd, onRemove, onDraftChange, onReset, onReplace, monteCarlo,
 }: Props) {
+  const variants = useVariants()
   return (
     <>
       <div className="structuring-head">
@@ -58,18 +61,20 @@ export function StructuringPage({
       {config && state
         ? {
           product: <ProductBuilder config={config} state={state} onAdd={onAdd} onRemove={onRemove} onDraftChange={onDraftChange}
-            monteCarlo={monteCarlo} />,
+            monteCarlo={monteCarlo} variants={variants} />,
           diagnosis: <ProductDiagnosis config={config} state={state} />,
           'monte-carlo': <MonteCarloPanel config={config} state={state} mc={monteCarlo} />,
+          comparison: <ProductComparison config={config} state={state} variants={variants.variants} onRemove={variants.remove}
+            onResume={(v) => { onReplace(v.state); navigate('/structuration') }} />,
         }[sub]
         : !configError && <p className="empty" role="status">Chargement…</p>}
     </>
   )
 }
 
-function ProductBuilder({ config, state, onAdd, onRemove, onDraftChange, monteCarlo }: {
+function ProductBuilder({ config, state, onAdd, onRemove, onDraftChange, monteCarlo, variants }: {
   config: ProductConfig; state: ProductState; onAdd: Props['onAdd']; onRemove: Props['onRemove']
-  onDraftChange: Props['onDraftChange']; monteCarlo: MonteCarloState
+  onDraftChange: Props['onDraftChange']; monteCarlo: MonteCarloState; variants: ReturnType<typeof useVariants>
 }) {
   const priced = useProductPrice(state, config)
   // Probabilités de l'échéancier : celles du Diagnostic, sur la même simulation de référence gardée par le backend.
@@ -84,6 +89,7 @@ function ProductBuilder({ config, state, onAdd, onRemove, onDraftChange, monteCa
         <ProductResult state={state} price={priced.price} stale={priced.stale} error={priced.error}
           onRetry={priced.retry} observations={diagnosis?.stats?.observations ?? null} />
       </div>
+      <KeepVariant request={priced.price?.error ? null : productRequest(state, config)} state={state} variants={variants} />
       <ReportButton config={config} state={state} mc={monteCarlo} />
     </div>
   )
@@ -331,6 +337,34 @@ function MechanismForm({ config, draft, count, errors, onChange, request }: {
         <SensitivityDialog request={request} row={sensitivity.row} phoenix={phoenix} onClose={close} />
       )}
     </section>
+  )
+}
+
+// --- Variantes (spec product-comparison) ------------------------------------------------------------
+
+function KeepVariant({ request, state, variants }: {
+  request: string | null; state: ProductState; variants: ReturnType<typeof useVariants>
+}) {
+  // La confirmation ne vaut que pour le produit gardé : elle disparaît dès qu'il change.
+  const [kept, setKept] = useState<{ letter: VariantLetter; request: string } | null>(null)
+  const full = freeLetter(variants.variants) == null
+  const reason = !request ? 'Produit incalculable : corrigez-le avant de le garder'
+    : full ? 'Trois variantes au plus : retirez-en une dans la Comparaison' : undefined
+  const keep = () => {
+    const letter = variants.keep(state)
+    if (letter && request) setKept({ letter, request })
+  }
+  return (
+    <div className="product-variant">
+      <button type="button" className="filter-trigger" disabled={reason != null} title={reason} onClick={keep}>
+        Garder comme variante
+      </button>
+      {kept && kept.request === request && (
+        <p className="micro" role="status">
+          Variante {kept.letter} gardée · <Link to="/structuration/comparaison">Comparer</Link>
+        </p>
+      )}
+    </div>
   )
 }
 

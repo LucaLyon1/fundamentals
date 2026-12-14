@@ -273,6 +273,7 @@ export default function App() {
             onRemove={product.remove}
             onDraftChange={product.setDraft}
             onReset={product.reset}
+            onReplace={product.replace}
             monteCarlo={monteCarlo}
           />
         </main>

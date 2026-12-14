@@ -18,6 +18,7 @@ export const STRUCTURING_TABS = [
   { id: 'product', path: '/structuration', label: 'Produit' },
   { id: 'diagnosis', path: '/structuration/diagnostic', label: 'Diagnostic' },
   { id: 'monte-carlo', path: '/structuration/monte-carlo', label: 'Monte Carlo' },
+  { id: 'comparison', path: '/structuration/comparaison', label: 'Comparaison' },
 ] as const
 export type StructuringTab = (typeof STRUCTURING_TABS)[number]['id']
 
