@@ -539,7 +539,8 @@ export function searchTickers(q: string, signal?: AbortSignal): Promise<SearchRe
   return getJson<SearchResult[]>(`/api/search?${new URLSearchParams({ q })}`, signal)
 }
 
-export type BuilderArchetype = 'autocall_phoenix' | 'athena'
+export type BuilderArchetype = 'autocall_phoenix' | 'athena' | 'barrier_reverse_convertible' | 'discount_certificate'
+  | 'capital_protected_note' | 'shark_fin' | 'bonus_certificate'
 export type ProductBasketMode = 'single' | 'worst_of' | 'equally_weighted'
 export type ProductFrequency = 'monthly' | 'quarterly' | 'semi_annual' | 'annual'
 export type StepDownFrequency = 'observation' | 'annual'
@@ -559,6 +560,11 @@ export interface ProductParams {
   protectionBarrierPct?: number
   barrierObservation?: BarrierObservation
   couponRateAnnualPct?: number
+  capitalProtectionFloorPct?: number
+  capPct?: number
+  bonusLevelPct?: number
+  knockOutBarrierPct?: number
+  rebatePct?: number
 }
 
 /** Bornes et défauts du moteur, servis par l'API : le formulaire n'en garde pas de copie. */
@@ -600,7 +606,8 @@ export interface ProductTerms {
   archetype: BuilderArchetype
   basketMode: ProductBasketMode
   maturityMonths: number
-  observationFrequency: ProductFrequency
+  /** Nulle pour un mécanisme observé à l'échéance seulement (spec product-mechanisms). */
+  observationFrequency: ProductFrequency | null
   autocallBarrierPct: number | null
   autocallStepDownPct: number | null
   autocallStepDownFrequency: StepDownFrequency | null
@@ -609,6 +616,11 @@ export interface ProductTerms {
   protectionBarrierPct: number | null
   barrierObservation: BarrierObservation | null
   couponRateAnnualPct: number | null
+  capitalProtectionFloorPct: number | null
+  capPct: number | null
+  bonusLevelPct: number | null
+  knockOutBarrierPct: number | null
+  rebatePct: number | null
 }
 
 export interface RiskFreeRate {
@@ -625,6 +637,10 @@ export interface ProductPrice {
   /** Raison d'un produit impossible à calculer. */
   error: string | null
   fairCouponPct: number | null
+  /** Participation au pair : note à capital protégé, shark fin. */
+  fairParticipationPct: number | null
+  /** Prix juste en % du niveau initial : discount, bonus. */
+  fairPricePct: number | null
   noFairValue: boolean
   valueAtCouponPct: number | null
   rate: RiskFreeRate | null
@@ -725,11 +741,12 @@ export interface MonteCarloResult {
 
 /** Matrice de sensibilité (spec product-sensitivity) : le paramètre cliqué en lignes, un axe au choix en colonnes. */
 export type ProductAxis = 'protection_barrier_pct' | 'coupon_barrier_pct' | 'autocall_barrier_pct' | 'autocall_step_down_pct'
-  | 'maturity_months'
+  | 'maturity_months' | 'capital_protection_floor_pct' | 'cap_pct' | 'bonus_level_pct' | 'knock_out_barrier_pct'
+  | 'rebate_pct'
 export type SensitivityColumn = ProductAxis | 'vol'
 
 export interface SensitivityCell {
-  fairPct: number | null // nul : aucun coupon positif au pair, ou combinaison impossible
+  fairPct: number | null // mesure au pair (coupon, participation, prix) ; nul : aucune, ou combinaison impossible
   lossProbability: number | null
   reason: string | null // motif d'une combinaison impossible
 }

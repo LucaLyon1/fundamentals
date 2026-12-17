@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from app.basket import MAX_BASKET, MIN_BASKET
 from app.models import ScreenerStock
 from app.product_analytics import SolveParameter
-from app.structurer import ProductParams
+from app.structurer import TerminalProductParams
 from app.terminal_ui import (
     MAX_TABLE_ROWS, METRIC_FIELDS, PRODUCT_CARD_TYPES, DetailKind, DropScreenRowOut, FundamentalsRow, StockMetrics, TerminalCard, dump_card,
     validate_card,
@@ -43,7 +43,7 @@ class CardEdit(BaseModel):
 class CanvasEdit(CardEdit):
     """Modification d'une carte, avec, pour un produit structuré affiché, ses termes changés, une résolution ou des
     cartes de détail à afficher."""
-    product: ProductParams | None = None  # paramètres changés d'un produit structuré affiché
+    product: TerminalProductParams | None = None  # paramètres changés d'un produit structuré affiché
     product_solve: ProductSolve | None = None  # résolution sur un produit affiché
     show_details: list[DetailKind] = []  # cartes de détail à ajouter pour un produit affiché
 

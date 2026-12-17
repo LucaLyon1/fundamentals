@@ -14,8 +14,9 @@ import numpy as np
 
 from app.models import ApiModel
 from app.structurer import (
-    ARCHETYPE_LABELS, BOUNDS, FIELD_LABELS, PATHS, PER_YEAR, Cashflows, MarketInputs, Paths, ProductStats, ProductTerms,
-    _aggregate, _fair, _pct, cashflows, maturity_label, observation_months, simulate_paths,
+    ARCHETYPE_LABELS, BOUNDS, FIELD_LABELS, MEASURES, PATHS, PER_YEAR, Cashflows, MarketInputs, Measure, Paths,
+    ProductStats, ProductTerms, _aggregate, _fair, _pct, cashflows, maturity_label, measure_value, observation_months,
+    simulate_paths,
 )
 
 GRID_SIZE = 5
@@ -25,20 +26,22 @@ MIN_LAUNCHES = 52  # un an de lancements hebdomadaires
 VOL_BUMP, DIVIDEND_BUMP, CORRELATION_BUMP = 0.02, 0.005, 0.10
 MIN_VOL = 0.01
 
-Measure = Literal["coupon", "participation"]
 SolveParameter = Literal["protection_barrier_pct", "coupon_barrier_pct", "maturity_months", "capital_protection_floor_pct"]
 
 
 def _measure(terms: ProductTerms) -> Measure:
-    return "participation" if terms.archetype == "capital_protected_note" else "coupon"
+    return MEASURES[terms.archetype]
 
 
 def _positive(fair: float | None) -> float | None:
     return fair if fair is not None and fair > 0 else None
 
 
-def _loss(flows: Cashflows) -> float:
-    return _pct(flows.redemption < 100 - 1e-9)
+def _loss(flows: Cashflows, terms: ProductTerms | None = None) -> float:
+    """Probabilité de perte en capital : remboursement sous le nominal, ou sous le prix juste pour un certificat
+    (spec product-mechanisms, « Perte en capital des certificats »)."""
+    price = measure_value(terms, flows) if terms is not None and MEASURES[terms.archetype] == "price" else None
+    return _pct(flows.redemption < (price if price is not None else 100) - 1e-9)
 
 
 # --- Trajectoires par maturité ----------------------------------------------------------------
@@ -84,7 +87,7 @@ def _flows(terms: ProductTerms, sim: Paths, rate: float) -> Cashflows:
     barrière : `touched` est recalculé sur le minimum cumulé."""
     if sim.min_levels is not None and terms.barrier_observation == "american":
         sim = Paths(levels=sim.levels, touched=sim.min_levels[:, -1] < (terms.protection_barrier_pct or 0) / 100,
-                    min_levels=sim.min_levels)
+                    min_levels=sim.min_levels, max_levels=sim.max_levels)
     return cashflows(terms, sim, rate)
 
 
@@ -134,15 +137,18 @@ def pricing_grid(terms: ProductTerms, market: MarketInputs, rates: dict[int, flo
 # --- Matrice de sensibilité (spec product-sensitivity) --------------------------------------------
 
 GridAxis = Literal["protection_barrier_pct", "coupon_barrier_pct", "autocall_barrier_pct", "autocall_step_down_pct",
-                   "maturity_months", "capital_protection_floor_pct", "vol"]
+                   "maturity_months", "capital_protection_floor_pct", "cap_pct", "bonus_level_pct",
+                   "knock_out_barrier_pct", "rebate_pct", "vol"]
 AXIS_STEPS = {"protection_barrier_pct": 5.0, "coupon_barrier_pct": 5.0, "autocall_barrier_pct": 5.0,
-              "autocall_step_down_pct": 1.0, "maturity_months": 12.0, "capital_protection_floor_pct": 5.0}
+              "autocall_step_down_pct": 1.0, "maturity_months": 12.0, "capital_protection_floor_pct": 5.0,
+              "cap_pct": 5.0, "bonus_level_pct": 5.0, "knock_out_barrier_pct": 5.0, "rebate_pct": 1.0}
 VOL_SHIFTS = [-4.0, -2.0, 0.0, 2.0, 4.0]  # points de volatilité, sur tous les sous-jacents à la fois
 IMPOSSIBLE_COUPON_BARRIER = "combinaison impossible : barrière de coupon au-dessus de la barrière de rappel"
+IMPOSSIBLE_CAP = "combinaison impossible : cap sous le bonus"
 
 
 class SensitivityCell(ApiModel):
-    fair_pct: float | None = None  # coupon (ou participation) au pair ; nul sans valeur positive ou si impossible
+    fair_pct: float | None = None  # mesure au pair (coupon, participation, prix) ; nul sans valeur ou si impossible
     loss_probability: float | None = None
     reason: str | None = None  # motif d'une combinaison impossible
 
@@ -197,8 +203,11 @@ def sensitivity_grid(terms: ProductTerms, market: MarketInputs, rates: dict[int,
                     and t.coupon_barrier_pct > t.autocall_barrier_pct:
                 line.append(SensitivityCell(reason=IMPOSSIBLE_COUPON_BARRIER))
                 continue
+            if t.bonus_level_pct is not None and t.cap_pct < t.bonus_level_pct:
+                line.append(SensitivityCell(reason=IMPOSSIBLE_CAP))
+                continue
             flows = _flows(t, sims[(shift, t.maturity_months)], rates[t.maturity_months] if by_maturity else market.rate)
-            line.append(SensitivityCell(fair_pct=_positive(_fair(flows)), loss_probability=_loss(flows)))
+            line.append(SensitivityCell(fair_pct=measure_value(t, flows), loss_probability=_loss(flows, t)))
         cells.append(line)
     return SensitivityGrid(row=row, column=column, rows=rows, columns=columns, cells=cells,
                            product_row=_axis_value(terms, row), product_column=_axis_value(terms, column))

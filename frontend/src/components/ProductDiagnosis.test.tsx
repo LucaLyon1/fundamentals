@@ -7,7 +7,7 @@ import type { MonteCarloResult, ProductDiagnosis, ProductParams } from '../api'
 import App from '../App'
 import { STORAGE_KEY, type ProductState } from '../product'
 import {
-  MARKETS, mockApi, monteCarloResult, PRODUCT_CONFIG, productDiagnosis, productPrice,
+  MARKETS, mockApi, monteCarloResult, PRODUCT_CONFIG, productDiagnosis, productPrice, productStats,
 } from '../test-utils'
 
 afterEach(() => {
@@ -141,6 +141,48 @@ describe('sous-onglet Diagnostic', () => {
     expect(within(product).getByText(/5 000 trajectoires/)).toBeInTheDocument()
   })
 
+  it('shark fin : participation, désactivation, sans rappel, coupons ni protection', async () => {
+    // Scénario « Indicateurs d'un shark fin ».
+    open('/structuration/diagnostic', THREE, { diagnosis: (b) => {
+      const d = productDiagnosis(b.tickers)
+      return { ...d,
+        terms: { ...d.terms, archetype: 'shark_fin', observationFrequency: null, autocallBarrierPct: null, couponBarrierPct: null,
+          memoryCoupon: null, protectionBarrierPct: null, capitalProtectionFloorPct: 100, knockOutBarrierPct: 130, rebatePct: 5 },
+        stats: productStats({ fairCouponPct: null, fairParticipationPct: 74, referenceCouponPct: null, earlyRecallProbability: null,
+          protectionBreachProbability: null, couponRatio: null, knockOutProbability: 31.5, lossProbability: 0, meanLossPct: null,
+          observations: [{ index: 1, month: 36, maturity: true, autocallBarrierPct: null, couponBarrierPct: null,
+            recallProbability: null, couponProbability: null }] }) }
+    } })
+    const product = await screen.findByRole('region', { name: 'Produit' })
+    expect(plain(within(product).getByText('Participation au pair').nextSibling!.textContent)).toBe('74,00 %')
+    expect(plain(within(product).getByText('Barrière désactivante touchée').nextSibling!.textContent)).toBe('31,5 %')
+    expect(within(product).getByText('Perte en capital moins d’une fois sur 10.')).toBeInTheDocument()
+    for (const gone of ['Rappel anticipé', 'Part des coupons versés', 'Protection franchie', 'Coupon au pair']) {
+      expect(within(product).queryByText(gone)).toBeNull()
+    }
+    expect(within(product).getByText(/à la participation au pair/)).toBeInTheDocument()
+  })
+
+  it('discount : prix juste, échéancier d’une ligne avec le cap, sans graphique', async () => {
+    // Scénarios « Échéancier d'un discount » et « Prix juste identique ».
+    open('/structuration/diagnostic', THREE, { diagnosis: (b) => {
+      const d = productDiagnosis(b.tickers)
+      return { ...d,
+        terms: { ...d.terms, archetype: 'discount_certificate', maturityMonths: 12, observationFrequency: null, autocallBarrierPct: null,
+          couponBarrierPct: null, memoryCoupon: null, protectionBarrierPct: null, capPct: 100 },
+        stats: productStats({ fairCouponPct: null, fairPricePct: 92, referenceCouponPct: null, earlyRecallProbability: null,
+          protectionBreachProbability: null, couponRatio: null, expectedLifeYears: 1,
+          observations: [{ index: 1, month: 12, maturity: true, autocallBarrierPct: null, couponBarrierPct: null,
+            recallProbability: null, couponProbability: null }] }) }
+    } })
+    const product = await screen.findByRole('region', { name: 'Produit' })
+    expect(plain(within(product).getByText('Prix juste').nextSibling!.textContent)).toBe('92,00 %')
+    expect(within(product).queryByRole('img', { name: /observation/ })).toBeNull()
+    const table = within(product).getByRole('table')
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['N°', 'Mois', 'Paiement'])
+    expect(within(table).getAllByRole('row').slice(1).map((r) => plain(r.textContent))).toEqual(['112Échéance · cap 100 %'])
+  })
+
   it('sous-onglet Produit : même graphique d’échéancier, probabilités du Diagnostic', async () => {
     const sent = open('/structuration', THREE)
     const result = await screen.findByRole('region', { name: 'Résultat' })
@@ -253,6 +295,29 @@ describe('sous-onglet Monte Carlo', () => {
     expect(plain(title.textContent)).toBe('50 000 trajectoires · calculées en 3,4 s')
     expect(screen.getByText('1,4 an')).toBeInTheDocument()
     expect(screen.getAllByRole('img')).toHaveLength(4)
+  })
+
+  it('capital protégé : participation au pair et sa convergence, sans rappel ni durée de vie', async () => {
+    // Scénario « Monte Carlo d'un capital protégé ».
+    open('/structuration/monte-carlo', THREE, { monteCarlo: (b) => {
+      const r = monteCarloResult(b.tickers, 20000)
+      const maturity = [{ index: 1, month: 36, maturity: true, autocallBarrierPct: null, couponBarrierPct: null }]
+      return { ...r,
+        terms: { ...r.terms, archetype: 'capital_protected_note', observationFrequency: null, autocallBarrierPct: null,
+          couponBarrierPct: null, memoryCoupon: null, protectionBarrierPct: null, capitalProtectionFloorPct: 100 },
+        schedule: maturity,
+        stats: productStats({ fairCouponPct: null, fairParticipationPct: 62, referenceCouponPct: null, earlyRecallProbability: null,
+          expectedLifeYears: 3, observations: maturity.map((m) => ({ ...m, recallProbability: null, couponProbability: null })) }),
+        figures: { ...r.figures!, convergence: [61.2, 61.8, 62.1, 62].map((v, i) => ({ paths: 5000 * (i + 1), fairCouponPct: v })),
+          life: [{ index: 1, month: 36, probability: 100 }], sample: [[120], [95]] } }
+    } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Lancer la simulation' }))
+    await screen.findByRole('heading', { name: /trajectoires/ })
+    expect(plain(screen.getByText('Participation au pair').nextSibling!.textContent)).toBe('62,00 %')
+    expect(screen.queryByText('Rappel anticipé')).toBeNull()
+    expect(screen.getByRole('img', { name: /^Convergence de la participation au pair : 62,00/ })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Durée de vie' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Trajectoires du panier' })).toBeNull()
   })
 
   it('produit modifié après la simulation : résultat atténué, marqué périmé, relance proposée', async () => {

@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react'
 import type { ProductConfig, ProductDiagnosis } from '../api'
 import { ABSENT, formatPercent } from '../format'
-import { FREQUENCY_LABELS, formatLife, type ProductState, type Variant, type VariantLetter } from '../product'
+import {
+  BUILDER_LABELS, fieldsOf, FREQUENCY_LABELS, formatLife, hasFrequency, measureOf, type NumericField, type ProductState,
+  type Variant, type VariantLetter,
+} from '../product'
 import { useProductDiagnosis } from '../useProduct'
 import { ScheduleChart } from './ProductCharts'
 import { ProfileCards } from './ProductDiagnosis'
@@ -22,25 +25,41 @@ const months = (v: string) => {
   return !Number.isFinite(m) || m <= 0 ? ABSENT : m % 12 ? `${m} mois` : `${m / 12} an${m >= 24 ? 's' : ''}`
 }
 
-/** Paramètres comparés, lus dans le brouillon de chaque produit (texte affiché, comparé à celui de A). */
+/** Paramètre lu seulement si le mécanisme du produit l'a, « — » sinon. */
+const only = (f: NumericField, read: (s: ProductState) => string) =>
+  (s: ProductState) => (fieldsOf(s.draft.archetype).includes(f) ? read(s) : ABSENT)
+const seen = (s: ProductState) => (s.draft.barrierObservation === 'american' ? 'continue' : 'à maturité')
+
+/** Paramètres comparés, lus dans le brouillon de chaque produit (texte affiché, comparé à celui de A). Une ligne sans
+ * objet pour tous les produits comparés est omise. */
 const PARAMETERS: [string, (s: ProductState) => string][] = [
   ['Sous-jacents', (s) => s.underlyings.map((u) => u.ticker).join(', ') || ABSENT],
-  ['Mécanisme', (s) => (s.draft.archetype === 'athena' ? 'Athena' : 'Autocall Phoenix')],
+  ['Mécanisme', (s) => BUILDER_LABELS[s.draft.archetype]],
   ['Panier', (s) => (s.underlyings.length < 2 ? 'Valeur seule' : s.draft.basketMode === 'worst_of' ? 'Worst-of' : 'Équipondéré')],
   ['Maturité', (s) => months(s.draft.values.maturityMonths)],
-  ['Observations', (s) => FREQUENCY_LABELS[s.draft.observationFrequency]],
-  ['Barrière de rappel', (s) => pct(s.draft.values.autocallBarrierPct)],
-  ['Dégressivité', (s) => `${s.draft.values.autocallStepDownPct.trim() || '0'} pts ${s.draft.autocallStepDownFrequency === 'annual' ? 'par an' : 'par constat'}`],
-  ['Barrière de coupon', (s) => (s.draft.archetype === 'autocall_phoenix'
-    ? `${pct(s.draft.values.couponBarrierPct)}${s.draft.memoryCoupon ? ', mémoire' : ''}` : ABSENT)],
-  ['Barrière de protection', (s) => `${pct(s.draft.values.protectionBarrierPct)} ${s.draft.barrierObservation === 'american' ? 'continue' : 'à maturité'}`],
-  ['Coupon saisi', (s) => (s.draft.values.couponRateAnnualPct.trim() ? pct(s.draft.values.couponRateAnnualPct) : 'au pair')],
+  ['Observations', (s) => (hasFrequency(s.draft.archetype) ? FREQUENCY_LABELS[s.draft.observationFrequency] : 'À l’échéance')],
+  ['Barrière de rappel', only('autocallBarrierPct', (s) => pct(s.draft.values.autocallBarrierPct))],
+  ['Dégressivité', only('autocallStepDownPct', (s) => `${s.draft.values.autocallStepDownPct.trim() || '0'} pts ${s.draft.autocallStepDownFrequency === 'annual' ? 'par an' : 'par constat'}`)],
+  ['Barrière de coupon', only('couponBarrierPct', (s) => `${pct(s.draft.values.couponBarrierPct)}${s.draft.memoryCoupon ? ', mémoire' : ''}`)],
+  ['Barrière de protection', only('protectionBarrierPct', (s) => `${pct(s.draft.values.protectionBarrierPct)} ${seen(s)}`)],
+  ['Plancher', only('capitalProtectionFloorPct', (s) => pct(s.draft.values.capitalProtectionFloorPct))],
+  ['Barrière désactivante', only('knockOutBarrierPct', (s) => `${pct(s.draft.values.knockOutBarrierPct)} ${seen(s)}`)],
+  ['Rebate', only('rebatePct', (s) => pct(s.draft.values.rebatePct))],
+  ['Bonus', only('bonusLevelPct', (s) => pct(s.draft.values.bonusLevelPct))],
+  ['Cap', only('capPct', (s) => pct(s.draft.values.capPct))],
+  ['Coupon saisi', only('couponRateAnnualPct', (s) => (s.draft.values.couponRateAnnualPct.trim() ? pct(s.draft.values.couponRateAnnualPct) : 'au pair'))],
 ]
 
 const value = (v: number | null | undefined, decimals: number) => formatPercent(v, decimals) ?? ABSENT
 /** Résultats de la simulation de référence (spec product-diagnosis). */
 const RESULTS: [string, (d: ProductDiagnosis) => string][] = [
-  ['Coupon au pair', (d) => (d.stats?.fairCouponPct != null ? `${value(d.stats.fairCouponPct, 2)} par an` : ABSENT)],
+  ['Au pair', (d) => {
+    const s = d.stats
+    const measure = measureOf(d.terms.archetype)
+    if (measure === 'price') return s?.fairPricePct != null ? `prix ${value(s.fairPricePct, 2)}` : ABSENT
+    if (measure === 'participation') return s?.fairParticipationPct != null ? `participation ${value(s.fairParticipationPct, 2)}` : ABSENT
+    return s?.fairCouponPct != null ? `${value(s.fairCouponPct, 2)} par an` : ABSENT
+  }],
   ['Valeur au coupon saisi', (d) => (d.stats?.valueAtCouponPct != null ? `${value(d.stats.valueAtCouponPct, 2)} du nominal` : ABSENT)],
   ['Rappel anticipé', (d) => value(d.stats?.earlyRecallProbability, 1)],
   ['Perte en capital', (d) => value(d.stats?.lossProbability, 1)],
@@ -105,7 +124,7 @@ export function ProductComparison({ config, state, variants, onRemove, onResume 
             </tr>
           </thead>
           <tbody>
-            {PARAMETERS.map(([label, read]) => (
+            {PARAMETERS.filter(([, read]) => columns.some((c) => read(c.state) !== ABSENT)).map(([label, read]) => (
               <tr key={label}>
                 <th scope="row">{label}</th>
                 {columns.map((c) => {
@@ -150,7 +169,8 @@ export function ProductComparison({ config, state, variants, onRemove, onResume 
         {columns.map((c) => (
           <figure key={c.letter}>
             <figcaption className="micro"><span className="comparison-letter">{c.letter}</span> Échéancier · {c.label}</figcaption>
-            {c.diagnosis?.stats
+            {c.diagnosis?.stats && !hasFrequency(c.state.draft.archetype) ? <p className="micro">À l’échéance seulement</p>
+              : c.diagnosis?.stats
               ? <ScheduleChart rows={c.diagnosis.stats.observations} phoenix={c.state.draft.archetype === 'autocall_phoenix'} />
               : <p className="micro">{c.error ? ABSENT : 'Calcul…'}</p>}
           </figure>

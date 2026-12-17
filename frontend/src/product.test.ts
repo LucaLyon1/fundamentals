@@ -1,7 +1,11 @@
 /** Variantes gardées du produit (spec product-comparison) : conservation dans le navigateur, lettres. */
 import { afterEach, describe, expect, it } from 'vitest'
 import { freeLetter, loadVariants, saveVariants, VARIANTS_KEY, type Variant } from './product'
-import type { ProductState } from './product'
+import {
+  defaultDraft, draftErrors, EMPTY_VALUES, familyOf, loadProduct, STORAGE_KEY, switchArchetype, toParams, type ProductDraft,
+  type ProductState,
+} from './product'
+import { PRODUCT_CONFIG } from './test-utils'
 
 afterEach(() => localStorage.clear())
 
@@ -11,7 +15,7 @@ const state = (protection: string): ProductState => ({
     archetype: 'autocall_phoenix', basketMode: 'worst_of', observationFrequency: 'quarterly',
     autocallStepDownFrequency: 'observation', memoryCoupon: true, barrierObservation: 'european',
     values: {
-      maturityMonths: '36', autocallBarrierPct: '100', autocallStepDownPct: '0', couponBarrierPct: '70',
+      ...EMPTY_VALUES, maturityMonths: '36', autocallBarrierPct: '100', autocallStepDownPct: '0', couponBarrierPct: '70',
       protectionBarrierPct: protection, couponRateAnnualPct: '',
     },
   },
@@ -38,5 +42,57 @@ describe('variantes', () => {
     expect(freeLetter([{ letter: 'C', state: state('60') }])).toBe('B')
     expect(freeLetter([{ letter: 'B', state: state('60') }, { letter: 'C', state: state('60') }])).toBe('D')
     expect(freeLetter(['B', 'C', 'D'].map((l) => ({ letter: l as Variant['letter'], state: state('60') })))).toBeNull()
+  })
+})
+
+describe('mécanismes et familles (spec product-mechanisms)', () => {
+  const values = (d: ProductDraft) => d.values
+
+  it('changer de famille prend les défauts du nouveau mécanisme, mode de panier gardé', () => {
+    const phoenix = { ...defaultDraft(PRODUCT_CONFIG), basketMode: 'equally_weighted' as const }
+    phoenix.values.maturityMonths = '48'
+    const note = switchArchetype(phoenix, PRODUCT_CONFIG, 'capital_protected_note')
+    expect(familyOf(note.archetype)).toBe('protection')
+    expect([values(note).maturityMonths, values(note).capitalProtectionFloorPct, note.basketMode])
+      .toEqual(['60', '100', 'equally_weighted'])
+  })
+
+  it('dans la famille : paramètres communs gardés, nouveaux à leur défaut', () => {
+    const phoenix = defaultDraft(PRODUCT_CONFIG)
+    phoenix.values.maturityMonths = '48'
+    phoenix.values.protectionBarrierPct = '55'
+    const brc = switchArchetype(phoenix, PRODUCT_CONFIG, 'barrier_reverse_convertible')
+    expect([values(brc).maturityMonths, values(brc).protectionBarrierPct]).toEqual(['48', '55'])
+    const discount = switchArchetype(phoenix, PRODUCT_CONFIG, 'discount_certificate')
+    expect([values(discount).maturityMonths, values(discount).capPct]).toEqual(['48', '100'])
+    expect(toParams(discount, 3)).toEqual({ archetype: 'discount_certificate', basketMode: 'worst_of',
+      maturityMonths: 48, capPct: 100 })
+    const shark = switchArchetype(defaultDraft(PRODUCT_CONFIG, 'capital_protected_note'), PRODUCT_CONFIG, 'shark_fin')
+    expect([values(shark).maturityMonths, values(shark).knockOutBarrierPct, shark.barrierObservation])
+      .toEqual(['60', '130', 'european'])
+  })
+
+  it('validation : maturité libre sans fréquence, cap sous le bonus refusé', () => {
+    const discount = defaultDraft(PRODUCT_CONFIG, 'discount_certificate')
+    discount.values.maturityMonths = '20'
+    expect(draftErrors(discount, PRODUCT_CONFIG)).toEqual({})
+    const bonus = defaultDraft(PRODUCT_CONFIG, 'bonus_certificate')
+    bonus.values.capPct = '110'
+    expect(draftErrors(bonus, PRODUCT_CONFIG)).toEqual({ capPct: 'Ne peut être sous le bonus' })
+    const shark = defaultDraft(PRODUCT_CONFIG, 'shark_fin')
+    shark.values.knockOutBarrierPct = '100'
+    expect(draftErrors(shark, PRODUCT_CONFIG).knockOutBarrierPct).toBe('De 101 à 200 %')
+  })
+
+  it('brouillon Phoenix enregistré avant les nouveaux champs : toujours valide', () => {
+    const old = state('60')
+    const legacy = { ...old, draft: { ...old.draft, values: {
+      maturityMonths: '36', autocallBarrierPct: '100', autocallStepDownPct: '0', couponBarrierPct: '70',
+      protectionBarrierPct: '60', couponRateAnnualPct: '' } } }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(legacy))
+    const loaded = loadProduct()!
+    expect(loaded.draft.values.protectionBarrierPct).toBe('60')
+    expect(loaded.draft.values.capPct).toBe('')
+    expect(draftErrors(loaded.draft, PRODUCT_CONFIG)).toEqual({})
   })
 })

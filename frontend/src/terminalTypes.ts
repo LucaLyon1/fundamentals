@@ -389,6 +389,8 @@ export interface ObservationRow {
 export interface ProductStats {
   fairCouponPct: number | null
   fairParticipationPct: number | null
+  /** Prix juste d'un discount ou d'un bonus (sous-onglet Produit seulement). */
+  fairPricePct?: number | null
   noFairValue: boolean
   referenceCouponPct: number | null
   valueAtCouponPct: number | null
@@ -397,6 +399,8 @@ export interface ProductStats {
   lossProbability: number
   meanLossPct: number | null
   protectionBreachProbability: number | null
+  /** Shark fin : barrière désactivante touchée (sous-onglet Produit seulement). */
+  knockOutProbability?: number | null
   couponRatio: number | null
   repaymentP10: number
   repaymentP50: number

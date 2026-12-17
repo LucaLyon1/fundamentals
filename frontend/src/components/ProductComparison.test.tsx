@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ProductParams } from '../api'
 import App from '../App'
-import { STORAGE_KEY, VARIANTS_KEY, type ProductState, type Variant } from '../product'
+import { EMPTY_VALUES, STORAGE_KEY, VARIANTS_KEY, type ProductState, type Variant } from '../product'
 import { MARKETS, mockApi, PRODUCT_CONFIG, productDiagnosis, productPrice, productStats } from '../test-utils'
 
 afterEach(() => {
@@ -20,7 +20,7 @@ const product = (protection = '60', tickers = ['ASML.AS', 'SAP.DE']): ProductSta
     archetype: 'autocall_phoenix', basketMode: 'worst_of', observationFrequency: 'quarterly',
     autocallStepDownFrequency: 'observation', memoryCoupon: true, barrierObservation: 'european',
     values: {
-      maturityMonths: '36', autocallBarrierPct: '100', autocallStepDownPct: '0', couponBarrierPct: '70',
+      ...EMPTY_VALUES, maturityMonths: '36', autocallBarrierPct: '100', autocallStepDownPct: '0', couponBarrierPct: '70',
       protectionBarrierPct: protection, couponRateAnnualPct: '',
     },
   },
@@ -38,6 +38,11 @@ function open(path: string, variants: Variant[] = []) {
     '/api/products/diagnosis': (_: string, init?: RequestInit) => {
       const b = JSON.parse(String(init!.body)) as { tickers: string[]; params: ProductParams }
       if (b.tickers.includes('BAD.PA')) return productDiagnosis(b.tickers, { error: 'données manquantes pour BAD.PA', stats: null })
+      if (b.params.archetype === 'shark_fin') {
+        const d = productDiagnosis(b.tickers)
+        return { ...d, terms: { ...d.terms, archetype: 'shark_fin' as const, autocallBarrierPct: null, protectionBarrierPct: null },
+          stats: productStats({ fairCouponPct: null, fairParticipationPct: 62, earlyRecallProbability: null, couponRatio: null }) }
+      }
       const low = b.params.protectionBarrierPct === 55
       return productDiagnosis(b.tickers, {
         stats: productStats({ fairCouponPct: low ? 8.4 : 9.21 }),
@@ -104,7 +109,7 @@ describe('comparaison', () => {
     expect(cells[1]).toHaveAccessibleName('55 % à maturité, différent du produit en cours')
     const maturity = within(table).getByRole('row', { name: /^Maturité/ })
     expect(within(maturity).getAllByRole('cell').some((c) => c.classList.contains('is-different'))).toBe(false)
-    const coupon = within(table).getByRole('row', { name: /^Coupon au pair/ })
+    const coupon = within(table).getByRole('row', { name: /^Au pair/ })
     await within(coupon).findByText(/^8,40.%.par an$/)
     expect(within(coupon).getAllByRole('cell').map((c) => plain(c.textContent))).toEqual(['9,21 % par an', '8,40 % par an', '—'])
     expect(await within(table).findByText('Indisponible : données manquantes pour BAD.PA')).toBeInTheDocument()
@@ -117,11 +122,30 @@ describe('comparaison', () => {
     expect(within(screen.getByRole('group', { name: 'Profil · Variante C' })).queryByText('Équilibré')).toBeNull()
   })
 
+  it('Phoenix face à un shark fin : coupon sous A, participation sous B, rappel « — », paramètres de chacun', async () => {
+    // Scénario « Mécanismes différents ».
+    const shark = product()
+    shark.draft = { ...shark.draft, archetype: 'shark_fin', values: { ...shark.draft.values, maturityMonths: '36',
+      capitalProtectionFloorPct: '100', knockOutBarrierPct: '130', rebatePct: '5' } }
+    open('/structuration/comparaison', [{ letter: 'B', state: shark }])
+    const table = await screen.findByRole('table')
+    const row = (name: string) => within(within(table).getByRole('row', { name: new RegExp(`^${name}`) })).getAllByRole('cell')
+      .map((c) => plain(c.textContent))
+    await within(table).findByText(/^participation 62,00/)
+    expect(row('Au pair')).toEqual(['9,21 % par an', 'participation 62,00 %'])
+    expect(row('Rappel anticipé')).toEqual(['72,0 %', '—'])
+    expect(row('Mécanisme')).toEqual(['Autocall Phoenix', 'Shark fin'])
+    expect(row('Barrière désactivante')).toEqual(['—', '130 % à maturité'])
+    expect(row('Barrière de protection')).toEqual(['60 % à maturité', '—'])
+    expect(within(table).queryByRole('row', { name: /^Cap/ })).toBeNull()  // sans objet pour les deux
+    expect(screen.getByText('À l’échéance seulement')).toBeInTheDocument()
+  })
+
   it('valeur seule : corrélation non notée à sa place ; après « Retirer », pas de résultat de B sous C', async () => {
     // Scénarios « Profils de deux produits » (rangées alignées) et « Retirer ».
     open('/structuration/comparaison', [{ letter: 'B', state: product('55') }, { letter: 'C', state: product('60', ['ASML.AS']) }])
     await screen.findByRole('table')
-    const coupon = () => within(screen.getByRole('table')).getByRole('row', { name: /^Coupon au pair/ })
+    const coupon = () => within(screen.getByRole('table')).getByRole('row', { name: /^Au pair/ })
     await within(coupon()).findByText(/^8,40.%.par an$/)
     const profileC = await screen.findByRole('group', { name: 'Profil · Variante C' })
     await within(profileC).findByText('Équilibré')

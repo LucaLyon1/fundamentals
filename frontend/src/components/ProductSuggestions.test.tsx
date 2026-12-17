@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Suggestion } from '../api'
 import App from '../App'
-import { STORAGE_KEY, type ProductState } from '../product'
+import { EMPTY_VALUES, STORAGE_KEY, type ProductState } from '../product'
 import { MARKETS, mockApi, PRODUCT_CONFIG, productPrice } from '../test-utils'
 
 afterEach(() => {
@@ -19,7 +19,7 @@ const product = (tickers: string[]): ProductState => ({
     archetype: 'autocall_phoenix', basketMode: 'worst_of', observationFrequency: 'quarterly',
     autocallStepDownFrequency: 'observation', memoryCoupon: true, barrierObservation: 'european',
     values: {
-      maturityMonths: '36', autocallBarrierPct: '100', autocallStepDownPct: '0', couponBarrierPct: '70',
+      ...EMPTY_VALUES, maturityMonths: '36', autocallBarrierPct: '100', autocallStepDownPct: '0', couponBarrierPct: '70',
       protectionBarrierPct: '60', couponRateAnnualPct: '',
     },
   },
@@ -30,9 +30,12 @@ const suggestion = (ticker: string, overrides: Partial<Suggestion> = {}): Sugges
   upsidePct: 12.5, ...overrides,
 })
 
-/** Ouvre le sous-onglet Produit ; le coupon au pair vaut 9,21 % pour le panier, 11,02 % avec une valeur en plus. */
-function open(tickers: string[], extra = 0) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(product(tickers)))
+/** Ouvre le sous-onglet Produit ; le coupon au pair vaut 9,21 % pour le panier, 11,02 % avec une valeur en plus. Un
+ * discount a un prix juste de 92 %, 89,50 % avec une valeur en plus. */
+function open(tickers: string[], extra = 0, discount = false) {
+  const stored = product(tickers)
+  if (discount) stored.draft = { ...stored.draft, archetype: 'discount_certificate', values: { ...stored.draft.values, maturityMonths: '12', capPct: '100' } }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
   window.history.replaceState(null, '', '/structuration')
   const sent: Record<string, unknown>[] = []
   mockApi({
@@ -40,7 +43,8 @@ function open(tickers: string[], extra = 0) {
     '/api/products/config': PRODUCT_CONFIG,
     '/api/products/price': (_: string, init?: RequestInit) => {
       const t = JSON.parse(String(init!.body)).tickers as string[]
-      return productPrice(t, { fairCouponPct: t.length > tickers.length ? 11.02 : 9.21 })
+      const added = t.length > tickers.length
+      return productPrice(t, discount ? { fairCouponPct: null, fairPricePct: added ? 89.5 : 92 } : { fairCouponPct: added ? 11.02 : 9.21 })
     },
     '/api/products/diagnosis': { error: 'non demandé ici' },
     '/api/products/suggestions': (_: string, init?: RequestInit) => {
@@ -122,5 +126,15 @@ describe('suggestions', () => {
     await user.clear(protection)
     await user.type(protection, '55')
     expect(await within(region).findByRole('button', { name: 'Coupon si HO.PA est ajoutée' })).toBeInTheDocument()
+  })
+
+  it('discount : « Prix si ajoutée » et écart au prix juste en cours', async () => {
+    // Scénario « Effet sur le prix d'un discount ».
+    open(['ASML.AS', 'SAP.DE'], 0, true)
+    const region = await panel()
+    await userEvent.click(await within(region).findByRole('button', { name: 'Prix si HO.PA est ajoutée' }))
+    expect(within(region).getByRole('columnheader', { name: 'Prix si ajoutée' })).toBeInTheDocument()
+    const row = within(region).getByRole('row', { name: /^Thales/ })
+    await vi.waitFor(() => expect(plain(row.textContent)).toContain('89,50 % (−2,50 pt)'))
   })
 })

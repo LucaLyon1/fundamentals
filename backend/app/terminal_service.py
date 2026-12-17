@@ -37,7 +37,7 @@ from app.product_analytics import (
     solve_refusal,
 )
 from app.structurer import (
-    ARCHETYPE_LABELS, BOUNDS, COUPON_ARCHETYPES, FIELD_LABELS, MODE_LABELS, ProductParams, ProductResult,
+    ARCHETYPE_LABELS, BOUNDS, COUPON_ARCHETYPES, FIELD_LABELS, MODE_LABELS, TerminalProductParams, ProductResult,
     explicit_params, maturity_label, payoff_point, resolve_terms, structure, term_changes, term_value,
 )
 from app.terminal_tools import (
@@ -177,7 +177,7 @@ class ScreenReading(BaseModel):
 class ProductEdit(BaseModel):
     """Termes changés d'un produit affiché, ou résolution sur ce produit."""
     card_id: str
-    product: ProductParams | None = None
+    product: TerminalProductParams | None = None
     product_solve: ProductSolve | None = None
 
 
@@ -185,7 +185,7 @@ class ProductReading(BaseModel):
     """Lecture de la demande, partie produit structuré : produit affiché à ajuster, ou nouveau produit, et carte en
     clair demandée (spec product-structurer, « Carte en clair sur demande »)."""
     product_edit: ProductEdit | None = None
-    product_params: ProductParams = ProductParams()
+    product_params: TerminalProductParams = TerminalProductParams()
     product_solve: ProductSolve | None = None
     details: list[DetailKind] = []
 
@@ -198,7 +198,7 @@ class RequestReading(BaseModel):
     wants_screen: bool = False
     params: DropScreenParams = DropScreenParams()
     basket_params: BasketParams = BasketParams()
-    product_params: ProductParams = ProductParams()
+    product_params: TerminalProductParams = TerminalProductParams()
     product_solve: ProductSolve | None = None
     details: list[DetailKind] = []
 
@@ -446,7 +446,7 @@ class TerminalService:
         basket_turn = intent in ("basket", "structuring") and not screening
         basket_notes: list[str] = []
         single: str | None = None
-        product_params = ProductParams()
+        product_params = TerminalProductParams()
         if basket_turn:  # panier construit (spec basket-analytics) : composé avant les spécialistes
             if skip_reading:
                 reading = await self._read_request(req)
@@ -454,7 +454,7 @@ class TerminalService:
             params, tickers, basket_notes = self._basket_request(req, reading)
             if structuring:  # produit structuré (spec product-structurer) : le Structureur, sur ce panier
                 agents = ["structurer", *agents]
-                product_params = reading.product_params if reading else ProductParams()
+                product_params = reading.product_params if reading else TerminalProductParams()
                 single = self._single_underlying(params, tickers, product_params)
         elif not screening:
             tickers = await self._tickers(req, intent)
@@ -784,7 +784,7 @@ class TerminalService:
                     and (edit.product is not None or edit.product_solve is not None or edit.show_details)):
                 if card.product_id not in adjusted:
                     adjusted.add(card.product_id)
-                    results += self._product_edits(canvas, card, edit.product or ProductParams(), edit.product_solve,
+                    results += self._product_edits(canvas, card, edit.product or TerminalProductParams(), edit.product_solve,
                                                    edit.show_details)
                 continue
             rebuilt: list[BasketFacts] = []
@@ -809,7 +809,7 @@ class TerminalService:
         shown = [c for c in canvas if c.type in PRODUCT_CARD_TYPES and c.product_id == card.product_id]
         return next((c for t in ("TermSheetCard", "ProductSummaryCard") for c in shown if c.type == t), card)
 
-    def _rebuilt_product(self, canvas: list[TerminalCard], card: TerminalCard, params: ProductParams,
+    def _rebuilt_product(self, canvas: list[TerminalCard], card: TerminalCard, params: TerminalProductParams,
                          built: BasketFacts | None = None, details: list[DetailKind] | None = None,
                          adjust: bool = True, message: str | None = None) -> list[EditResult]:
         """Produit recalculé sur son panier courant : ses cartes du canvas remplacées sur place (même identifiant),
@@ -853,7 +853,7 @@ class TerminalService:
             out.append(EditResult(carrier.id, carrier.title, carrier, notes=notes))
         return out
 
-    def _product_edits(self, canvas: list[TerminalCard], card: TerminalCard, changes: ProductParams,
+    def _product_edits(self, canvas: list[TerminalCard], card: TerminalCard, changes: TerminalProductParams,
                        request: ProductSolve | None = None,
                        details: list[DetailKind] | None = None) -> list[EditResult]:
         """Ajustement d'un produit affiché : paramètres fusionnés, éventuelle résolution, puis recalcul ; cartes de
@@ -862,8 +862,8 @@ class TerminalService:
         current = explicit_params(card.params)
         given = changes.model_dump(exclude_none=True)
         if changes.archetype and changes.archetype != card.params.archetype:
-            current = ProductParams(archetype=changes.archetype, basket_mode=current.basket_mode)
-        merged = ProductParams(**{**current.model_dump(exclude_none=True), **given})
+            current = TerminalProductParams(archetype=changes.archetype, basket_mode=current.basket_mode)
+        merged = TerminalProductParams(**{**current.model_dump(exclude_none=True), **given})
         if request is None:
             return self._rebuilt_product(canvas, card, merged, details=details,
                                          adjust=bool(given) or not details)
@@ -997,7 +997,7 @@ class TerminalService:
         return notes
 
     @staticmethod
-    def _single_underlying(params: BasketParams, tickers: list[str], product: ProductParams) -> str | None:
+    def _single_underlying(params: BasketParams, tickers: list[str], product: TerminalProductParams) -> str | None:
         """Valeur seule d'un produit : demandée (`single`), ou une seule valeur citée sans critère de panier."""
         cited = tickers or params.include
         if not cited:
@@ -1010,7 +1010,7 @@ class TerminalService:
             return cited[0]
         return None
 
-    def _product(self, built: BasketFacts, params: ProductParams, basket_id: str | None,
+    def _product(self, built: BasketFacts, params: TerminalProductParams, basket_id: str | None,
                  product_id: str) -> "ProductFacts | str":
         """Simulation d'un produit sur un panier construit (bloquant : appelé dans un thread) ; le motif d'un refus."""
         terms, notes = resolve_terms(params, len(built.analysis.rows))
@@ -1033,8 +1033,8 @@ class TerminalService:
                             backtest=None if isinstance(tested, str) else tested,
                             backtest_note=tested if isinstance(tested, str) else None)
 
-    def _solved_params(self, built: BasketFacts, params: ProductParams,
-                       request: ProductSolve) -> tuple[ProductParams | None, str]:
+    def _solved_params(self, built: BasketFacts, params: TerminalProductParams,
+                       request: ProductSolve) -> tuple[TerminalProductParams | None, str]:
         """Résolution (spec product-analytics) : les paramètres du produit à la valeur trouvée, au coupon cible, et
         la phrase de la réponse ; None et le motif si le paramètre est sans objet ou la cible hors d'atteinte."""
         terms, _ = resolve_terms(params, len(built.analysis.rows))

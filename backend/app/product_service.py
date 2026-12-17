@@ -31,11 +31,12 @@ from app.snapshot import build_snapshot
 from app.suggestions import Suggestion, SuggestionSort, maturity_vol, mean_correlation, rank, suggestion
 from app.source_yahoo import download, normalize
 from app.structurer import (
-    BOUNDS, DEFAULTS, FIELD_LABELS, PER_YEAR, SAMPLE, ProductParams, ProductStats, ProductTerms, _fair, autocall_barriers,
-    cashflows, observation_months, resolve_terms, simulate_blocks, simulate_paths, stats,
+    ARCHETYPE_LABELS, BOUNDS, DEFAULTS, FIELD_LABELS, PER_YEAR, SAMPLE, ProductParams, ProductStats, ProductTerms, _fair, autocall_barriers,
+    cashflows, measure_value, observation_months, resolve_terms, simulate_blocks, simulate_paths, stats,
 )
 
-BUILDER_ARCHETYPES = ("autocall_phoenix", "athena")
+BUILDER_ARCHETYPES = ("autocall_phoenix", "athena", "barrier_reverse_convertible", "discount_certificate",
+                      "capital_protected_note", "shark_fin", "bonus_certificate")
 MEMO_SIZE = 64  # produits calculés gardés en mémoire
 RECENT = 600  # dernières clôtures lues pour la corrélation : 252 rendements quotidiens ou 104 hebdomadaires communs
 
@@ -82,6 +83,8 @@ class ProductPriceOut(ApiModel):
     schedule: list[ScheduleRow]
     error: str | None = None  # raison d'un produit impossible à calculer
     fair_coupon_pct: float | None = None
+    fair_participation_pct: float | None = None
+    fair_price_pct: float | None = None
     no_fair_value: bool = False
     value_at_coupon_pct: float | None = None
     rate: RiskFreeRate | None = None
@@ -106,7 +109,19 @@ class MonteCarloIn(ProductPriceIn):
 
 
 ProductAxis = Literal["protection_barrier_pct", "coupon_barrier_pct", "autocall_barrier_pct", "autocall_step_down_pct",
-                      "maturity_months"]
+                      "maturity_months", "capital_protection_floor_pct", "cap_pct", "bonus_level_pct",
+                      "knock_out_barrier_pct", "rebate_pct"]
+# Paramètres à icône « Sensibilité » de chaque mécanisme, dans l'ordre du formulaire (spec product-sensitivity).
+SENSITIVITY_PARAMS: dict[str, tuple[str, ...]] = {
+    "autocall_phoenix": ("protection_barrier_pct", "autocall_barrier_pct", "coupon_barrier_pct", "autocall_step_down_pct",
+                         "maturity_months"),
+    "athena": ("protection_barrier_pct", "autocall_barrier_pct", "autocall_step_down_pct", "maturity_months"),
+    "barrier_reverse_convertible": ("protection_barrier_pct", "maturity_months"),
+    "capital_protected_note": ("capital_protection_floor_pct", "maturity_months"),
+    "shark_fin": ("capital_protection_floor_pct", "knock_out_barrier_pct", "rebate_pct", "maturity_months"),
+    "discount_certificate": ("cap_pct", "maturity_months"),
+    "bonus_certificate": ("protection_barrier_pct", "bonus_level_pct", "cap_pct", "maturity_months"),
+}
 
 
 class SensitivityIn(ProductPriceIn):
@@ -167,7 +182,8 @@ def field_errors(params: ProductParams) -> list[FieldError]:
     errors = []
     archetype = params.archetype or "autocall_phoenix"
     if archetype not in BUILDER_ARCHETYPES:
-        errors.append(FieldError(field="archetype", message="mécanisme : Autocall Phoenix ou Athena"))
+        errors.append(FieldError(field="archetype", message="mécanisme : " + ", ".join(
+            ARCHETYPE_LABELS[a] for a in BUILDER_ARCHETYPES)))
         return errors
     defaults = DEFAULTS[archetype]
     for name, (lo, hi) in BOUNDS.items():
@@ -176,9 +192,9 @@ def field_errors(params: ProductParams) -> list[FieldError]:
             unit = "mois" if name == "maturity_months" else "%"
             errors.append(FieldError(field=to_camel(name), message=(
                 f"{FIELD_LABELS[name]} : de {lo:g} à {hi:g} {unit}")))
-    frequency = params.observation_frequency or defaults["observation_frequency"]
+    frequency = params.observation_frequency or defaults.get("observation_frequency")
     months = params.maturity_months or defaults["maturity_months"]
-    period = 12 // PER_YEAR[frequency]
+    period = 12 // PER_YEAR[frequency] if "observation_frequency" in defaults else 1  # sans fréquence : libre
     if months % period:
         errors.append(FieldError(field="maturityMonths", message=f"maturité : un multiple de {period} mois"))
     if archetype == "autocall_phoenix":
@@ -188,6 +204,11 @@ def field_errors(params: ProductParams) -> list[FieldError]:
         if coupon > call:
             errors.append(FieldError(field="couponBarrierPct",
                                      message="barrière de coupon : pas au-dessus de la barrière de rappel"))
+    if archetype == "bonus_certificate":
+        cap = params.cap_pct if params.cap_pct is not None else defaults["cap_pct"]
+        bonus = params.bonus_level_pct if params.bonus_level_pct is not None else defaults["bonus_level_pct"]
+        if cap < bonus:
+            errors.append(FieldError(field="capPct", message="cap : pas sous le bonus"))
     return errors
 
 
@@ -326,8 +347,8 @@ class ProductService:
         result = stats(ctx.terms, flows, fair)
         # Taux de la comparaison du rapport : celui de `stats` (coupon saisi hors note, sinon coupon ou participation
         # au pair s'il est positif) ; sans lui, pas de comparaison.
-        user = None if ctx.terms.archetype == "capital_protected_note" else ctx.terms.coupon_rate_annual_pct
-        rate = user if user is not None else fair if fair is not None and fair > 0 else None
+        user = ctx.terms.coupon_rate_annual_pct  # nul hors des mécanismes à coupon
+        rate = user if user is not None else measure_value(ctx.terms, flows)
         entry = {"stats": result,
                  "benchmark": benchmark(ctx.terms, sim, flows, inputs, rate) if rate is not None else None,
                  "risk": worst_of_risk(ctx.terms, ctx.tickers, sim, flows, result.loss_probability),
@@ -349,6 +370,7 @@ class ProductService:
         result = self._simulate(ctx)["stats"]
         return out.model_copy(update={
             "rate": ctx.market.rate, "provenance": ctx.market.provenance, "fair_coupon_pct": result.fair_coupon_pct,
+            "fair_participation_pct": result.fair_participation_pct, "fair_price_pct": result.fair_price_pct,
             "no_fair_value": result.no_fair_value, "value_at_coupon_pct": result.value_at_coupon_pct})
 
     def diagnosis(self, request: ProductPriceIn) -> ProductDiagnosisOut:
@@ -381,7 +403,10 @@ class ProductService:
         started = time.perf_counter()
         run = simulate_blocks(ctx.terms, ctx.market.inputs, paths)
         result = stats(ctx.terms, run.flows, _fair(run.flows))
-        figures = monte_carlo_figures(run, observation_months(ctx.terms), result.reference_coupon_pct or 0.0)
+        # Coupon de référence, ou participation au pair (note, shark fin) ; certificat : pour 100 investis au prix juste.
+        figures = monte_carlo_figures(run, observation_months(ctx.terms),
+                                      result.reference_coupon_pct or result.fair_participation_pct or 0.0,
+                                      result.fair_price_pct)
         return out.model_copy(update={
             "stats": result, "figures": figures, "seconds": time.perf_counter() - started,
             "provenance": ctx.market.provenance})

@@ -11,7 +11,7 @@ import numpy as np
 
 from app.basket import BasketAggregates, CorrelationMatrix, CorrelationMethod
 from app.models import ApiModel
-from app.structurer import BlockRun, Cashflows, MarketInputs, Paths, ProductTerms, _pct
+from app.structurer import MEASURES, BlockRun, Cashflows, MarketInputs, Paths, ProductTerms, _pct
 
 MONTE_CARLO_PATHS = (5_000, 20_000, 50_000)
 HISTOGRAM_STEP = 5  # classes du total remboursé, en points du nominal
@@ -134,7 +134,7 @@ class BenchmarkRow(ApiModel):
 
 
 class Benchmark(ApiModel):
-    coupon_pct: float  # coupon (ou participation de la note) du produit dans la comparaison
+    coupon_pct: float  # mesure du produit dans la comparaison : coupon, participation ou prix juste
     value_pct: float  # valeur actualisée moyenne du produit, en % du nominal
     product: BenchmarkRow
     direct: BenchmarkRow
@@ -154,11 +154,16 @@ def benchmark(terms: ProductTerms, sim: Paths, flows: Cashflows, market: MarketI
     du produit ; après un rappel, le montant reçu est placé au taux sans risque (design, décision 2). `sim` doit
     garder les niveaux par valeur."""
     years = terms.maturity_months / 12
-    product = (flows.redemption + coupon_pct * flows.unit) / 100 * np.exp(market.rate * (years - flows.life))
+    if MEASURES[terms.archetype] == "price":  # certificat acheté à son prix juste `coupon_pct` (spec report-benchmark)
+        product = flows.redemption / coupon_pct
+        value = float(flows.redemption_pv.mean()) / coupon_pct * 100
+    else:
+        product = (flows.redemption + coupon_pct * flows.unit) / 100 * np.exp(market.rate * (years - flows.life))
+        value = float((flows.redemption_pv + coupon_pct * flows.unit_pv).mean())
     direct = (sim.asset_levels[:, -1, :] * np.exp(np.array(market.dividends) * years)).mean(axis=1)
     deposit = np.full(len(product), math.exp(market.rate * years))
     return Benchmark(
-        coupon_pct=coupon_pct, value_pct=float((flows.redemption_pv + coupon_pct * flows.unit_pv).mean()),
+        coupon_pct=coupon_pct, value_pct=value,
         product=_benchmark_row(product, years), direct=_benchmark_row(direct, years),
         deposit=_benchmark_row(deposit, years),
         # Même horizon pour les trois : comparer les montants revient à comparer les rendements annualisés.
@@ -192,11 +197,15 @@ class MonteCarloFigures(ApiModel):
     sample: list[list[float]]
 
 
-def monte_carlo_figures(run: BlockRun, months: list[int], reference_coupon: float) -> MonteCarloFigures:
-    """Distributions du Monte Carlo au coupon de référence (spec product-monte-carlo)."""
+def monte_carlo_figures(run: BlockRun, months: list[int], reference_coupon: float,
+                        price: float | None = None) -> MonteCarloFigures:
+    """Distributions du Monte Carlo au coupon de référence (spec product-monte-carlo) ; un certificat acheté au prix
+    juste `price` est compté pour 100 investis."""
     flows = run.flows
     count = len(flows.life)
     total = flows.redemption + reference_coupon * flows.unit  # remboursement et coupons, non actualisés
+    if price is not None:
+        total = flows.redemption * 100 / price
     classes = np.floor(total / HISTOGRAM_STEP).astype(int)
     first = int(classes.min())
     counts = np.bincount(classes - first)

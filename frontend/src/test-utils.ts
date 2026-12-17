@@ -216,6 +216,7 @@ export const PRODUCT_CONFIG: ProductConfig = {
   bounds: {
     maturityMonths: [12, 96], autocallBarrierPct: [50, 150], autocallStepDownPct: [0, 10], couponBarrierPct: [10, 150],
     protectionBarrierPct: [10, 100], couponRateAnnualPct: [0, 50], capitalProtectionFloorPct: [50, 100],
+    capPct: [50, 200], bonusLevelPct: [100, 200], knockOutBarrierPct: [101, 200], rebatePct: [0, 30],
   },
   defaults: {
     autocall_phoenix: {
@@ -226,6 +227,18 @@ export const PRODUCT_CONFIG: ProductConfig = {
     athena: {
       maturityMonths: 36, observationFrequency: 'annual', autocallBarrierPct: 100, autocallStepDownPct: 0,
       autocallStepDownFrequency: 'observation', protectionBarrierPct: 60, barrierObservation: 'european',
+    },
+    barrier_reverse_convertible: {
+      maturityMonths: 12, observationFrequency: 'quarterly', protectionBarrierPct: 60, barrierObservation: 'european',
+    },
+    capital_protected_note: { maturityMonths: 60, capitalProtectionFloorPct: 100 },
+    shark_fin: {
+      maturityMonths: 36, capitalProtectionFloorPct: 100, knockOutBarrierPct: 130, barrierObservation: 'european',
+      rebatePct: 5,
+    },
+    discount_certificate: { maturityMonths: 12, capPct: 100 },
+    bonus_certificate: {
+      maturityMonths: 24, protectionBarrierPct: 70, barrierObservation: 'american', bonusLevelPct: 115, capPct: 130,
     },
   },
 }
@@ -246,13 +259,15 @@ export function productPrice(tickers: string[], overrides: Partial<ProductPrice>
       archetype: 'autocall_phoenix', basketMode: tickers.length > 1 ? 'worst_of' : 'single', maturityMonths: 36,
       observationFrequency: 'quarterly', autocallBarrierPct: 100, autocallStepDownPct: 0,
       autocallStepDownFrequency: 'observation', couponBarrierPct: 70, memoryCoupon: true, protectionBarrierPct: 60,
-      barrierObservation: 'european', couponRateAnnualPct: null,
+      barrierObservation: 'european', couponRateAnnualPct: null, capitalProtectionFloorPct: null, capPct: null,
+      bonusLevelPct: null, knockOutBarrierPct: null, rebatePct: null,
     },
     schedule: Array.from({ length: 12 }, (_, i) => ({
       index: i + 1, month: 3 * (i + 1), maturity: i === 11, autocallBarrierPct: i === 11 ? null : 100,
       couponBarrierPct: 70,
     })),
-    error: null, fairCouponPct: 8.4, noFairValue: false, valueAtCouponPct: null,
+    error: null, fairCouponPct: 8.4, fairParticipationPct: null, fairPricePct: null, noFairValue: false,
+    valueAtCouponPct: null,
     rate: { currency: 'EUR', rate: 2.5, label: 'Taux de dépôt de la BCE', note: null },
     provenance: { sources: ['yahoo:history'], asOf: '2026-12-10T18:00:00Z', stale: false },
     ...overrides,

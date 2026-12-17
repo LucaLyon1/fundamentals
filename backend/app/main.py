@@ -33,9 +33,11 @@ from app.news import NewsFetcher
 from app.product_diagnosis import MONTE_CARLO_PATHS
 from app.product_service import (
     FieldError, MonteCarloIn, MonteCarloOut, ProductConfigOut, ProductDiagnosisOut, ProductPriceIn, ProductPriceOut,
-    ProductService, ReportIn, SensitivityIn, SensitivityOut, SuggestionsIn, SuggestionsOut, field_errors, product_config,
+    SENSITIVITY_PARAMS, ProductService, ReportIn, SensitivityIn, SensitivityOut, SuggestionsIn, SuggestionsOut, field_errors,
+    product_config,
 )
 from app import product_report
+from app.structurer import ARCHETYPE_LABELS, FIELD_LABELS
 from app.revisions import month_score_change_pct, vote_changes
 from app.refresh import MacroRefresher, MarketNewsRefresher, Refresher, UniverseRefresher, utcnow
 from app.screener import screen, screener_rows, sort_rows
@@ -366,9 +368,11 @@ def create_app(
         errors = field_errors(request.params)
         if request.column == request.row:
             errors.append(FieldError(field="column", message="axe des colonnes : pas le paramètre des lignes"))
-        if (request.params.archetype or "autocall_phoenix") == "athena":
-            errors += [FieldError(field=f, message="l'Athena n'a pas de barrière de coupon")
-                       for f, axis in (("row", request.row), ("column", request.column)) if axis == "coupon_barrier_pct"]
+        archetype = request.params.archetype or "autocall_phoenix"
+        if archetype in SENSITIVITY_PARAMS:
+            errors += [FieldError(field=f, message=f"{ARCHETYPE_LABELS[archetype]} : pas de {FIELD_LABELS[axis]}")
+                       for f, axis in (("row", request.row), ("column", request.column))
+                       if axis != "vol" and axis not in SENSITIVITY_PARAMS[archetype]]
         if errors:
             raise HTTPException(status_code=422, detail=[e.model_dump(by_alias=True) for e in errors])
         return products.sensitivity(request)

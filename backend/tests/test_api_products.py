@@ -154,7 +154,9 @@ def test_echeanciers(tmp_path):
     ({"maturityMonths": 120}, "maturityMonths", "maturité : de 12 à 96 mois"),
     ({"maturityMonths": 20, "observationFrequency": "semi_annual"}, "maturityMonths", "maturité : un multiple de 6 mois"),
     ({"couponBarrierPct": 105}, "couponBarrierPct", "barrière de coupon : pas au-dessus de la barrière de rappel"),
-    ({"archetype": "capital_protected_note"}, "archetype", "mécanisme : Autocall Phoenix ou Athena"),
+    ({"archetype": "shark_fin", "knockOutBarrierPct": 100}, "knockOutBarrierPct",
+     "barrière désactivante : de 101 à 200 %"),
+    ({"archetype": "bonus_certificate", "capPct": 110}, "capPct", "cap : pas sous le bonus"),
 ])
 def test_parametres_invalides(tmp_path, params, field, message):
     # Scénarios « Paramètre hors bornes », « Maturité incompatible » et « Barrière de coupon trop haute ».
@@ -169,7 +171,32 @@ def test_bornes_et_defauts_servis(tmp_path):
     config = client.get("/api/products/config").json()
     assert config["bounds"]["maturityMonths"] == [12, 96]
     assert config["defaults"]["athena"]["observationFrequency"] == "annual"
-    assert set(config["defaults"]) == {"autocall_phoenix", "athena"}
+    assert set(config["defaults"]) == {"autocall_phoenix", "athena", "barrier_reverse_convertible",
+                                       "capital_protected_note", "shark_fin", "discount_certificate",
+                                       "bonus_certificate"}
+    assert config["defaults"]["shark_fin"] == {"maturityMonths": 36, "capitalProtectionFloorPct": 100,
+                                               "knockOutBarrierPct": 130, "barrierObservation": "european",
+                                               "rebatePct": 5}
+    assert config["bounds"]["rebatePct"] == [0, 30]
+
+
+def test_nouveaux_mecanismes(tmp_path):
+    # Scénarios « Maturité libre sans fréquence », « Mécanisme inconnu », « Participation d'un shark fin » et
+    # « Prix juste d'un discount ».
+    client, _, _ = make_client(tmp_path)
+    basket = ["ASML.AS", "SAP.DE", "MC.PA"]
+    discount = price(client, basket, archetype="discount_certificate", maturityMonths=20)
+    assert discount["error"] is None and discount["terms"]["maturityMonths"] == 20
+    assert 0 < discount["fairPricePct"] < 100 and discount["fairCouponPct"] is None
+    assert [(r["month"], r["maturity"]) for r in discount["schedule"]] == [(20, True)]
+    shark = price(client, basket, archetype="shark_fin")
+    assert shark["fairParticipationPct"] > 0 and shark["fairPricePct"] is None and shark["fairCouponPct"] is None
+    brc = price(client, basket, archetype="barrier_reverse_convertible", couponRateAnnualPct=8)
+    assert brc["fairCouponPct"] > 0 and brc["valueAtCouponPct"] is not None
+    bonus = price(client, basket, archetype="bonus_certificate")
+    assert bonus["fairPricePct"] > 0 and not bonus["noFairValue"]
+    detail = price(client, basket, status=422, archetype="warrant")["detail"]
+    assert detail[0]["loc"][-1] == "archetype"
 
 
 # --- Diagnostic (spec product-diagnosis) -------------------------------------------------------
@@ -215,6 +242,23 @@ def test_diagnostic_equipondere_et_valeur_seule(tmp_path):
     assert single["basket"]["sectors"] == ["Industrials"]
 
 
+def test_diagnostic_des_nouveaux_mecanismes(tmp_path):
+    # Scénarios « Indicateurs d'un shark fin », « Barrière du bonus » et « Prix juste identique ».
+    client, _, _ = make_client(tmp_path)
+    basket = ["ASML.AS", "SAP.DE", "MC.PA"]
+    shark = diagnosis(client, basket, archetype="shark_fin")["stats"]
+    assert shark["fairParticipationPct"] > 0 and shark["knockOutProbability"] is not None
+    assert (shark["earlyRecallProbability"], shark["couponRatio"], shark["protectionBreachProbability"],
+            shark["referenceCouponPct"]) == (None, None, None, None)
+    assert shark["expectedLifeYears"] == 3
+    bonus = diagnosis(client, basket, archetype="bonus_certificate")
+    assert bonus["stats"]["protectionBreachProbability"] > 0 and bonus["stats"]["knockOutProbability"] is None
+    assert bonus["riskWorstOf"] is not None  # barrière du bonus : risque de chaque valeur sous la barrière
+    discount = diagnosis(client, basket, archetype="discount_certificate")
+    assert discount["riskWorstOf"] is None and discount["stats"]["observations"][0]["couponProbability"] is None
+    assert discount["stats"]["fairPricePct"] == price(client, basket, archetype="discount_certificate")["fairPricePct"]
+
+
 def test_diagnostic_impossible_et_erreurs(tmp_path):
     client, _, _ = make_client(tmp_path)
     empty = diagnosis(client, [])
@@ -239,6 +283,22 @@ def test_monte_carlo_de_5000_redonne_le_diagnostic(tmp_path):
     reference = diagnosis(client, basket)["stats"]
     assert run["stats"] == reference
     assert run["paths"] == 5000 and run["seconds"] >= 0
+
+
+def test_monte_carlo_des_nouveaux_mecanismes(tmp_path):
+    # Scénarios « Convergence d'un prix juste » et « Monte Carlo d'un capital protégé ».
+    client, _, _ = make_client(tmp_path)
+    basket = ["ASML.AS", "SAP.DE", "MC.PA"]
+    bonus = monte_carlo(client, basket, 5000, archetype="bonus_certificate")
+    assert bonus["stats"] == diagnosis(client, basket, archetype="bonus_certificate")["stats"]
+    assert bonus["figures"]["convergence"][-1]["fairCouponPct"] == bonus["stats"]["fairPricePct"]
+    total = sum(b["probability"] for b in bonus["figures"]["histogram"] if b["high"] <= 100)
+    assert total == pytest.approx(bonus["stats"]["lossProbability"], abs=1e-9)  # pertes pour 100 investis
+    note = monte_carlo(client, basket, 20000, archetype="capital_protected_note")
+    assert note["stats"]["earlyRecallProbability"] is None and note["stats"]["fairParticipationPct"] > 0
+    assert len(note["figures"]["convergence"]) == 4
+    assert note["figures"]["convergence"][-1]["fairCouponPct"] == note["stats"]["fairParticipationPct"]
+    assert max(b["high"] for b in note["figures"]["histogram"]) > 105  # participation comptée dans le total
 
 
 def test_monte_carlo_de_20000(tmp_path):
@@ -285,6 +345,19 @@ def test_matrice_de_sensibilite(tmp_path):
     assert matrix("coupon_barrier_pct", status=422, archetype="athena")["detail"][0]["field"] == "row"
     assert matrix("protection_barrier_pct", "rate", status=422)["detail"][0]["loc"][-1] == "column"
     assert matrix("protection_barrier_pct", status=422, maturityMonths=200)["detail"][0]["field"] == "maturityMonths"
+    # Nouveaux mécanismes : case du produit égale à la mesure affichée, paramètre d'un autre mécanisme refusé.
+    for archetype, row, measure in (("bonus_certificate", "cap_pct", "fairPricePct"),
+                                    ("shark_fin", "knock_out_barrier_pct", "fairParticipationPct"),
+                                    ("discount_certificate", "maturity_months", "fairPricePct")):
+        shown = price(client, tickers, archetype=archetype)[measure]
+        column = "cap_pct" if row == "maturity_months" else None
+        grid = matrix(row, column, archetype=archetype)["grid"]
+        cell = grid["cells"][grid["rows"].index(grid["productRow"])][grid["columns"].index(grid["productColumn"])]
+        assert cell["fairPct"] == pytest.approx(shown, rel=1e-12)
+    bonus = matrix("bonus_level_pct", "cap_pct", archetype="bonus_certificate")["grid"]
+    assert bonus["cells"][-1][0]["reason"] == "combinaison impossible : cap sous le bonus"  # bonus 125 %, cap 120 %
+    refused = matrix("protection_barrier_pct", status=422, archetype="discount_certificate")["detail"][0]
+    assert refused == {"field": "row", "message": "Discount : pas de barrière de protection"}
 
 
 def test_suggestions(tmp_path):

@@ -1673,6 +1673,7 @@ th.sorted .sort-button {
 
 .news-pill:focus-visible,
 .ticker-chip:focus-visible,
+.news-terminal-btn[aria-disabled] { color: var(--text-3); cursor: default; }
 .news-terminal-btn:focus-visible {
   outline: 2px solid var(--text-1);
   outline-offset: 2px;
@@ -2790,6 +2791,8 @@ th.sorted .sort-button {
 .product-control { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .product-input { width: 88px; text-align: right; }
 .product-select { width: auto; min-width: 150px; }
+/* Quatre mécanismes de Rendement : les boutons passent à la ligne plutôt que de déborder du panneau. */
+.product-field .horizon { flex-wrap: wrap; }
 .product-field .criterion-error,
 .product-hint { grid-column: 2; margin: 4px 0 0; }
 .product-hint { color: var(--text-3); }

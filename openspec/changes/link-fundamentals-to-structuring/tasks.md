@@ -20,11 +20,11 @@
 
 ## 4. Page d'une valeur
 
-- [ ] 4.1 Bouton « Ajouter au produit » : ajout en fin de liste, « Dans le produit », inactif à dix, confirmation avec lien. Vérifier par `StockPage.test.tsx`
+- [x] 4.1 Bouton « Ajouter au produit » : ajout en fin de liste, « Dans le produit », inactif à dix, confirmation avec lien. Vérifier par `StockPage.test.tsx`
 
 ## 5. Documentation et essai réel
 
-- [ ] 5.1 `DESIGN.md` : colonne 1 an, cases à cocher, barre de sélection, carte, bouton de la page d'une valeur ; `PLAN.md`. Vérifier à la relecture
+- [x] 5.1 `DESIGN.md` : colonne 1 an, cases à cocher, barre de sélection, carte, bouton de la page d'une valeur ; `PLAN.md`. Vérifier à la relecture
 - [ ] 5.2 Essai réel avec `.\start.ps1`, idéalement avec le structureur : filtrer le Screener, passer à la carte, cocher trois points, structurer, ajouter une valeur depuis sa page. Lui demander si la volatilité 1 an est celle qu'il regarde, et ce qu'il lit sur la carte
 
 ## Workflow follow-up

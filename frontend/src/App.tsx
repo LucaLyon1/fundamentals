@@ -31,7 +31,7 @@ import { useMarketNews } from './useMarketNews'
 import { useNavigation } from './useNavigation'
 import { useMonteCarlo, useProduct } from './useProduct'
 import { SelectionBar, useSelection } from './components/Selection'
-import type { UnderlyingPick } from './product'
+import { MAX_UNDERLYINGS, type UnderlyingPick } from './product'
 
 interface SectorsTabProps {
   market: string
@@ -213,7 +213,12 @@ export default function App() {
       {route.name === 'stock' && (
         <main>
           <StockPage ticker={route.ticker} backTo={lastTabPath}
-            backLabel={backLabels[lastTabPath] ?? nav.index?.label ?? null} onLoaded={onStockLoaded} />
+            backLabel={backLabels[lastTabPath] ?? nav.index?.label ?? null} onLoaded={onStockLoaded}
+            product={{
+              has: (t) => product.underlyings.some((u) => u.ticker === t),
+              full: product.underlyings.length >= MAX_UNDERLYINGS,
+              add: (s) => product.add({ ticker: s.ticker, name: s.name, exchange: null }),
+            }} />
         </main>
       )}
       {onScreener && (

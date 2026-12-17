@@ -62,10 +62,12 @@ function staggered(marks: [string, number][]): [string, number, number][] {
   })
 }
 
-/** Coupon au pair cumulé après chaque bloc de 5 000 trajectoires. */
-export function ConvergenceChart({ points }: { points: MonteCarloFigures['convergence'] }) {
+/** Mesure au pair (coupon par défaut) cumulée après chaque bloc de 5 000 trajectoires. */
+export function ConvergenceChart({ points, measure = 'coupon au pair' }: {
+  points: MonteCarloFigures['convergence']; measure?: string
+}) {
   const known = points.filter((p): p is { paths: number; fairCouponPct: number } => p.fairCouponPct != null)
-  if (known.length === 0) return <p className="micro">Aucun coupon au pair à tracer.</p>
+  if (known.length === 0) return <p className="micro">Aucun{measure.startsWith('coupon') ? '' : 'e'} {measure} à tracer.</p>
   const values = known.map((p) => p.fairCouponPct)
   const ticks = niceTicks(Math.min(...values), Math.max(...values), 4)
   const lo = Math.min(ticks[0], ...values)
@@ -75,7 +77,7 @@ export function ConvergenceChart({ points }: { points: MonteCarloFigures['conver
   const d = known.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.fairCouponPct).toFixed(1)}`).join('')
   const last = known[known.length - 1]
   return (
-    <Frame label={`Convergence du coupon au pair : ${pct(last.fairCouponPct, 2)} après ${formatNumber(last.paths, 0)} trajectoires`}>
+    <Frame label={`Convergence ${measure.startsWith('coupon') ? 'du' : 'de la'} ${measure} : ${pct(last.fairCouponPct, 2)} après ${formatNumber(last.paths, 0)} trajectoires`}>
       <YGrid ticks={ticks} y={y} format={(t) => pct(t, 1)} />
       <path className="line convergence-line" d={d} />
       {known.map((p, i) => (

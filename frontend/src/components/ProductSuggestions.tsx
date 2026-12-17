@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ApiError, fetchSuggestions, priceProduct, type ProductConfig, type Suggestion, type SuggestionSort } from '../api'
 import { pegTone, upsideTone } from '../colorScale'
 import { ABSENT, formatNumber, formatPercent } from '../format'
-import { MAX_UNDERLYINGS, productRequest, type ProductState, type UnderlyingPick } from '../product'
+import { MAX_UNDERLYINGS, measureOf, productRequest, type ProductState, type UnderlyingPick } from '../product'
 import { PRICE_DEBOUNCE_MS } from '../useProduct'
 import { useDebounced } from '../useScreener'
 
@@ -11,6 +11,12 @@ const SORTS: Record<SuggestionSort, string> = {
 }
 const absent = <span className="absent">{ABSENT}</span>
 const tone = (t: string | null) => (t ? `num tone-${t}` : 'num')
+/** Mot de la mesure au pair (bouton « … si ajoutée ») et raison quand il n'y en a pas. */
+const MEASURE_WORDS = {
+  coupon: ['Coupon', 'aucun coupon positif au pair'],
+  participation: ['Participation', 'aucune participation positive au pair'],
+  price: ['Prix', 'pas de prix juste'],
+} as const
 const duration = (m: number) => (m % 12 ? `${m} mois` : `${m / 12} an${m >= 24 ? 's' : ''}`)
 const STEP = 3 // suggestions affichées trois par trois
 const pick = (s: Suggestion): UnderlyingPick => ({ ticker: s.ticker, name: s.name, exchange: null })
@@ -22,10 +28,12 @@ interface Answer { key: string; suggestions: Suggestion[] | null; error: string 
  * Panneau « Suggestions » du sous-onglet Produit (spec underlying-suggestions) : neuf valeurs de l'univers à ajouter au
  * panier, affichées trois par trois, recalculées à chaque changement du panier, de la maturité, du tri ou du filtre. « Coupon si ajoutée » reprend le
  * calcul du produit avec la valeur en plus ; son résultat vaut pour le produit en cours, et disparaît quand il change.
+ * `fair` : mesure au pair en cours (coupon, participation ou prix juste), base de l'écart en points.
  */
-export function ProductSuggestions({ config, state, fairCouponPct, onAdd }: {
-  config: ProductConfig; state: ProductState; fairCouponPct: number | null; onAdd: (pick: UnderlyingPick) => unknown
+export function ProductSuggestions({ config, state, fair, onAdd }: {
+  config: ProductConfig; state: ProductState; fair: number | null; onAdd: (pick: UnderlyingPick) => unknown
 }) {
+  const [word, none] = MEASURE_WORDS[measureOf(state.draft.archetype)]
   const [sort, setSort] = useState<SuggestionSort>('correlation')
   const [solid, setSolid] = useState(true)
   const [large, setLarge] = useState(true)
@@ -61,7 +69,7 @@ export function ProductSuggestions({ config, state, fairCouponPct, onAdd }: {
     setCoupons((c) => ({ ...c, [id]: { loading: true } }))
     const { tickers, params } = JSON.parse(next)
     priceProduct(tickers, params)
-      .then((p) => done(p.fairCouponPct, p.error ?? (p.noFairValue ? 'aucun coupon positif au pair' : null)))
+      .then((p) => done(p.fairCouponPct ?? p.fairParticipationPct ?? p.fairPricePct, p.error ?? (p.noFairValue ? none : null)))
       .catch((e: Error) => done(null, e instanceof ApiError ? e.message : 'calcul impossible'))
   }
 
@@ -89,7 +97,7 @@ export function ProductSuggestions({ config, state, fairCouponPct, onAdd }: {
               <th scope="col" className="num">Vol. {duration(maturity!)}</th>
               <th scope="col" className="num">PEG</th>
               <th scope="col" className="num">Potentiel</th>
-              <th scope="col" className="num">Coupon si ajoutée</th>
+              <th scope="col" className="num">{word} si ajoutée</th>
               <th scope="col"><span className="visually-hidden">Ajouter</span></th>
             </tr>
           </thead>
@@ -109,7 +117,7 @@ export function ProductSuggestions({ config, state, fairCouponPct, onAdd }: {
                 <td className={tone(pegTone(s.peg))}>{formatNumber(s.peg, 1) ?? absent}</td>
                 <td className={tone(upsideTone(s.upsidePct))}>{formatPercent(s.upsidePct, 1, true) ?? absent}</td>
                 <td className="num">
-                  <CouponCell result={coupons[`${request}|${s.ticker}`]} fair={fairCouponPct} ticker={s.ticker}
+                  <CouponCell result={coupons[`${request}|${s.ticker}`]} fair={fair} ticker={s.ticker} word={word}
                     onTry={() => tryCoupon(s)} />
                 </td>
                 <td className="product-remove">
@@ -164,13 +172,13 @@ export function ProductSuggestions({ config, state, fairCouponPct, onAdd }: {
   )
 }
 
-function CouponCell({ result, fair, ticker, onTry }: {
-  result: Coupon | undefined; fair: number | null; ticker: string; onTry: () => void
+function CouponCell({ result, fair, ticker, word, onTry }: {
+  result: Coupon | undefined; fair: number | null; ticker: string; word: string; onTry: () => void
 }) {
   if (!result) {
     return (
-      <button type="button" className="filter-trigger" aria-label={`Coupon si ${ticker} est ajoutée`} onClick={onTry}>
-        Coupon si ajoutée
+      <button type="button" className="filter-trigger" aria-label={`${word} si ${ticker} est ajoutée`} onClick={onTry}>
+        {word} si ajoutée
       </button>
     )
   }

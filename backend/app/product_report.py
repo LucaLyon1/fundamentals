@@ -13,13 +13,17 @@ from markupsafe import Markup
 
 from app.product_service import ReportParts
 from app.report_charts import PATH_OUTCOMES, histogram_svg, path_outcome, paths_svg, payoff_svg, schedule_svg
-from app.structurer import ARCHETYPE_LABELS, FIELD_LABELS, final_autocall_level, observation_months, payoff, term_value
+from app.structurer import (
+    ARCHETYPE_LABELS, FIELD_LABELS, MEASURES, final_autocall_level, observation_months, payoff, term_value,
+)
 
 INSTALL = "python -m playwright install --only-shell chromium"
 MONTHS = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
 FULL_MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
                "novembre", "décembre")
-FILE_ARCHETYPES = {"autocall_phoenix": "Phoenix", "athena": "Athena"}
+FILE_ARCHETYPES = {"autocall_phoenix": "Phoenix", "athena": "Athena", "barrier_reverse_convertible": "ReverseConvertible",
+                   "capital_protected_note": "CapitalProtege", "shark_fin": "SharkFin",
+                   "discount_certificate": "Discount", "bonus_certificate": "Bonus"}
 TITLE_MODES = {"worst_of": " worst-of", "best_of": " best-of", "equally_weighted": " équipondéré", "single": ""}
 MARKETS = {"europe": "Europe", "us": "États-Unis", "asia": "Asie"}
 METHODS = {"daily": "rendements quotidiens", "weekly": "rendements hebdomadaires"}
@@ -28,7 +32,8 @@ NBSP, THIN = "\u00a0", "\u202f"
 PARIS = ZoneInfo("Europe/Paris")
 TERM_FIELDS = ("basket_mode", "maturity_months", "observation_frequency", "autocall_barrier_pct",
                "autocall_step_down_pct", "autocall_step_down_frequency", "coupon_barrier_pct", "memory_coupon",
-               "protection_barrier_pct", "barrier_observation")
+               "protection_barrier_pct", "barrier_observation", "capital_protection_floor_pct",
+               "knock_out_barrier_pct", "rebate_pct", "bonus_level_pct", "cap_pct")
 
 _env = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html"]), trim_blocks=True, lstrip_blocks=True)
@@ -105,8 +110,12 @@ def file_name(parts: ReportParts) -> str:
 def cover_terms(parts: ReportParts) -> str:
     """Ligne des termes de la garde : « 3 ans | Trimestrielle | Rappel 100 % | Coupon 70 % | Protection 60 % »."""
     terms = parts.price.terms
-    items = [maturity_label(terms.maturity_months),
-             term_value("observation_frequency", terms.observation_frequency).capitalize()]
+    items = [maturity_label(terms.maturity_months)]
+    if terms.observation_frequency is not None:
+        items.append(term_value("observation_frequency", terms.observation_frequency).capitalize())
+    if terms.archetype == "bonus_certificate":
+        return " | ".join(items + [f"Barrière {level(terms.protection_barrier_pct)}",
+                                   f"Bonus {level(terms.bonus_level_pct)}", f"Cap {level(terms.cap_pct)}"])
     if terms.autocall_barrier_pct is not None:
         items.append(f"Rappel {level(terms.autocall_barrier_pct)}")
     if terms.archetype == "autocall_phoenix" and terms.coupon_barrier_pct is not None:
@@ -115,7 +124,30 @@ def cover_terms(parts: ReportParts) -> str:
         items.append(f"Protection {level(terms.protection_barrier_pct)}")
     elif terms.capital_protection_floor_pct is not None:
         items.append(f"Capital protégé à {level(terms.capital_protection_floor_pct)}")
+    if terms.knock_out_barrier_pct is not None:
+        items += [f"Désactivation {level(terms.knock_out_barrier_pct)}", f"Rebate {level(terms.rebate_pct)}"]
+    if terms.cap_pct is not None:
+        items.append(f"Cap {level(terms.cap_pct)}")
     return " | ".join(items)
+
+
+def capital_risk(terms) -> str:
+    """Paragraphe de la perte en capital selon le mécanisme (spec product-report, « Avertissement du rapport »)."""
+    measure = MEASURES[terms.archetype]
+    if measure == "participation":
+        floor = terms.capital_protection_floor_pct
+        if floor >= 100:
+            return ("À l’échéance, le produit rembourse au moins le nominal, hors défaut de l’émetteur. Une revente "
+                    "avant l’échéance se fait au prix du marché et peut entraîner une perte en capital.")
+        return (f"À l’échéance, le produit rembourse au moins {level(floor)} du nominal, hors défaut de l’émetteur : "
+                f"l’investisseur peut perdre jusqu’à {level(100 - floor)} du capital investi, et davantage en cas de "
+                "revente avant l’échéance.")
+    if measure == "price":
+        return ("Le remboursement suit la performance du sous-jacent retenu, plafonnée au cap"
+                + (", sans bonus si la barrière a été touchée" if terms.archetype == "bonus_certificate" else "")
+                + ". Un remboursement sous le prix d’achat fait perdre tout ou partie du capital investi.")
+    return ("Le remboursement dépend de la performance des sous-jacents. Sous la barrière de protection à l’échéance, "
+            "l’investisseur subit la baisse du sous-jacent retenu et peut perdre tout ou partie du capital investi.")
 
 
 def warnings(parts: ReportParts, data_date: date | None) -> list[tuple[str, str]]:
@@ -126,9 +158,7 @@ def warnings(parts: ReportParts, data_date: date | None) -> list[tuple[str, str]
         ("Document informatif.", "Ce document est fourni à titre d’information. Il ne constitue ni une offre, ni une "
          "sollicitation, ni un conseil en investissement, et ne remplace pas la documentation juridique du produit "
          "(termes définitifs, prospectus, document d’informations clés)."),
-        ("Risque de perte en capital.", "Le remboursement dépend de la performance des sous-jacents. Sous la barrière "
-         "de protection à l’échéance, l’investisseur subit la baisse du sous-jacent retenu et peut perdre tout ou "
-         "partie du capital investi."),
+        ("Risque de perte en capital.", capital_risk(parts.price.terms)),
         ("Risque de liquidité.", "Une revente avant l’échéance se fait au prix proposé par l’émetteur ou son teneur "
          "de marché, qui peut être nettement inférieur au nominal."),
         ("Risque de crédit de l’émetteur.", "Le remboursement et les coupons dépendent de la solvabilité de "
@@ -157,7 +187,15 @@ def _characteristics(parts: ReportParts) -> list[tuple[str, str]]:
         value = getattr(terms, name)
         if value is None or (name == "autocall_step_down_frequency" and not terms.autocall_step_down_pct):
             continue
-        rows.append((FIELD_LABELS[name].capitalize(), term_value(name, value)))
+        label = "barrière du bonus" if name == "protection_barrier_pct" and terms.archetype == "bonus_certificate" \
+            else FIELD_LABELS[name]
+        rows.append((label.capitalize(), term_value(name, value)))
+    measure = MEASURES[terms.archetype]
+    if measure == "participation":
+        return rows + [("Participation au pair", "aucune" if price.fair_participation_pct is None
+                        else pct(price.fair_participation_pct, 2))]
+    if measure == "price":
+        return rows + [("Prix juste", pct(price.fair_price_pct, 2)), price_gap(price.fair_price_pct)]
     fair = "aucun" if price.no_fair_value or price.fair_coupon_pct is None else f"{pct(price.fair_coupon_pct, 2)} par an"
     if terms.coupon_rate_annual_pct is not None:
         rows.append(("Coupon", f"{pct(terms.coupon_rate_annual_pct, 2)} par an"))
@@ -166,6 +204,28 @@ def _characteristics(parts: ReportParts) -> list[tuple[str, str]]:
     else:
         rows.append(("Coupon au pair", fair))
     return rows
+
+
+def price_gap(price: float) -> tuple[str, str]:
+    """Décote (prix sous 100 %) ou prime (au-dessus) d'un certificat."""
+    return ("Prime", pct(price - 100, 2)) if price > 100 else ("Décote", pct(100 - price, 2))
+
+
+def measure_phrase(parts: ReportParts) -> str:
+    """Mesure des chiffres simulés : « au coupon au pair », « à la participation au pair », « au prix juste »."""
+    measure = MEASURES[parts.price.terms.archetype]
+    if measure == "coupon":
+        return f"au coupon {'saisi' if parts.price.terms.coupon_rate_annual_pct is not None else 'au pair'}"
+    return "à la participation au pair" if measure == "participation" else "au prix juste"
+
+
+def measure_lead(st) -> str:
+    """Mesure au pair d'une simulation, en clair : « coupon au pair 9,21 % par an »."""
+    if st.fair_price_pct is not None:
+        return f"prix juste {pct(st.fair_price_pct, 2)}"
+    if st.fair_participation_pct is not None:
+        return f"participation au pair {pct(st.fair_participation_pct, 2)}"
+    return "aucun coupon au pair" if st.fair_coupon_pct is None else f"coupon au pair {pct(st.fair_coupon_pct, 2)} par an"
 
 
 # --- Détails par actif et corrélation (spec product-report) ----------------------------------------------------------
@@ -423,9 +483,7 @@ def result_cards(parts: ReportParts) -> list[dict]:
     cards = [
         {"label": "Durée de vie espérée", "value": f"{num(st.expected_life_years, 1)} an{'s' if st.expected_life_years >= 2 else ''}",
          "note": f"{months} mois sur {terms.maturity_months}"},
-        {"label": "Coupon saisi" if user else "Coupon au pair",
-         "value": f"{pct(st.reference_coupon_pct, 2)} par an" if st.reference_coupon_pct is not None and (user or not st.no_fair_value) else "aucun",
-         "note": "coupon de la simulation"},
+        measure_card(st, user),
     ]
     recall = st.early_recall_probability
     if recall is not None:
@@ -440,17 +498,36 @@ def result_cards(parts: ReportParts) -> list[dict]:
     breach = st.protection_breach_probability
     if breach is not None:
         k = loss_level(breach)
-        cards.append({"label": "Protection franchie", "value": pct(breach), "note": "barrière touchée ou finie dessous",
-                      "tone": ("good", "neutral", "bad")[k]})
-    cards += [
-        {"label": "Perte moyenne si perte", "value": pct(st.mean_loss_pct), "note": "en % du nominal"},
-        {"label": "Part des coupons versés", "value": pct(st.coupon_ratio), "note": "sur la durée de vie",
-         "bar": {"fill": st.coupon_ratio} if st.coupon_ratio is not None else None},
-        {"label": "Total remboursé P10 · P50 · P90",
-         "value": f"{pct(st.repayment_p10, 0)} · {pct(st.repayment_p50, 0)} · {pct(st.repayment_p90, 0)}",
-         "note": "coupons compris, en % du nominal"},
-    ]
+        bonus = terms.archetype == "bonus_certificate"
+        cards.append({"label": "Barrière du bonus touchée" if bonus else "Protection franchie", "value": pct(breach),
+                      "note": "barrière touchée ou finie dessous", "tone": ("good", "neutral", "bad")[k]})
+    if st.knock_out_probability is not None:
+        cards.append({"label": "Barrière désactivante touchée", "value": pct(st.knock_out_probability),
+                      "note": "rebate à la place de la participation"})
+    unit = "pour 100 investis au prix juste" if st.fair_price_pct is not None else "en % du nominal"
+    cards.append({"label": "Perte moyenne si perte", "value": pct(st.mean_loss_pct), "note": unit})
+    if st.coupon_ratio is not None:
+        cards.append({"label": "Part des coupons versés", "value": pct(st.coupon_ratio), "note": "sur la durée de vie",
+                      "bar": {"fill": st.coupon_ratio}})
+    cards.append({"label": "Total remboursé P10 · P50 · P90",
+                  "value": f"{pct(st.repayment_p10, 0)} · {pct(st.repayment_p50, 0)} · {pct(st.repayment_p90, 0)}",
+                  "note": unit if st.fair_price_pct is not None else
+                  "participation comprise, en % du nominal" if st.fair_participation_pct is not None
+                  else "coupons compris, en % du nominal"})
     return cards
+
+
+def measure_card(st, user: bool) -> dict:
+    """Carte de la mesure de référence : coupon, participation ou prix juste avec sa décote (sa prime)."""
+    if st.fair_price_pct is not None:
+        label, value = price_gap(st.fair_price_pct)
+        return {"label": "Prix juste", "value": pct(st.fair_price_pct, 2), "note": f"{label.lower()} de {value}"}
+    if st.reference_coupon_pct is None:
+        return {"label": "Participation au pair", "value": "aucune" if st.fair_participation_pct is None
+                else pct(st.fair_participation_pct, 2), "note": "part de la hausse reçue"}
+    return {"label": "Coupon saisi" if user else "Coupon au pair",
+            "value": f"{pct(st.reference_coupon_pct, 2)} par an" if user or not st.no_fair_value else "aucun",
+            "note": "coupon de la simulation"}
 
 
 def result_finding(parts: ReportParts) -> str | None:
@@ -468,10 +545,13 @@ def benchmark_rows(parts: ReportParts) -> dict | None:
     if bm is None:
         return None
     terms, underlyings = parts.price.terms, parts.price.underlyings
-    note = terms.archetype == "capital_protected_note"
-    user = terms.coupon_rate_annual_pct is not None and not note
-    rows = [("Ce produit", "participation de " + pct(bm.coupon_pct, 0) if note
-             else f"coupon {'saisi' if user else 'au pair'} de {pct(bm.coupon_pct, 2)} par an", bm.product),
+    measure = MEASURES[terms.archetype]
+    note = measure == "participation"
+    user = terms.coupon_rate_annual_pct is not None
+    detail = ("participation de " + pct(bm.coupon_pct, 0) if note
+              else f"acheté au prix juste de {pct(bm.coupon_pct, 2)}" if measure == "price"
+              else f"coupon {'saisi' if user else 'au pair'} de {pct(bm.coupon_pct, 2)} par an")
+    rows = [("Ce produit", detail, bm.product),
             (f"Investissement direct dans {underlyings[0].name or underlyings[0].ticker}" if len(underlyings) == 1
              else "Investissement direct dans le panier", "dividendes réinvestis" if len(underlyings) == 1
              else "équipondéré, dividendes réinvestis", bm.direct),
@@ -485,6 +565,7 @@ def benchmark_rows(parts: ReportParts) -> dict | None:
 
     value = (f"Au coupon saisi, le produit vaut {pct(bm.value_pct)} du nominal, face à 100{NBSP}% pour "
              "l’investissement direct et le compte à terme." if user
+             else f"Au prix juste, le produit vaut aussi 100{NBSP}% de son prix d’achat." if measure == "price"
              else f"{'À la participation' if note else 'Au coupon'} au pair, le produit vaut aussi 100{NBSP}% du nominal.")
     return {"rows": [{"label": label, "detail": detail, "row": r, "range": (at(r.p5), at(r.p50), at(r.p95))}
                      for label, detail, r in rows],
@@ -498,7 +579,7 @@ def benchmark_rows(parts: ReportParts) -> dict | None:
 def path_outcomes(parts: ReportParts) -> list[dict]:
     """Nombre de trajectoires de l'échantillon par issue, pour la légende du graphique."""
     n, protection = len(parts.diagnosis.stats.observations), parts.price.terms.protection_barrier_pct
-    if protection is None or not parts.sample:
+    if protection is None or not parts.sample or n == 1:
         return []
     counts = {o: 0 for o in PATH_OUTCOMES}
     for p in parts.sample:
@@ -508,7 +589,7 @@ def path_outcomes(parts: ReportParts) -> list[dict]:
 
 def _paths_chart(parts: ReportParts) -> Markup | None:
     terms = parts.price.terms
-    if not parts.sample or terms.protection_barrier_pct is None:
+    if not parts.sample or terms.protection_barrier_pct is None or terms.observation_frequency is None:
         return None
     rows = parts.diagnosis.stats.observations
     call = [None if r.maturity else r.autocall_barrier_pct for r in rows]
@@ -518,6 +599,12 @@ def _paths_chart(parts: ReportParts) -> Markup | None:
 
 def _barriers(parts: ReportParts) -> list[tuple[str, float]]:
     terms = parts.price.terms
+    if terms.archetype == "bonus_certificate":
+        return [("Barrière", terms.protection_barrier_pct), ("Bonus", terms.bonus_level_pct), ("Cap", terms.cap_pct)]
+    if terms.archetype == "shark_fin":
+        return [("Désactivation", terms.knock_out_barrier_pct)]
+    if terms.archetype == "discount_certificate":
+        return [("Cap", terms.cap_pct)]
     out = [("Protection", terms.protection_barrier_pct)]
     if terms.archetype == "autocall_phoenix":
         out.append(("Coupon", terms.coupon_barrier_pct))
@@ -532,7 +619,7 @@ def report_html(parts: ReportParts) -> str:
     terms = parts.price.terms
     dates = [u.initial_date for u in parts.price.underlyings if u.initial_date is not None]
     names = {u.ticker: u.name for u in parts.price.underlyings}
-    points = payoff(terms, stats.reference_coupon_pct or 0.0, None)
+    points = payoff(terms, stats.reference_coupon_pct or 0.0, stats.fair_participation_pct)
     mc = parts.monte_carlo
     data_date = max(dates, default=None)
     rows = {r.ticker: r for r in parts.analysis.rows} if parts.analysis else {}
@@ -554,7 +641,8 @@ def report_html(parts: ReportParts) -> str:
         phoenix=terms.archetype == "autocall_phoenix",
         payoff_chart=Markup(payoff_svg(points, _barriers(parts))),
         profile_cards=profile_cards(parts), basket_cards=basket_cards(parts),
-        schedule_chart=Markup(schedule_svg(stats.observations)),
+        schedule_chart=Markup(schedule_svg(stats.observations)) if terms.observation_frequency else None,
+        measure_phrase=measure_phrase(parts), measure_lead=measure_lead,
         cards=result_cards(parts), finding=result_finding(parts), paths_chart=_paths_chart(parts),
         outcomes=path_outcomes(parts), sample_size=len(parts.sample),
         benchmark=benchmark_rows(parts),

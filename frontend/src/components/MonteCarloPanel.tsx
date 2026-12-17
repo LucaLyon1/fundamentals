@@ -1,12 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { MONTE_CARLO_PATHS, type MonteCarloResult, type ProductConfig } from '../api'
 import { ABSENT, formatNumber, formatPercent } from '../format'
-import { formatLife, PRODUCT_DISCLAIMER, productGate, type ProductState } from '../product'
+import { formatLife, measureOf, PRODUCT_DISCLAIMER, productGate, type ProductState } from '../product'
 import type { MonteCarloState } from '../useProduct'
 import { ConvergenceChart, LifeChart, PathsChart, RepaymentHistogram } from './ProductCharts'
 import { ProductRedirect } from './ProductDiagnosis'
 
 const prob = (v: number | null | undefined) => formatPercent(v, 1) ?? ABSENT
+/** Mesure au pair de chaque mécanisme, et le titre de sa convergence. */
+const MEASURES = {
+  coupon: ['Coupon au pair', 'Convergence du coupon au pair'],
+  participation: ['Participation au pair', 'Convergence de la participation au pair'],
+  price: ['Prix juste', 'Convergence du prix juste'],
+} as const
 
 /** Sous-onglet Monte Carlo (spec product-monte-carlo) : simulation à la demande, sur le produit en cours. */
 export function MonteCarloPanel({ state, config, mc }: { state: ProductState; config: ProductConfig; mc: MonteCarloState }) {
@@ -77,6 +83,9 @@ function MonteCarloResultView({ result, stale }: { result: MonteCarloResult; sta
   if (!stats || !figures) return null
   const life = formatLife(stats.expectedLifeYears)
   const months = result.schedule.map((r) => r.month)
+  const measure = measureOf(terms.archetype)
+  const [measureLabel, convergenceTitle] = MEASURES[measure]
+  const recall = stats.earlyRecallProbability != null
   return (
     <div className={`product-mc-result${stale ? ' is-stale' : ''}`} aria-busy={stale}>
       <section className="panel" aria-labelledby="mc-result">
@@ -85,34 +94,38 @@ function MonteCarloResultView({ result, stale }: { result: MonteCarloResult; sta
           {result.seconds != null && <span className="micro product-mc-time"> · calculées en {formatNumber(result.seconds, 1)} s</span>}
         </h2>
         <dl className="diag-cards mc-cards">
-          <Figure label="Coupon au pair" value={stats.fairCouponPct != null ? `${formatPercent(stats.fairCouponPct, 2)} par an` : 'aucun'} />
+          <Figure label={measureLabel} value={measure === 'price' ? formatPercent(stats.fairPricePct, 2) ?? ABSENT
+            : measure === 'participation' ? formatPercent(stats.fairParticipationPct, 2) ?? 'aucune'
+            : stats.fairCouponPct != null ? `${formatPercent(stats.fairCouponPct, 2)} par an` : 'aucun'} />
           <Figure label="Durée de vie espérée" value={life.years} note={life.months} />
-          <Figure label="Rappel anticipé" value={prob(stats.earlyRecallProbability)} />
+          {recall && <Figure label="Rappel anticipé" value={prob(stats.earlyRecallProbability)} />}
           <Figure label="Perte en capital" value={prob(stats.lossProbability)}
             note={stats.meanLossPct != null ? `perte moyenne ${formatPercent(stats.meanLossPct, 1)}` : undefined} />
           <Figure label="Total remboursé · P10 · P50 · P90"
             value={[stats.repaymentP10, stats.repaymentP50, stats.repaymentP90].map((v) => formatPercent(v, 0)).join(' · ')} />
         </dl>
         <p className="micro product-source">
-          Au coupon {terms.couponRateAnnualPct != null ? 'saisi' : 'au pair'} de {formatPercent(stats.referenceCouponPct ?? 0, 2)} par an ;
-          total remboursé non actualisé, coupons compris.
+          {measure === 'coupon' && <>Au coupon {terms.couponRateAnnualPct != null ? 'saisi' : 'au pair'} de {formatPercent(stats.referenceCouponPct ?? 0, 2)} par an ;
+          total remboursé non actualisé, coupons compris.</>}
+          {measure === 'participation' && 'À la participation au pair ; total remboursé non actualisé.'}
+          {measure === 'price' && 'Pour 100 investis au prix juste ; total remboursé non actualisé.'}
         </p>
       </section>
       <div className="product-chart-grid">
-        <Card title="Convergence du coupon au pair" note="Coupon au pair cumulé après chaque bloc de 5 000 trajectoires.">
-          <ConvergenceChart points={figures.convergence} />
+        <Card title={convergenceTitle} note={`${measureLabel} cumulé${measure === 'participation' ? 'e' : ''} après chaque bloc de 5 000 trajectoires.`}>
+          <ConvergenceChart points={figures.convergence} measure={measureLabel.toLowerCase()} />
         </Card>
-        <Card title="Total remboursé, en % du nominal"
+        <Card title={measure === 'price' ? 'Total remboursé, pour 100 investis' : 'Total remboursé, en % du nominal'}
           note={`${prob(figures.belowNominalProbability)} des trajectoires remboursent moins de 100 % du nominal (en rouge) ; au-dessus, en vert.`}>
           <RepaymentHistogram bins={figures.histogram} p10={stats.repaymentP10} p50={stats.repaymentP50} p90={stats.repaymentP90} />
         </Card>
-        <Card title="Durée de vie" note={`Probabilité d’arrêt à chaque observation, en mois : rappel en bleu, arrivée à l’échéance évidée ; durée espérée ${life.years}.`}>
+        {recall && <Card title="Durée de vie" note={`Probabilité d’arrêt à chaque observation, en mois : rappel en bleu, arrivée à l’échéance évidée ; durée espérée ${life.years}.`}>
           <LifeChart bars={figures.life} expectedLifeYears={stats.expectedLifeYears} maturityMonths={terms.maturityMonths} />
-        </Card>
-        <Card title="Trajectoires du panier" note={`${figures.sample.length} trajectoires du premier bloc, chacune arrêtée à sa fin de vie ; niveau du panier en % du niveau initial. En vert, rappelées ; en ambre, à l’échéance au-dessus de la protection ; en rouge, dessous.`}>
+        </Card>}
+        {months.length > 1 && <Card title="Trajectoires du panier" note={`${figures.sample.length} trajectoires du premier bloc, chacune arrêtée à sa fin de vie ; niveau du panier en % du niveau initial. En vert, rappelées ; en ambre, à l’échéance au-dessus de la protection ; en rouge, dessous.`}>
           <PathsChart sample={figures.sample} months={months} callBarriers={result.schedule.map((r) => r.autocallBarrierPct)}
             couponBarrier={terms.archetype === 'autocall_phoenix' ? terms.couponBarrierPct : null} protection={terms.protectionBarrierPct} />
-        </Card>
+        </Card>}
       </div>
       <p className="micro product-disclaimer">{PRODUCT_DISCLAIMER}</p>
     </div>

@@ -7,7 +7,16 @@ Montrer au structureur, depuis un paramètre du formulaire du sous-onglet Produi
 ## Requirements
 
 ### Requirement: Ouverture depuis le formulaire
-Les champs barrière de protection, barrière de rappel, dégressivité, maturité et, pour le Phoenix, barrière de coupon SHALL porter en coin une icône « Sensibilité » (bouton nommé « Sensibilité de <paramètre> »). Elle ouvre une modale de matrice pour ce paramètre. L'icône SHALL être désactivée tant que le produit ne peut pas être calculé (saisie invalide, aucun sous-jacent, erreur de calcul).
+Les champs chiffrés du mécanisme, hors coupon saisi et hors fréquences, SHALL porter en coin une icône « Sensibilité » (bouton nommé « Sensibilité de <paramètre> ») :
+- Phoenix : barrières de protection, de rappel et de coupon, dégressivité, maturité ;
+- Athena : les mêmes sans la barrière de coupon ;
+- reverse convertible : protection, maturité ;
+- capital protégé : plancher, maturité ;
+- shark fin : plancher, barrière désactivante, rebate, maturité ;
+- discount : cap, maturité ;
+- bonus : barrière, bonus, cap, maturité.
+
+L'icône ouvre une modale de matrice pour ce paramètre. Elle SHALL être désactivée tant que le produit ne peut pas être calculé (saisie invalide, aucun sous-jacent, erreur de calcul).
 
 #### Scenario: Icône d'un champ
 - **WHEN** le produit Phoenix est calculé et le structureur clique l'icône du champ barrière de protection
@@ -21,8 +30,12 @@ Les champs barrière de protection, barrière de rappel, dégressivité, maturit
 - **WHEN** le mécanisme est l'Athena
 - **THEN** le champ barrière de coupon n'existe pas et aucune icône ne le propose
 
+#### Scenario: Paramètre d'un autre mécanisme
+- **WHEN** une requête de sensibilité d'un discount demande la barrière de protection en lignes
+- **THEN** la réponse est une erreur 422 qui dit que le discount n'a pas ce paramètre
+
 ### Requirement: Axes de la matrice
-Les lignes SHALL donner cinq valeurs du paramètre cliqué, centrées sur la valeur saisie puis décalées d'un nombre entier de pas pour rester dans ses bornes : pas de 5 points pour une barrière, de 1 point pour la dégressivité, de 12 mois pour la maturité. Les colonnes SHALL suivre un axe choisi dans la modale, la maturité par défaut (barrière de protection pour les lignes de maturité), parmi les autres paramètres de l'icône et la volatilité.
+Les lignes SHALL donner cinq valeurs du paramètre cliqué, centrées sur la valeur saisie puis décalées d'un nombre entier de pas pour rester dans ses bornes. Le pas est de 5 points pour une barrière, un plancher, un cap ou un bonus, de 1 point pour la dégressivité et le rebate, de 12 mois pour la maturité. Les colonnes SHALL suivre un axe choisi dans la modale, parmi les autres paramètres de l'icône et la volatilité. L'axe par défaut est la maturité ; pour des lignes de maturité, c'est le premier autre paramètre du mécanisme, dans l'ordre de l'icône.
 
 #### Scenario: Lignes centrées puis décalées
 - **WHEN** la barrière de protection saisie vaut 15 %
@@ -36,6 +49,10 @@ Les lignes SHALL donner cinq valeurs du paramètre cliqué, centrées sur la val
 - **WHEN** le structureur choisit « Barrière de rappel » comme axe des colonnes
 - **THEN** la matrice est recalculée avec cinq barrières de rappel en colonnes ; le paramètre des lignes n'est pas proposé comme axe des colonnes
 
+#### Scenario: Lignes de maturité d'un discount
+- **WHEN** la modale s'ouvre sur la maturité d'un discount
+- **THEN** les colonnes sont cinq caps, centrés sur le cap saisi
+
 ### Requirement: Axe de volatilité
 L'axe volatilité SHALL décaler toutes les volatilités des sous-jacents de −4, −2, 0, +2 et +4 points à la fois, sans descendre sous 1 %, corrélations et dividendes inchangés. Son en-tête SHALL donner le décalage, et la colonne 0 SHALL être celle du produit saisi.
 
@@ -44,7 +61,7 @@ L'axe volatilité SHALL décaler toutes les volatilités des sous-jacents de −
 - **THEN** les colonnes sont « −4 pts », « −2 pts », « 0 », « +2 pts » et « +4 pts », et la case du produit est en colonne « 0 »
 
 ### Requirement: Cases de la matrice
-Chaque case SHALL donner le coupon annuel au pair de la combinaison et, en second, sa probabilité de perte en capital. La teinte de la case SHALL être proportionnelle au coupon dans l'étendue de la matrice, sans connotation de bon ou de mauvais. La case du produit saisi SHALL être encadrée et redonner exactement le coupon au pair affiché dans le résultat.
+Chaque case SHALL donner la mesure au pair du mécanisme (`product-mechanisms`) pour la combinaison, coupon, participation ou prix juste, et, en second, sa probabilité de perte en capital. La teinte de la case SHALL être proportionnelle à la mesure dans l'étendue de la matrice, sans connotation de bon ou de mauvais. La case du produit saisi SHALL être encadrée et redonner exactement la mesure au pair affichée dans le résultat.
 
 #### Scenario: Case du produit
 - **WHEN** le résultat affiche un coupon au pair de 9,21 %
@@ -57,6 +74,10 @@ Chaque case SHALL donner le coupon annuel au pair de la combinaison et, en secon
 #### Scenario: Aucun coupon positif
 - **WHEN** aucun coupon positif ne ramène au pair la combinaison d'une case
 - **THEN** la case affiche un tiret, sans teinte
+
+#### Scenario: Prix juste d'un bonus
+- **WHEN** la matrice d'un bonus est affichée
+- **THEN** chaque case donne le prix juste de sa combinaison, et une case au cap sous le bonus affiche un tiret, « combinaison impossible : cap sous le bonus »
 
 ### Requirement: Modale de sensibilité
 La modale SHALL donner en titre le paramètre des lignes, puis le choix de l'axe des colonnes, la matrice et une légende : mesure, case encadrée, et la mention de simulation indicative du résultat. Pendant un calcul, la matrice précédente reste à 50 % d'opacité ; une erreur s'affiche avec un bouton « Réessayer ». Échap, le bouton « Fermer » ou un clic hors du panneau la ferment, et le focus revient à l'icône.

@@ -4,7 +4,7 @@ import type {
 } from '../api'
 import { pegTone, RISK_TONES, upsideTone, VOLATILITY_RISK_BANDS, volatilityRiskTone } from '../colorScale'
 import { ABSENT, formatDate, formatNumber, formatPercent } from '../format'
-import { formatLife, PRODUCT_DISCLAIMER, productGate, type ProductState } from '../product'
+import { formatLife, maturityTerms, measureOf, PRODUCT_DISCLAIMER, productGate, type ProductState } from '../product'
 import type { ProductStats } from '../terminalTypes'
 import { useProductDiagnosis } from '../useProduct'
 import { Link } from './Link'
@@ -345,15 +345,15 @@ function ProductSection({ diagnosis, stats, factors }: { diagnosis: Diagnosis; s
   const life = formatLife(stats.expectedLifeYears)
   const user = t.couponRateAnnualPct != null
   const phoenix = t.archetype === 'autocall_phoenix'
+  const measure = measureOf(t.archetype)
   const recall = stats.earlyRecallProbability
+  const coupons = stats.observations.some((r) => r.couponProbability != null)
   return (
     <section className="panel" aria-labelledby="diagnosis-product">
       <h2 className="section-title" id="diagnosis-product">Produit</h2>
-      {stats.earlyRecallProbability != null && stats.lossProbability != null && (
-        <Finding>
-          Rappelé avant l’échéance {outOfTen(stats.earlyRecallProbability)} ; perte en capital {outOfTen(stats.lossProbability)}.
-        </Finding>
-      )}
+      <Finding>
+        {recall != null ? <>Rappelé avant l’échéance {outOfTen(recall)} ; perte</> : 'Perte'} en capital {outOfTen(stats.lossProbability)}.
+      </Finding>
       <div className="diag-cards">
         <Card>
           <dl className="product-kpi product-life">
@@ -363,30 +363,46 @@ function ProductSection({ diagnosis, stats, factors }: { diagnosis: Diagnosis; s
           </dl>
         </Card>
         <Card>
-          <Kpi label={user ? 'Coupon saisi' : 'Coupon au pair'}
-            value={stats.referenceCouponPct != null && (user || !stats.noFairValue) ? `${formatPercent(stats.referenceCouponPct, 2)} par an` : 'aucun'} />
+          {measure === 'coupon' && (
+            <Kpi label={user ? 'Coupon saisi' : 'Coupon au pair'}
+              value={stats.referenceCouponPct != null && (user || !stats.noFairValue) ? `${formatPercent(stats.referenceCouponPct, 2)} par an` : 'aucun'} />
+          )}
+          {measure === 'participation' && (
+            <Kpi label="Participation au pair" value={stats.fairParticipationPct != null ? formatPercent(stats.fairParticipationPct, 2) : 'aucune'} />
+          )}
+          {measure === 'price' && <Kpi label="Prix juste" value={text(formatPercent(stats.fairPricePct, 2))} />}
         </Card>
-        <Card className="diag-split" bar={recall != null && (
+        {recall != null && (
+        <Card className="diag-split" bar={(
           <span className="diag-split-bar">
             <span className="is-recall" style={{ flexBasis: `${recall}%` }} />
             <span className="is-maturity" style={{ flexBasis: `${100 - recall}%` }} />
           </span>
         )}>
           <Kpi label="Rappel anticipé" value={prob(recall)} />
-          <Kpi label="Aller à l’échéance" value={prob(recall != null ? 100 - recall : null)} />
+          <Kpi label="Aller à l’échéance" value={prob(100 - recall)} />
         </Card>
+        )}
         <Card bar={<Meter value={stats.lossProbability} max={100} tone={factors.loss} />}>
           <Kpi label="Perte en capital" value={prob(stats.lossProbability)} className={factors.loss} />
         </Card>
-        <Card>
-          <Kpi label="Protection franchie" value={prob(stats.protectionBreachProbability)} />
-        </Card>
+        {stats.protectionBreachProbability != null && (
+          <Card>
+            <Kpi label={t.archetype === 'bonus_certificate' ? 'Barrière du bonus touchée' : 'Protection franchie'}
+              value={prob(stats.protectionBreachProbability)} />
+          </Card>
+        )}
+        {stats.knockOutProbability != null && (
+          <Card><Kpi label="Barrière désactivante touchée" value={prob(stats.knockOutProbability)} /></Card>
+        )}
         <Card>
           <Kpi label="Perte moyenne en cas de perte" value={text(formatPercent(stats.meanLossPct, 1))} />
         </Card>
-        <Card bar={<Meter value={stats.couponRatio} max={100} />}>
-          <Kpi label="Part des coupons versés" value={prob(stats.couponRatio)} />
-        </Card>
+        {stats.couponRatio != null && (
+          <Card bar={<Meter value={stats.couponRatio} max={100} />}>
+            <Kpi label="Part des coupons versés" value={prob(stats.couponRatio)} />
+          </Card>
+        )}
         <Card>
           <Kpi label="Total remboursé · P10 · P50 · P90"
             value={[stats.repaymentP10, stats.repaymentP50, stats.repaymentP90].map((v) => formatPercent(v, 0)).join(' · ')} />
@@ -394,7 +410,7 @@ function ProductSection({ diagnosis, stats, factors }: { diagnosis: Diagnosis; s
       </div>
       <div className="product-schedule-block">
         <p className="group-title">Échéancier des probabilités</p>
-        <ScheduleChart rows={stats.observations} phoenix={phoenix} />
+        {t.observationFrequency && <ScheduleChart rows={stats.observations} phoenix={phoenix} />}
         <details className="product-schedule-table">
           <summary className="micro">Voir le tableau</summary>
           <table className="term-table product-schedule product-probabilities">
@@ -402,10 +418,10 @@ function ProductSection({ diagnosis, stats, factors }: { diagnosis: Diagnosis; s
               <tr>
                 <th scope="col" className="num">N°</th>
                 <th scope="col" className="num">Mois</th>
-                <th scope="col" className="num">Rappel</th>
+                <th scope="col" className="num">{recall != null ? 'Rappel' : 'Paiement'}</th>
                 {phoenix && <th scope="col" className="num">Coupon</th>}
-                <th scope="col" className="num">Prob. rappel</th>
-                <th scope="col" className="num">Prob. coupon</th>
+                {recall != null && <th scope="col" className="num">Prob. rappel</th>}
+                {coupons && <th scope="col" className="num">Prob. coupon</th>}
               </tr>
             </thead>
             <tbody>
@@ -414,24 +430,25 @@ function ProductSection({ diagnosis, stats, factors }: { diagnosis: Diagnosis; s
                   <td className="num">{r.index}</td>
                   <td className="num">{r.month}</td>
                   {r.maturity
-                    ? <td colSpan={phoenix ? 2 : 1} className="num">Échéance</td>
+                    ? <td colSpan={phoenix ? 2 : 1} className="num">Échéance{recall == null ? ` · ${maturityTerms(t)}` : ''}</td>
                     : (
                       <>
-                        <td className="num">{level(r.autocallBarrierPct)}</td>
+                        <td className="num">{recall != null ? level(r.autocallBarrierPct) : 'Coupon'}</td>
                         {phoenix && <td className="num">{level(r.couponBarrierPct)}</td>}
                       </>
                     )}
-                  <td className="num">{prob(r.recallProbability)}</td>
-                  <td className="num">{prob(r.couponProbability)}</td>
+                  {recall != null && <td className="num">{prob(r.recallProbability)}</td>}
+                  {coupons && <td className="num">{prob(r.couponProbability)}</td>}
                 </tr>
               ))}
             </tbody>
           </table>
         </details>
-        <p className="micro product-schedule-legend">À l’échéance, la probabilité de rappel est celle d’y arriver.</p>
+        {recall != null && <p className="micro product-schedule-legend">À l’échéance, la probabilité de rappel est celle d’y arriver.</p>}
       </div>
       <p className="micro product-source">
-        Simulation de référence : 5 000 trajectoires, au coupon {user ? 'saisi' : 'au pair'}
+        Simulation de référence : 5 000 trajectoires, {measure === 'price' ? 'au prix juste'
+          : measure === 'participation' ? 'à la participation au pair' : `au coupon ${user ? 'saisi' : 'au pair'}`}
         {diagnosis.provenance?.asOf && <> · historiques au <span className="num">{formatDate(diagnosis.provenance.asOf)}</span></>}
       </p>
       <p className="micro product-disclaimer">{PRODUCT_DISCLAIMER}</p>

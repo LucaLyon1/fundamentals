@@ -5,6 +5,7 @@ import type { StockPageData } from '../api'
 import App from '../App'
 import { POLL_INTERVAL_MS } from '../config'
 import { MARKETS, mockApi, serveIndex, stock, stockPage } from '../test-utils'
+import { loadProduct, STORAGE_KEY } from '../product'
 
 const SP100 = '/api/markets/us/indices/sp100/stocks'
 const NQ100 = '/api/markets/us/indices/nasdaq100/stocks'
@@ -72,7 +73,7 @@ describe('retour au tableau', () => {
     expect(last).toContain('sort=pe&order=asc')
     expect(last).toContain('limit=40')
     expect(listCalls()).toBe(before + 1) // une seule requête, au retour
-  })
+  }, 15_000) // deux rendus du tableau de 60 lignes : dépasse 5 s quand toute la suite tourne en parallèle
 
   it('bouton retour du navigateur', async () => {
     openAt('/', { [AAPL]: page() })
@@ -267,5 +268,57 @@ describe('actualités', () => {
     await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3))
     expect(stockCalls()).toBe(after)
     expect(within(document.body).queryByText('Chargement des actualités…')).not.toBeInTheDocument()
+  })
+})
+
+describe('« Ajouter au produit »', () => {
+  // Produit enregistré dans le navigateur, sur ces sous-jacents (spec product-builder).
+  const saveProduct = (tickers: string[]) => localStorage.setItem(STORAGE_KEY, JSON.stringify({
+    underlyings: tickers.map((t) => ({ ticker: t, name: t, exchange: null })),
+    draft: {
+      archetype: 'athena', basketMode: 'worst_of', observationFrequency: 'annual', autocallStepDownFrequency: 'observation',
+      memoryCoupon: true, barrierObservation: 'european',
+      values: { maturityMonths: '36', autocallBarrierPct: '100', autocallStepDownPct: '0', couponBarrierPct: '70', protectionBarrierPct: '60', couponRateAnnualPct: '' },
+    },
+  }))
+  const openStock = (ticker: string, name: string) => {
+    openAt(`/valeur/${ticker}`, { [`/api/stocks/${ticker}`]: page({ stock: stock({ ticker, name }) }) })
+    return screen.findByRole('heading', { name: new RegExp(name) })
+  }
+  afterEach(() => localStorage.clear())
+
+  it('ajout en fin de liste, confirmation avec lien vers le produit', async () => {
+    // Scénario « Ajout d'une valeur ».
+    saveProduct(['ASML.AS', 'SAP.DE'])
+    await openStock('MC.PA', 'LVMH')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter au produit' }))
+    expect(loadProduct()!.underlyings.map((u) => u.ticker)).toEqual(['ASML.AS', 'SAP.DE', 'MC.PA'])
+    expect(screen.getByRole('status')).toHaveTextContent('Ajoutée au produit · Ouvrir le produit')
+    expect(screen.getByRole('link', { name: 'Ouvrir le produit' })).toHaveAttribute('href', '/structuration')
+    expect(screen.getByRole('button', { name: 'Dans le produit' })).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('valeur déjà dans le produit : « Dans le produit », rien n’est ajouté', async () => {
+    saveProduct(['ASML.AS', 'SAP.DE'])
+    await openStock('SAP.DE', 'SAP SE')
+    await userEvent.click(screen.getByRole('button', { name: 'Dans le produit' }))
+    expect(loadProduct()!.underlyings.map((u) => u.ticker)).toEqual(['ASML.AS', 'SAP.DE'])
+    expect(screen.queryByText(/Ajoutée au produit/)).toBeNull()
+  })
+
+  it('dix sous-jacents : inactif, avec l’infobulle', async () => {
+    saveProduct(Array.from({ length: 10 }, (_, i) => `T${i}`))
+    await openStock('MC.PA', 'LVMH')
+    const button = screen.getByRole('button', { name: 'Ajouter au produit' })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button).toHaveAttribute('title', 'Dix sous-jacents au plus')
+    await userEvent.click(button)
+    expect(loadProduct()!.underlyings).toHaveLength(10)
+  })
+
+  it('sans produit enregistré : la valeur est retenue pour le produit', async () => {
+    await openStock('MC.PA', 'LVMH')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter au produit' }))
+    expect(screen.getByRole('button', { name: 'Dans le produit' })).toBeInTheDocument()
   })
 })

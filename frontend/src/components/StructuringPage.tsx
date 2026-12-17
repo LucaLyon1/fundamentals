@@ -1,14 +1,14 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import type {
-  BarrierObservation, ProductAxis, ProductConfig, ProductFrequency, ProductPrice, ProductUnderlying,
+  BarrierObservation, BuilderArchetype, ProductAxis, ProductConfig, ProductFrequency, ProductPrice, ProductUnderlying,
   StepDownFrequency,
 } from '../api'
 import { pegTone, upsideTone } from '../colorScale'
 import { ABSENT, formatDate, formatNumber, formatPercent } from '../format'
 import {
-  freeLetter, FREQUENCY_LABELS, MAX_UNDERLYINGS, PER_YEAR, PERIOD_NOUNS, PRODUCT_DISCLAIMER, productRequest, switchArchetype, type NumericField,
-  type ProductDraft,
-  type ProductState, type UnderlyingPick, type VariantLetter,
+  BUILDER_LABELS, FAMILIES, familyOf, fieldsOf, freeLetter, FREQUENCY_LABELS, hasFrequency, hasObservation, hasStepDown,
+  maturityTerms, MAX_UNDERLYINGS, measureOf, PER_YEAR, PERIOD_NOUNS, PRODUCT_DISCLAIMER, productRequest, SENSITIVITY_FIELDS,
+  switchArchetype, type NumericField, type ProductDraft, type ProductState, type UnderlyingPick, type VariantLetter,
 } from '../product'
 import { navigate, STRUCTURING_TABS, type StructuringTab } from '../router'
 import type { ObservationRow } from '../terminalTypes'
@@ -84,7 +84,8 @@ function ProductBuilder({ config, state, onAdd, onRemove, onDraftChange, monteCa
     <div className="product-builder">
       <Underlyings state={state} price={priced.price} loading={priced.loading} onAdd={onAdd} onRemove={onRemove}
         onRetry={priced.retry} />
-      <ProductSuggestions config={config} state={state} fairCouponPct={priced.price?.fairCouponPct ?? null} onAdd={onAdd} />
+      <ProductSuggestions config={config} state={state} onAdd={onAdd}
+        fair={priced.price ? priced.price.fairCouponPct ?? priced.price.fairParticipationPct ?? priced.price.fairPricePct : null} />
       <div className="product-columns">
         <MechanismForm config={config} draft={state.draft} count={state.underlyings.length} errors={priced.errors}
           onChange={onDraftChange} request={priced.price?.error ? null : productRequest(state, config)} />
@@ -246,23 +247,39 @@ function Field({ id, label, unit, error, hint, action, children }: {
   )
 }
 
-const COUPON_HINTS = {
+const COUPON_HINTS: Partial<Record<BuilderArchetype, string>> = {
   autocall_phoenix: 'Versé à chaque observation où il est dû ; vide : coupon au pair',
   athena: 'Versé in fine, cumulé, au rappel ou à l’échéance',
-} as const
+  barrier_reverse_convertible: 'Versé à chaque observation, quoi qu’il arrive',
+}
 
 /** Champs qui ouvrent une matrice de sensibilité (spec product-sensitivity). */
-const SENSITIVITY_AXES: Partial<Record<NumericField, ProductAxis>> = {
+export const SENSITIVITY_AXES: Partial<Record<NumericField, ProductAxis>> = {
   maturityMonths: 'maturity_months', autocallBarrierPct: 'autocall_barrier_pct', autocallStepDownPct: 'autocall_step_down_pct',
   couponBarrierPct: 'coupon_barrier_pct', protectionBarrierPct: 'protection_barrier_pct',
+  capitalProtectionFloorPct: 'capital_protection_floor_pct', knockOutBarrierPct: 'knock_out_barrier_pct',
+  rebatePct: 'rebate_pct', bonusLevelPct: 'bonus_level_pct', capPct: 'cap_pct',
 }
+
+/** Libellé et unité d'un champ ; la barrière du bonus porte son nom. */
+function fieldLabel(f: NumericField, archetype: BuilderArchetype): string {
+  if (f === 'protectionBarrierPct' && archetype === 'bonus_certificate') return 'Barrière du bonus'
+  return FIELD_LABELS[f]
+}
+const FIELD_LABELS: Record<NumericField, string> = {
+  maturityMonths: 'Maturité', autocallBarrierPct: 'Barrière de rappel', autocallStepDownPct: 'Dégressivité',
+  couponBarrierPct: 'Barrière de coupon', protectionBarrierPct: 'Barrière de protection', couponRateAnnualPct: 'Coupon annuel',
+  capitalProtectionFloorPct: 'Plancher', knockOutBarrierPct: 'Barrière désactivante', rebatePct: 'Rebate',
+  bonusLevelPct: 'Bonus', capPct: 'Cap',
+}
+const FIELD_UNITS: Partial<Record<NumericField, string>> = { maturityMonths: 'mois', autocallStepDownPct: 'points' }
 
 function MechanismForm({ config, draft, count, errors, onChange, request }: {
   config: ProductConfig; draft: ProductDraft; count: number; errors: Partial<Record<NumericField, string>>
   onChange: (d: ProductDraft) => void
   request: string | null // nul : produit incalculable, matrices désactivées
 }) {
-  const phoenix = draft.archetype === 'autocall_phoenix'
+  const a = draft.archetype
   const [sensitivity, setSensitivity] = useState<{ row: ProductAxis; opener: HTMLButtonElement } | null>(null)
   const close = () => {
     sensitivity?.opener.focus()
@@ -276,7 +293,7 @@ function MechanismForm({ config, draft, count, errors, onChange, request }: {
       onChange={(e) => set({ values: { ...draft.values, [field]: e.target.value } })} />
   )
   const sensitivityButton = (f: NumericField, label: string) => {
-    const row = SENSITIVITY_AXES[f]
+    const row = SENSITIVITY_FIELDS[a].includes(f) ? SENSITIVITY_AXES[f] : undefined
     return row && (
       <button type="button" className="screen-action product-sensitivity-open" disabled={!request}
         aria-label={`Sensibilité de ${label.toLowerCase()}`} title={`Sensibilité de ${label.toLowerCase()}`}
@@ -304,39 +321,64 @@ function MechanismForm({ config, draft, count, errors, onChange, request }: {
   return (
     <section className="panel product-form" aria-labelledby="mechanism-title">
       <h2 className="section-title" id="mechanism-title">Mécanisme</h2>
-      <Toggle label="Produit" value={draft.archetype}
-        options={[['autocall_phoenix', 'Autocall Phoenix'], ['athena', 'Athena']]}
-        onChange={(a) => onChange(switchArchetype(draft, config, a))} />
+      <Toggle label="Famille" value={familyOf(a)} options={FAMILIES.map(([f, label]) => [f, label])}
+        onChange={(f) => onChange(switchArchetype(draft, config, FAMILIES.find(([id]) => id === f)![2][0]))} />
+      <Toggle label="Produit" value={a}
+        options={FAMILIES.find(([id]) => id === familyOf(a))![2].map((m) => [m, BUILDER_LABELS[m]])}
+        onChange={(next) => onChange(switchArchetype(draft, config, next))} />
       {count > 1 && (
         <Toggle label="Panier" value={draft.basketMode}
           options={[['worst_of', 'Worst-of'], ['equally_weighted', 'Équipondéré']]}
           onChange={(basketMode) => set({ basketMode })} />
       )}
-      {field('maturityMonths', 'Maturité', 'mois')}
-      <Field id="product-frequency" label="Observations">
-        {select('Fréquence d’observation', draft.observationFrequency,
-          (Object.keys(FREQUENCY_LABELS) as ProductFrequency[]).map((f) => [f, FREQUENCY_LABELS[f]]),
-          (observationFrequency) => set({ observationFrequency }))}
-      </Field>
-      {field('autocallBarrierPct', 'Barrière de rappel', '%')}
-      {field('autocallStepDownPct', 'Dégressivité', 'points',
-        select<StepDownFrequency>('Fréquence de la dégressivité', draft.autocallStepDownFrequency,
-          [['observation', 'Par constat'], ['annual', 'Annuelle']], (autocallStepDownFrequency) => set({ autocallStepDownFrequency })),
-        'Baisse de la barrière de rappel')}
-      {phoenix && field('couponBarrierPct', 'Barrière de coupon', '%',
-        <label className="product-check">
-          <input type="checkbox" checked={draft.memoryCoupon} onChange={(e) => set({ memoryCoupon: e.target.checked })} />
-          Effet mémoire
-        </label>)}
-      {field('protectionBarrierPct', 'Barrière de protection', '%',
-        select<BarrierObservation>('Observation de la protection', draft.barrierObservation,
-          [['european', 'À maturité'], ['american', 'Continue']], (barrierObservation) => set({ barrierObservation })))}
-      <Field id="product-couponRateAnnualPct" label="Coupon annuel" unit="%" error={errors.couponRateAnnualPct}
-        hint={COUPON_HINTS[draft.archetype]}>
-        {input('couponRateAnnualPct', 'au pair')}
-      </Field>
+      {fieldsOf(a).map((f) => {
+        const label = fieldLabel(f, a)
+        const unit = FIELD_UNITS[f] ?? '%'
+        const observation = hasObservation(a) && (f === 'protectionBarrierPct' || f === 'knockOutBarrierPct')
+          && select<BarrierObservation>(label === 'Barrière de protection' ? 'Observation de la protection'
+            : `Observation de la ${label.toLowerCase()}`, draft.barrierObservation,
+            [['european', 'À maturité'], ['american', 'Continue']], (barrierObservation) => set({ barrierObservation }))
+        switch (f) {
+          case 'maturityMonths':
+            return (
+              <Fragment key={f}>
+                {field(f, label, unit)}
+                {hasFrequency(a) && (
+                  <Field id="product-frequency" label="Observations">
+                    {select('Fréquence d’observation', draft.observationFrequency,
+                      (Object.keys(FREQUENCY_LABELS) as ProductFrequency[]).map((q) => [q, FREQUENCY_LABELS[q]]),
+                      (observationFrequency) => set({ observationFrequency }))}
+                  </Field>
+                )}
+              </Fragment>
+            )
+          case 'autocallStepDownPct':
+            return hasStepDown(a) && <Fragment key={f}>{field(f, label, unit,
+              select<StepDownFrequency>('Fréquence de la dégressivité', draft.autocallStepDownFrequency,
+                [['observation', 'Par constat'], ['annual', 'Annuelle']], (autocallStepDownFrequency) => set({ autocallStepDownFrequency })),
+              'Baisse de la barrière de rappel')}</Fragment>
+          case 'couponBarrierPct':
+            return <Fragment key={f}>{field(f, label, unit,
+              <label className="product-check">
+                <input type="checkbox" checked={draft.memoryCoupon} onChange={(e) => set({ memoryCoupon: e.target.checked })} />
+                Effet mémoire
+              </label>)}</Fragment>
+          case 'couponRateAnnualPct':
+            return (
+              <Field key={f} id="product-couponRateAnnualPct" label={label} unit="%" error={errors.couponRateAnnualPct}
+                hint={COUPON_HINTS[a]}>
+                {input('couponRateAnnualPct', 'au pair')}
+              </Field>
+            )
+          case 'rebatePct':
+            return <Fragment key={f}>{field(f, label, unit, undefined, 'Versé à l’échéance si la barrière est touchée')}</Fragment>
+          default:
+            return <Fragment key={f}>{field(f, label, unit, observation || undefined)}</Fragment>
+        }
+      })}
       {sensitivity && request && (
-        <SensitivityDialog request={request} row={sensitivity.row} phoenix={phoenix} onClose={close} />
+        <SensitivityDialog request={request} row={sensitivity.row} archetype={a}
+          axes={SENSITIVITY_FIELDS[a].map((f) => SENSITIVITY_AXES[f]!)} onClose={close} />
       )}
     </section>
   )
@@ -391,7 +433,8 @@ function ProductResult({ state, price, stale, error, onRetry, observations }: {
   }
   const terms = price?.terms
   const coupon = terms?.couponRateAnnualPct ?? null
-  const per = terms ? PER_YEAR[terms.observationFrequency] : 1
+  const per = terms?.observationFrequency ? PER_YEAR[terms.observationFrequency] : 1
+  const measure = terms ? measureOf(terms.archetype) : 'coupon'
   return (
     <section className={`panel product-result${stale ? ' is-stale' : ''}`} aria-labelledby="result-title" aria-busy={stale}>
       <h2 className="section-title" id="result-title">Résultat</h2>
@@ -404,12 +447,17 @@ function ProductResult({ state, price, stale, error, onRetry, observations }: {
           {price.error
             ? <p className="product-impossible" role="status">Produit impossible à calculer : {price.error}.</p>
             : price.noFairValue
-              ? <p className="product-impossible" role="status">Aucun coupon positif ne ramène le produit au pair.</p>
+              ? (
+                <p className="product-impossible" role="status">
+                  {measure === 'participation' ? 'Aucune participation positive' : 'Aucun coupon positif'} ne ramène le produit au pair.
+                </p>
+              )
+              : measure !== 'coupon' ? <MeasureFigures price={price} />
               : (
                 <div className="product-figures">
                   <p className="group-title">Coupon au pair</p>
                   <p className="product-coupon num">{formatPercent(price.fairCouponPct, 2)} par an</p>
-                  {per > 1 && (
+                  {per > 1 && terms.observationFrequency && (
                     <p className="micro num">soit {formatPercent(price.fairCouponPct! / per, 2)} par {PERIOD_NOUNS[terms.observationFrequency]}</p>
                   )}
                   {coupon != null && price.valueAtCouponPct != null && (
@@ -441,10 +489,40 @@ function ProductResult({ state, price, stale, error, onRetry, observations }: {
   )
 }
 
+/** Participation au pair, ou prix juste avec sa décote (sa prime) et le rendement d'un remboursement au cap. */
+function MeasureFigures({ price }: { price: ProductPrice }) {
+  const t = price.terms
+  if (price.fairPricePct == null) {
+    return (
+      <div className="product-figures">
+        <p className="group-title">Participation au pair</p>
+        <p className="product-coupon num">{formatPercent(price.fairParticipationPct, 2)}</p>
+        <p className="micro">de la hausse {t.basketMode === 'single' ? 'de la valeur' : 'du panier'} à l’échéance</p>
+      </div>
+    )
+  }
+  const p = price.fairPricePct
+  const best = ((t.capPct ?? 100) / p) ** (12 / t.maturityMonths) * 100 - 100
+  return (
+    <div className="product-figures">
+      <p className="group-title">Prix juste</p>
+      <p className="product-coupon num">{formatPercent(p, 2)}</p>
+      <p className="product-pair">
+        <span>{p > 100 ? 'Prime' : 'Décote'}</span>
+        <span className="num">{formatPercent(Math.abs(100 - p), 2)}</span>
+      </p>
+      <p className="product-pair">
+        <span>Rendement maximal · remboursement au cap</span>
+        <span className="num">{formatPercent(best, 2)} par an</span>
+      </p>
+    </div>
+  )
+}
+
 function Schedule({ price, observations }: { price: ProductPrice; observations: ObservationRow[] | null }) {
   const t = price.terms
   const phoenix = t.archetype === 'autocall_phoenix'
-  const observation = t.barrierObservation === 'american' ? 'continue' : 'à maturité'
+  const recall = t.autocallBarrierPct != null
   const stepDown = t.autocallStepDownPct
     ? `, dégressivité ${formatNumber(t.autocallStepDownPct, 1)} point${t.autocallStepDownPct >= 2 ? 's' : ''} ${t.autocallStepDownFrequency === 'annual' ? 'par an' : 'par constat'}`
     : ''
@@ -454,9 +532,10 @@ function Schedule({ price, observations }: { price: ProductPrice; observations: 
         Échéancier · {price.schedule.length} observation{price.schedule.length > 1 ? 's' : ''}
       </p>
       <p className="micro product-schedule-legend">
-        {capitalize(FREQUENCY_LABELS[t.observationFrequency].toLowerCase())}, {years(t.maturityMonths)}{stepDown}
+        {t.observationFrequency ? capitalize(FREQUENCY_LABELS[t.observationFrequency].toLowerCase()) : 'À l’échéance seulement'}
+        , {years(t.maturityMonths)}{stepDown}
       </p>
-      {observations && <ScheduleChart rows={observations} phoenix={phoenix} />}
+      {observations && t.observationFrequency && <ScheduleChart rows={observations} phoenix={phoenix} />}
       <details className="product-schedule-table">
         <summary className="micro">Voir le tableau</summary>
         <table className="term-table product-schedule">
@@ -464,7 +543,7 @@ function Schedule({ price, observations }: { price: ProductPrice; observations: 
             <tr>
               <th scope="col" className="num">N°</th>
               <th scope="col" className="num">Mois</th>
-              <th scope="col" className="num">Rappel</th>
+              <th scope="col" className="num">{recall ? 'Rappel' : 'Paiement'}</th>
               {phoenix && <th scope="col" className="num">Coupon</th>}
             </tr>
           </thead>
@@ -475,7 +554,7 @@ function Schedule({ price, observations }: { price: ProductPrice; observations: 
                   <td className="num">{r.index}</td>
                   <td className="num">{r.month}</td>
                   <td colSpan={phoenix ? 2 : 1} className="num">
-                    Échéance · protection {level(t.protectionBarrierPct)} {observation}
+                    Échéance · {maturityTerms(t)}
                   </td>
                 </tr>
               )
@@ -483,7 +562,7 @@ function Schedule({ price, observations }: { price: ProductPrice; observations: 
                 <tr key={r.index}>
                   <td className="num">{r.index}</td>
                   <td className="num">{r.month}</td>
-                  <td className="num">{level(r.autocallBarrierPct)}</td>
+                  <td className="num">{recall ? level(r.autocallBarrierPct) : 'Coupon'}</td>
                   {phoenix && <td className="num">{level(r.couponBarrierPct)}</td>}
                 </tr>
               )))}

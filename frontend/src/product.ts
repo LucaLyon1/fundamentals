@@ -4,14 +4,29 @@
  */
 import type {
   BarrierObservation, BuilderArchetype, ProductBasketMode, ProductConfig, ProductFrequency, ProductParams,
-  StepDownFrequency,
+  ProductTerms, StepDownFrequency,
 } from './api'
-import { formatNumber } from './format'
+import { formatNumber, formatPercent } from './format'
 
 export const MAX_UNDERLYINGS = 10
 
 export const PRODUCT_DISCLAIMER = 'Simulation indicative sur paramètres historiques, ni cotation d’émetteur ni conseil '
   + 'd’investissement. Hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.'
+
+/** Barrières du mécanisme à l'échéance, en clair : « protection 60 % à maturité », « cap 100 % ». */
+export function maturityTerms(t: ProductTerms): string {
+  const seen = t.barrierObservation === 'american' ? 'continue' : 'à maturité'
+  const level = (v: number | null) => formatPercent(v, v != null && !Number.isInteger(v) ? 1 : 0)
+  switch (t.archetype) {
+    case 'capital_protected_note': return `plancher ${level(t.capitalProtectionFloorPct)}`
+    case 'shark_fin':
+      return `plancher ${level(t.capitalProtectionFloorPct)}, désactivation ${level(t.knockOutBarrierPct)} ${seen}, rebate ${level(t.rebatePct)}`
+    case 'discount_certificate': return `cap ${level(t.capPct)}`
+    case 'bonus_certificate':
+      return `barrière ${level(t.protectionBarrierPct)} ${seen}, bonus ${level(t.bonusLevelPct)}, cap ${level(t.capPct)}`
+    default: return `protection ${level(t.protectionBarrierPct)} ${seen}`
+  }
+}
 
 /** Durée de vie en années à une décimale (« 1,4 an », « 2,3 ans ») et en mois arrondis (« 17 mois »). */
 export function formatLife(years: number): { years: string; months: string } {
@@ -29,7 +44,61 @@ export interface UnderlyingPick {
 /** Champs numériques saisis en texte : une frappe partielle (« 1 », « 2, ») n'est pas perdue. */
 export type NumericField =
   | 'maturityMonths' | 'autocallBarrierPct' | 'autocallStepDownPct' | 'couponBarrierPct' | 'protectionBarrierPct'
-  | 'couponRateAnnualPct'
+  | 'couponRateAnnualPct' | 'capitalProtectionFloorPct' | 'knockOutBarrierPct' | 'rebatePct' | 'bonusLevelPct'
+  | 'capPct'
+
+/** Familles des mécanismes et leurs produits, dans l'ordre (spec product-mechanisms). */
+export type Family = 'yield' | 'protection' | 'participation'
+export const FAMILIES: [Family, string, BuilderArchetype[]][] = [
+  ['yield', 'Rendement', ['autocall_phoenix', 'athena', 'barrier_reverse_convertible', 'discount_certificate']],
+  ['protection', 'Protection', ['capital_protected_note', 'shark_fin']],
+  ['participation', 'Participation', ['bonus_certificate']],
+]
+export const BUILDER_LABELS: Record<BuilderArchetype, string> = {
+  autocall_phoenix: 'Autocall Phoenix', athena: 'Athena', barrier_reverse_convertible: 'Reverse convertible',
+  discount_certificate: 'Discount', capital_protected_note: 'Capital protégé', shark_fin: 'Shark fin',
+  bonus_certificate: 'Bonus',
+}
+export function familyOf(archetype: BuilderArchetype): Family {
+  return FAMILIES.find(([, , members]) => members.includes(archetype))![0]
+}
+
+/** Mesure au pair du mécanisme : coupon annuel, participation à la hausse ou prix juste. */
+export type Measure = 'coupon' | 'participation' | 'price'
+export function measureOf(archetype: BuilderArchetype): Measure {
+  if (archetype === 'capital_protected_note' || archetype === 'shark_fin') return 'participation'
+  if (archetype === 'discount_certificate' || archetype === 'bonus_certificate') return 'price'
+  return 'coupon'
+}
+
+/** Champs chiffrés de chaque mécanisme, dans l'ordre du formulaire. */
+const FIELDS: Record<BuilderArchetype, NumericField[]> = {
+  autocall_phoenix: ['maturityMonths', 'autocallBarrierPct', 'autocallStepDownPct', 'couponBarrierPct',
+    'protectionBarrierPct', 'couponRateAnnualPct'],
+  athena: ['maturityMonths', 'autocallBarrierPct', 'autocallStepDownPct', 'protectionBarrierPct', 'couponRateAnnualPct'],
+  barrier_reverse_convertible: ['maturityMonths', 'protectionBarrierPct', 'couponRateAnnualPct'],
+  discount_certificate: ['maturityMonths', 'capPct'],
+  capital_protected_note: ['maturityMonths', 'capitalProtectionFloorPct'],
+  shark_fin: ['maturityMonths', 'capitalProtectionFloorPct', 'knockOutBarrierPct', 'rebatePct'],
+  bonus_certificate: ['maturityMonths', 'protectionBarrierPct', 'bonusLevelPct', 'capPct'],
+}
+/** Paramètres à icône « Sensibilité » (spec product-sensitivity), dans l'ordre du choix des colonnes ; le premier autre
+ * que la maturité est l'axe par défaut des lignes de maturité. */
+export const SENSITIVITY_FIELDS: Record<BuilderArchetype, NumericField[]> = {
+  autocall_phoenix: ['protectionBarrierPct', 'couponBarrierPct', 'autocallBarrierPct', 'autocallStepDownPct', 'maturityMonths'],
+  athena: ['protectionBarrierPct', 'autocallBarrierPct', 'autocallStepDownPct', 'maturityMonths'],
+  barrier_reverse_convertible: ['protectionBarrierPct', 'maturityMonths'],
+  discount_certificate: ['capPct', 'maturityMonths'],
+  capital_protected_note: ['capitalProtectionFloorPct', 'maturityMonths'],
+  shark_fin: ['capitalProtectionFloorPct', 'knockOutBarrierPct', 'rebatePct', 'maturityMonths'],
+  bonus_certificate: ['protectionBarrierPct', 'bonusLevelPct', 'capPct', 'maturityMonths'],
+}
+
+/** Le mécanisme a-t-il une fréquence d'observation, une dégressivité, une barrière observée à maturité ou en continu ? */
+export const hasFrequency = (a: BuilderArchetype) => FIELDS[a].includes('couponRateAnnualPct')
+export const hasStepDown = (a: BuilderArchetype) => FIELDS[a].includes('autocallStepDownPct')
+export const hasObservation = (a: BuilderArchetype) =>
+  FIELDS[a].includes('protectionBarrierPct') || FIELDS[a].includes('knockOutBarrierPct')
 
 export interface ProductDraft {
   archetype: BuilderArchetype
@@ -72,40 +141,50 @@ export function defaultDraft(config: ProductConfig, archetype: BuilderArchetype 
   return {
     archetype,
     basketMode: 'worst_of',
-    observationFrequency: d.observationFrequency as ProductFrequency,
+    // Sans fréquence (observé à l'échéance) : celle du Phoenix reste dans le brouillon, sans être envoyée.
+    observationFrequency: (d.observationFrequency ?? phoenix.observationFrequency) as ProductFrequency,
     autocallStepDownFrequency: (d.autocallStepDownFrequency ?? 'observation') as StepDownFrequency,
     memoryCoupon: Boolean(phoenix.memoryCoupon),
-    barrierObservation: d.barrierObservation as BarrierObservation,
+    barrierObservation: (d.barrierObservation ?? 'european') as BarrierObservation,
     values: {
-      maturityMonths: text(d.maturityMonths),
-      autocallBarrierPct: text(d.autocallBarrierPct),
-      autocallStepDownPct: text(d.autocallStepDownPct),
+      ...EMPTY_VALUES,
+      ...Object.fromEntries(NUMERIC_FIELDS.map((f) => [f, text(d[f])])),
       couponBarrierPct: text(phoenix.couponBarrierPct),
-      protectionBarrierPct: text(d.protectionBarrierPct),
       couponRateAnnualPct: '',
     },
   }
 }
 
-/** Passage à un autre mécanisme : la fréquence prend son défaut, les autres paramètres saisis restent. */
+/**
+ * Passage à un autre mécanisme (spec product-builder). D'une famille à l'autre : les défauts du nouveau mécanisme,
+ * mode de panier gardé. Dans la famille : la fréquence prend son défaut, les paramètres communs saisis restent, et
+ * ceux que le nouveau mécanisme ajoute prennent leur défaut.
+ */
 export function switchArchetype(draft: ProductDraft, config: ProductConfig, archetype: BuilderArchetype): ProductDraft {
   if (draft.archetype === archetype) return draft
+  const fresh = defaultDraft(config, archetype)
+  if (familyOf(archetype) !== familyOf(draft.archetype)) return { ...fresh, basketMode: draft.basketMode }
+  const kept = FIELDS[draft.archetype]
   return {
     ...draft, archetype,
-    observationFrequency: config.defaults[archetype].observationFrequency as ProductFrequency,
+    observationFrequency: hasFrequency(archetype) ? fresh.observationFrequency : draft.observationFrequency,
+    barrierObservation: hasObservation(draft.archetype) ? draft.barrierObservation : fresh.barrierObservation,
+    values: Object.fromEntries(NUMERIC_FIELDS.map((f) => [f, kept.includes(f) ? draft.values[f] : fresh.values[f]]),
+    ) as Record<NumericField, string>,
   }
 }
 
 const UNITS: Record<NumericField, string> = {
   maturityMonths: 'mois', autocallBarrierPct: '%', autocallStepDownPct: 'points', couponBarrierPct: '%',
-  protectionBarrierPct: '%', couponRateAnnualPct: '%',
+  protectionBarrierPct: '%', couponRateAnnualPct: '%', capitalProtectionFloorPct: '%', knockOutBarrierPct: '%',
+  rebatePct: '%', bonusLevelPct: '%', capPct: '%',
 }
+const NUMERIC_FIELDS = Object.keys(UNITS) as NumericField[]
+export const EMPTY_VALUES = Object.fromEntries(NUMERIC_FIELDS.map((f) => [f, ''])) as Record<NumericField, string>
 
-/** Champs en jeu pour le mécanisme : la barrière de coupon n'existe que pour le Phoenix. */
+/** Champs en jeu pour le mécanisme, dans l'ordre du formulaire. */
 export function fieldsOf(archetype: BuilderArchetype): NumericField[] {
-  return ['maturityMonths', 'autocallBarrierPct', 'autocallStepDownPct',
-    ...(archetype === 'autocall_phoenix' ? ['couponBarrierPct' as const] : []), 'protectionBarrierPct',
-    'couponRateAnnualPct']
+  return FIELDS[archetype]
 }
 
 /**
@@ -133,9 +212,12 @@ export function draftErrors(draft: ProductDraft, config: ProductConfig): Partial
     values[field] = value
   }
   const months = values.maturityMonths
-  const period = 12 / PER_YEAR[draft.observationFrequency]
+  const period = hasFrequency(draft.archetype) ? 12 / PER_YEAR[draft.observationFrequency] : 1
   if (months != null && (!Number.isInteger(months) || months % period)) {
-    errors.maturityMonths = `Un multiple de ${period} mois`
+    errors.maturityMonths = period === 1 ? 'Un nombre entier de mois' : `Un multiple de ${period} mois`
+  }
+  if (values.capPct != null && values.bonusLevelPct != null && values.capPct < values.bonusLevelPct) {
+    errors.capPct = 'Ne peut être sous le bonus'
   }
   if (draft.archetype === 'autocall_phoenix' && values.couponBarrierPct != null && values.autocallBarrierPct != null
     && values.couponBarrierPct > values.autocallBarrierPct) {
@@ -146,20 +228,15 @@ export function draftErrors(draft: ProductDraft, config: ProductConfig): Partial
 
 /** Paramètres envoyés, d'un brouillon valide. */
 export function toParams(draft: ProductDraft, underlyings: number): ProductParams {
-  const num = (field: NumericField) => parseNumber(draft.values[field]) ?? undefined
-  const phoenix = draft.archetype === 'autocall_phoenix'
+  const a = draft.archetype
   return {
-    archetype: draft.archetype,
+    archetype: a,
     basketMode: underlyings > 1 ? draft.basketMode : 'single',
-    maturityMonths: num('maturityMonths'),
-    observationFrequency: draft.observationFrequency,
-    autocallBarrierPct: num('autocallBarrierPct'),
-    autocallStepDownPct: num('autocallStepDownPct'),
-    autocallStepDownFrequency: draft.autocallStepDownFrequency,
-    ...(phoenix ? { couponBarrierPct: num('couponBarrierPct'), memoryCoupon: draft.memoryCoupon } : {}),
-    protectionBarrierPct: num('protectionBarrierPct'),
-    barrierObservation: draft.barrierObservation,
-    couponRateAnnualPct: num('couponRateAnnualPct'),
+    ...Object.fromEntries(fieldsOf(a).map((f) => [f, parseNumber(draft.values[f]) ?? undefined])),
+    ...(hasFrequency(a) ? { observationFrequency: draft.observationFrequency } : {}),
+    ...(hasStepDown(a) ? { autocallStepDownFrequency: draft.autocallStepDownFrequency } : {}),
+    ...(a === 'autocall_phoenix' ? { memoryCoupon: draft.memoryCoupon } : {}),
+    ...(hasObservation(a) ? { barrierObservation: draft.barrierObservation } : {}),
   }
 }
 
@@ -167,15 +244,16 @@ export function toParams(draft: ProductDraft, underlyings: number): ProductParam
 
 export const STORAGE_KEY = 'fundamentals.product.v1'
 
-const ARCHETYPES: BuilderArchetype[] = ['autocall_phoenix', 'athena']
+const ARCHETYPES = FAMILIES.flatMap(([, , members]) => members)
 const MODES = ['worst_of', 'equally_weighted']
 const FREQUENCIES = Object.keys(PER_YEAR)
-const NUMERIC_FIELDS = Object.keys(UNITS) as NumericField[]
 
-/** Produit de la forme attendue (sous-jacents et brouillon complet). */
+/** Produit de la forme attendue (sous-jacents et brouillon complet). Un brouillon enregistré avant les nouveaux
+ * mécanismes reçoit leurs champs, vides : ils ne servent qu'à ces mécanismes, qui les remplissent au passage. */
 function validProduct(raw: ProductState | null | undefined): raw is ProductState {
   if (!raw || !Array.isArray(raw.underlyings) || raw.underlyings.length > MAX_UNDERLYINGS) return false
   const d = raw.draft
+  if (d && typeof d.values === 'object' && d.values) d.values = { ...EMPTY_VALUES, ...d.values }
   return raw.underlyings.every((u) => typeof u?.ticker === 'string' && typeof u.name === 'string')
     && ARCHETYPES.includes(d?.archetype) && MODES.includes(d.basketMode) && FREQUENCIES.includes(d.observationFrequency)
     && ['observation', 'annual'].includes(d.autocallStepDownFrequency) && typeof d.memoryCoupon === 'boolean'

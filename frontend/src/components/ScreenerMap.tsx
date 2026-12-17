@@ -99,7 +99,7 @@ export function ScreenerMap({ points, selection }: { points: ScreenerPoint[]; se
                   if ((e.key === 'Enter' || e.key === ' ') && !disabled) { e.preventDefault(); toggle(p) }
                   else if (e.key === 'Escape') setActive(null)
                 }}>
-                <circle className="hit" r={9} />
+                <circle className="hit" r={6} />
                 <circle className="dot" r={picked ? 6 : 4} />
               </g>
             )

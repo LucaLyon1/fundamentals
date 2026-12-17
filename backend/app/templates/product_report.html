@@ -363,11 +363,15 @@
 {% if mc %}
 <section id="monte-carlo" class="part">
   <h2 class="part-title">Simulation et résultats</h2>
-  <p class="lead">Simulation sur <strong>{{ mc.paths | num(0) }} trajectoires</strong>, coupon au pair {{ mc.stats.fair_coupon_pct | pct(2) }} par an</p>
+  <p class="lead">Simulation sur <strong>{{ mc.paths | num(0) }} trajectoires</strong>, {{ measure_lead(mc.stats) }}</p>
   <dl class="figures">
     <div><dt>Durée de vie espérée</dt><dd>{{ mc.stats.expected_life_years | life }}</dd></div>
-    <div><dt>Rappel anticipé</dt><dd>{{ mc.stats.early_recall_probability | pct(1) }}{% if mc.stats.early_recall_probability is not none %}<span>{{ recall_reading(mc.stats.early_recall_probability) }}</span>{% endif %}</dd></div>
+    {% if mc.stats.early_recall_probability is not none %}
+    <div><dt>Rappel anticipé</dt><dd>{{ mc.stats.early_recall_probability | pct(1) }}<span>{{ recall_reading(mc.stats.early_recall_probability) }}</span></dd></div>
+    {% endif %}
+    {% if mc.stats.protection_breach_probability is not none %}
     <div><dt>Protection franchie</dt><dd>{{ mc.stats.protection_breach_probability | pct(1) }}</dd></div>
+    {% endif %}
     <div><dt>Perte en capital</dt><dd>{{ mc.stats.loss_probability | pct(1) }}</dd></div>
   </dl>
 </section>
@@ -396,7 +400,7 @@
     </div>
   {% endfor %}
   </div>
-  <p class="note">Simulation de référence : 5 000 trajectoires, au coupon {{ 'saisi' if user_coupon else 'au pair' }}. Rappel probable à 70 % et plus, incertain de 40 à 70 % ; perte en capital faible sous 10 %, élevée au-dessus de 25 %. Total remboursé : plage de P10 à P90 sur 0 à 200 % du nominal, point à la médiane, trait au nominal.</p>
+  <p class="note">Simulation de référence : 5 000 trajectoires, {{ measure_phrase }}. Rappel probable à 70 % et plus, incertain de 40 à 70 % ; perte en capital faible sous 10 %, élevée au-dessus de 25 %. Total remboursé : plage de P10 à P90 sur 0 à 200 % du nominal, point à la médiane, trait au nominal.</p>
   {% if paths_chart %}
   <div class="paths">
     <h3>Trajectoires simulées du panier</h3>
@@ -412,6 +416,7 @@
 {# Un échéancier court reste sur une page ; un long (plus de 24 lignes) continue, en-tête répété. #}
 <section id="echeancier"{% if stats.observations | length > 24 %} class="flows"{% endif %}>
   <h2>Échéancier</h2>
+  {% if schedule_chart %}
   <div class="schedule-chart">
     <p class="outcomes">
       <span class="outcome"><span class="swatch is-recall"></span>Rappel à la date</span>
@@ -421,6 +426,7 @@
     {{ schedule_chart }}
   </div>
   <p class="note above">À l’échéance, la probabilité de rappel est celle d’y arriver.</p>
+  {% endif %}
   <table>
     <thead>
       <tr>

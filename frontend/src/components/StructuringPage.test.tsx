@@ -178,6 +178,22 @@ describe('formulaire', () => {
     expect(sent.at(-1)!.params).not.toHaveProperty('couponBarrierPct')
   })
 
+  it('famille Protection : le capital protégé, plancher et participation ; discount : maturité gardée et cap seulement', async () => {
+    // Scénarios « Choix d'une famille » et « Formulaire d'un discount ».
+    open({ underlyings: [pick('ASML.AS')] })
+    await screen.findByRole('heading', { name: 'Mécanisme' })
+    await userEvent.click(screen.getByRole('button', { name: 'Protection' }))
+    expect(screen.getByRole('button', { name: 'Capital protégé' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByLabelText('Barrière de protection')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Rendement' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Discount' }))
+    expect(field('Maturité')).toHaveValue('36')  // commun aux deux mécanismes : gardé
+    expect(field('Cap')).toHaveValue('100')
+    expect(screen.queryByRole('combobox', { name: 'Fréquence d’observation' })).toBeNull()
+    expect(screen.queryByLabelText('Coupon annuel')).toBeNull()
+    expect(screen.queryByLabelText('Barrière de protection')).toBeNull()
+  })
+
   it('maturité de 20 mois en semestriel : erreur sous le champ, pas de calcul, dernier résultat périmé', async () => {
     // Scénario « Maturité incompatible ».
     const { sent } = open({ underlyings: [pick('ASML.AS')] })
@@ -264,6 +280,30 @@ describe('résultat', () => {
     expect(await within(result()).findByText(/corrélation impossible à estimer entre ASML.AS et SAP.DE/)).toBeInTheDocument()
   })
 
+  it('shark fin : « Participation au pair 74,00 % » au lieu du coupon', async () => {
+    // Scénario « Résultat d'un mécanisme à participation ».
+    open({ underlyings: [pick('ASML.AS')] }, (b) => {
+      const p = productPrice(b.tickers, { fairCouponPct: null, fairParticipationPct: 74 })
+      return { ...p, terms: { ...p.terms, archetype: 'shark_fin', capitalProtectionFloorPct: 100, knockOutBarrierPct: 130, rebatePct: 5 } }
+    })
+    await waitFor(() => expect(within(result()).getByText('Participation au pair')).toBeInTheDocument())
+    expect(plain(within(result()).getByText(/^74,00/).textContent)).toBe('74,00 %')
+    expect(within(result()).queryByText(/par an/)).toBeNull()
+  })
+
+  it('discount au prix juste de 92 % : décote de 8 % et rendement maximal de 8,70 % par an', async () => {
+    // Scénario « Résultat d'un certificat ».
+    open({ underlyings: [pick('ASML.AS')] }, (b) => {
+      const p = productPrice(b.tickers, { fairCouponPct: null, fairPricePct: 92, schedule: [] })
+      return { ...p, terms: { ...p.terms, archetype: 'discount_certificate', maturityMonths: 12, observationFrequency: null, capPct: 100 } }
+    })
+    await waitFor(() => expect(within(result()).getByText('Prix juste')).toBeInTheDocument())
+    const text = plain(result().textContent)
+    expect(text).toContain('Prix juste92,00 %')
+    expect(text).toContain('Décote8,00 %')
+    expect(text).toContain('Rendement maximal · remboursement au cap8,70 % par an')
+  })
+
   it('échéancier d’une Athena annuelle de 3 ans : deux rappels puis l’échéance avec la protection', async () => {
     // Scénario « Échéancier d'une Athena annuelle de 3 ans ».
     open({ underlyings: [pick('ASML.AS')] }, (b) => {
@@ -322,5 +362,17 @@ describe('matrice de sensibilité', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Fermer' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(icon('barrière de protection')).toHaveFocus()
+  })
+
+  it('discount : icônes sur le cap et la maturité seulement ; la maturité croise le cap', async () => {
+    // Scénario « Icônes d'un discount ».
+    const { matrices } = open({ underlyings: [pick('ASML.AS')] })
+    await within(await screen.findByRole('region', { name: 'Résultat' })).findByText(/par an/)
+    await userEvent.click(screen.getByRole('button', { name: 'Discount' }))
+    expect(screen.getAllByRole('button', { name: /^Sensibilité de / }).map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Sensibilité de maturité', 'Sensibilité de cap'])
+    await userEvent.click(icon('maturité'))
+    await within(screen.getByRole('dialog')).findByRole('table')
+    expect(matrices).toEqual(['maturity_months × cap_pct'])
   })
 })

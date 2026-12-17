@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { Stock } from '../api'
 import { COLUMNS, type CurrencyContext, type Family } from '../columns'
 import { APP_NAME } from '../config'
@@ -22,6 +22,15 @@ interface Props {
   onLoaded: (market: string, indices: string[]) => void
   /** Passerelle vers le Terminal (spec ai-terminal) : contexte de la valeur préchargé. */
   onAnalyzeInTerminal?: (stock: Stock) => void
+  /** Passerelle vers la Structuration (spec stock-page, « Ajouter au produit »). */
+  product?: ProductLink
+}
+
+interface ProductLink {
+  /** La valeur est déjà un sous-jacent du produit en cours. */
+  has: (ticker: string) => boolean
+  full: boolean
+  add: (stock: Stock) => void
 }
 
 // Colonnes déjà présentes dans l'en-tête de la page.
@@ -36,7 +45,7 @@ const FAMILIES = [...new Set(INDICATORS.map(familyOf))]
 const ALWAYS_SHOW_CURRENCY: CurrencyContext = { quote: '', accounts: '' }
 
 /** Page individuelle d'une valeur (spec stock-page). */
-export function StockPage({ ticker, backTo, backLabel, onLoaded, onAnalyzeInTerminal }: Props) {
+export function StockPage({ ticker, backTo, backLabel, onLoaded, onAnalyzeInTerminal, product }: Props) {
   const { data, error, notFound, retry } = useStock(ticker)
 
   useEffect(() => {
@@ -74,7 +83,7 @@ export function StockPage({ ticker, backTo, backLabel, onLoaded, onAnalyzeInTerm
     <div className="stock-page">
       {back}
       {error && <p className="topbar-error" role="alert">Données indisponibles : {error} <button type="button" onClick={retry}>Réessayer</button></p>}
-      <StockHeader stock={s} onAnalyzeInTerminal={onAnalyzeInTerminal} />
+      <StockHeader stock={s} onAnalyzeInTerminal={onAnalyzeInTerminal} product={product} />
       <Indicators stock={s} />
       <div className="stock-columns">
         <PriceChart history={data.history} currency={s.currency} />
@@ -91,8 +100,13 @@ export function StockPage({ ticker, backTo, backLabel, onLoaded, onAnalyzeInTerm
   )
 }
 
-function StockHeader({ stock: s, onAnalyzeInTerminal }: { stock: Stock; onAnalyzeInTerminal?: (stock: Stock) => void }) {
+function StockHeader({ stock: s, onAnalyzeInTerminal, product }:
+  { stock: Stock; onAnalyzeInTerminal?: (stock: Stock) => void; product?: ProductLink }) {
   const close = formatNumber(s.lastClose, 2)
+  // Confirmation propre à la valeur : elle ne suit pas l'utilisateur sur la page d'une autre valeur.
+  const [addedTicker, setAddedTicker] = useState<string | null>(null)
+  const inProduct = product?.has(s.ticker) ?? false
+  const inactive = inProduct || (product?.full ?? false)
   return (
     <header className="stock-header">
       <div>
@@ -105,6 +119,17 @@ function StockHeader({ stock: s, onAnalyzeInTerminal }: { stock: Stock; onAnalyz
         {s.lastCloseDate && <span className="micro">Clôture du <span className="num">{formatDate(s.lastCloseDate)}</span></span>}
         {onAnalyzeInTerminal && (
           <button type="button" className="news-terminal-btn" onClick={() => onAnalyzeInTerminal(s)}>Analyser dans Terminal</button>
+        )}
+        {product && (
+          // aria-disabled plutôt que disabled : le bouton garde son infobulle et reste atteignable au clavier.
+          <button type="button" className="news-terminal-btn" aria-disabled={inactive || undefined}
+            title={!inProduct && product.full ? 'Dix sous-jacents au plus' : undefined}
+            onClick={() => { if (!inactive) { product.add(s); setAddedTicker(s.ticker) } }}>
+            {inProduct ? 'Dans le produit' : 'Ajouter au produit'}
+          </button>
+        )}
+        {addedTicker === s.ticker && (
+          <span className="micro" role="status">Ajoutée au produit · <Link to="/structuration">Ouvrir le produit</Link></span>
         )}
       </div>
     </header>

@@ -1,5 +1,7 @@
 """Contenu du rapport PDF (spec product-report) : assemblage des chiffres, graphiques SVG, gabarit HTML, sans Chromium."""
 import re
+
+import pytest
 from dataclasses import replace
 
 from app.product_diagnosis import HistogramBin
@@ -305,3 +307,80 @@ def test_avertissement_en_paragraphes(tmp_path):
                  "Risque de crédit de l’émetteur.", "Limites de la simulation.", "Sources.", "Confidentialité.",
                  "Conseil."):
         assert f"<strong>{lead}</strong>" in tail
+
+
+# --- Nouveaux mécanismes (change add-product-families) ------------------------------------------------
+
+def plain(text: str) -> str:
+    return text.replace("\u00a0", " ").replace("\u202f", " ")
+
+
+def report_of(tmp_path, tickers=THREE, paths=None, **params):
+    parts = service_of(tmp_path).report_parts(ProductPriceIn(tickers=tickers, params=ProductParams(**params)), paths=paths)
+    return parts, plain(report_html(parts))
+
+
+def test_un_rapport_pour_chacun_des_sept_mecanismes(tmp_path):
+    words = {"autocall_phoenix": "Phoenix", "athena": "Athena", "barrier_reverse_convertible": "ReverseConvertible",
+             "capital_protected_note": "CapitalProtege", "shark_fin": "SharkFin",
+             "discount_certificate": "Discount", "bonus_certificate": "Bonus"}
+    for archetype, word in words.items():
+        parts, html = report_of(tmp_path, paths=5000, archetype=archetype)
+        assert parts.price.error is None and file_name(parts).startswith(f"{word}_ASML.AS-SAP.DE-MC.PA_")
+        assert "avertissement" in sections(html) and "—" not in cover_terms(parts)
+
+
+def test_garde_et_nom_d_un_shark_fin(tmp_path):
+    parts, html = report_of(tmp_path, ["TTE.PA"], archetype="shark_fin")
+    assert plain(cover_terms(parts)) == "3 ans | Capital protégé à 100 % | Désactivation 130 % | Rebate 5 %"
+    assert file_name(parts) == "SharkFin_TTE.PA_2026-12-11.pdf"
+    assert "Barrière désactivante touchée" in html and "Participation au pair" in html
+
+
+def test_note_protegee_sans_rappel_ni_trajectoires(tmp_path):
+    # Scénarios « Simulation d'un capital protégé » et « Capital protégé à 100 % ».
+    parts, html = report_of(tmp_path, paths=5000, archetype="capital_protected_note")
+    labels = [c["label"] for c in result_cards(parts)]
+    assert "Participation au pair" in labels
+    assert not {"Rappel anticipé · échéance", "Protection franchie", "Part des coupons versés"} & set(labels)
+    assert "Trajectoires simulées" not in html and "Rappel à la date" not in html and "Rappel peu probable" not in html
+    assert "participation au pair" in html and "aucun coupon au pair" not in html
+    assert "le produit rembourse au moins le nominal, hors défaut de l’émetteur" in html
+    points = payoff(parts.price.terms, 0.0, parts.diagnosis.stats.fair_participation_pct)
+    assert points[-1].redemption > 100  # courbe du profil : participation à la hausse
+
+
+def test_parametres_et_resultats_d_un_discount(tmp_path):
+    # Scénario « Prix juste d'un discount ».
+    parts, html = report_of(tmp_path, archetype="discount_certificate")
+    price = parts.price.fair_price_pct
+    assert 0 < price < 100
+    fair = f"{price:.2f}".replace(".", ",")
+    gap = f"{100 - price:.2f}".replace(".", ",")
+    assert f'Prix juste</th><td>{fair} %' in html and f'Décote</th><td>{gap} %' in html
+    assert plain(cover_terms(parts)) == "1 an | Cap 100 %"
+    assert "pour 100 investis au prix juste" in html
+    assert "Un remboursement sous le prix d’achat fait perdre" in html
+
+
+def test_profil_et_garde_d_un_bonus(tmp_path):
+    # Scénario « Profil de remboursement d'un bonus ».
+    parts, html = report_of(tmp_path, archetype="bonus_certificate")
+    assert plain(cover_terms(parts)) == "2 ans | Barrière 70 % | Bonus 115 % | Cap 130 %"
+    assert "Barrière du bonus</th>" in html and "Barrière du bonus touchée" in html
+    for label in ("Barrière", "Bonus", "Cap"):
+        assert f">{label} " in html  # repères du profil de remboursement
+    assert "placements-simples" in sections(html) and "acheté au prix juste" in html
+
+
+def test_discount_achete_au_prix_juste_dans_la_comparaison():
+    # Scénario « Discount acheté au prix juste » : 100 % remboursé pour un prix de 92 % → 108,70 pour 100.
+    import numpy as np
+    from app.product_diagnosis import benchmark
+    from app.structurer import MarketInputs, Paths, cashflows
+    terms, _ = resolve_terms(ProductParams(archetype="discount_certificate"), 1)
+    sim = Paths(levels=np.array([[1.0]]), touched=np.array([False]), asset_levels=np.array([[[1.0]]]))
+    market = MarketInputs(tickers=["A"], vols=[0.2], dividends=[0.0], correlation=[[1]], rate=0.0)
+    bm = benchmark(terms, sim, cashflows(terms, sim, 0.0), market, 92.0)
+    assert bm.product.p50 == pytest.approx((100 / 92 - 1) * 100)
+    assert bm.value_pct == pytest.approx(100 / 92 * 100)
