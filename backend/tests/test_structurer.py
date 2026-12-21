@@ -281,7 +281,7 @@ GOLDEN = {  # (coupon au pair, participation, perte, rappel, durée de vie, prot
                 "observation_frequency": "monthly"},
                (8.66528375526857, None, 12.3, None, 1.0, 12.3, 108.66528375526858)),
     "note": ({"archetype": "capital_protected_note", "capital_protection_floor_pct": 95},
-             (None, 322.1004576907382, 100.0, None, 5.0, None, 95.0)),
+             (None, 322.1004576907382, 79.8, None, 5.0, None, 95.0)),
 }
 
 
@@ -299,9 +299,9 @@ def test_mecanismes_existants_inchanges(name):
 def test_shark_fin_par_defaut_et_champs_sans_objet():
     t = terms(archetype="shark_fin", protection_barrier_pct=60, coupon_rate_annual_pct=8)
     assert (t.maturity_months, t.capital_protection_floor_pct, t.knock_out_barrier_pct, t.barrier_observation,
-            t.rebate_pct) == (36, 100, 130, "european", 5)
+            t.rebate_pct) == (24, 100, 140, "european", 2)
     assert t.observation_frequency is None and t.protection_barrier_pct is None and t.coupon_rate_annual_pct is None
-    assert t.cap_pct is None and t.bonus_level_pct is None and observation_months(t) == [36]
+    assert t.cap_pct is None and t.bonus_level_pct is None and observation_months(t) == [24]
 
 
 def test_certificats_par_defaut_et_cap_ramene_au_bonus():
@@ -334,13 +334,17 @@ def maturity_paths(*finals: float, touched: list[bool] | None = None, maxima: li
                  max_levels=None if maxima is None else np.array([[m] for m in maxima]))
 
 
+# Shark fin des scénarios de la spec, indépendant des défauts.
+SHARK = {"archetype": "shark_fin", "maturity_months": 36, "knock_out_barrier_pct": 130, "rebate_pct": 5}
+
+
 def test_paiements_du_shark_fin():
     # Scénarios « Barrière non touchée », « Barrière touchée » et « Barrière continue touchée puis retombée ».
-    t = terms(archetype="shark_fin")
+    t = terms(**SHARK)
     flows = cashflows(t, maturity_paths(1.25, 1.40, 0.80), 0.0)
     assert list(flows.redemption + 80 * flows.unit) == pytest.approx([120, 105, 100])
     assert list(flows.knocked_out) == [False, True, False]
-    am = terms(archetype="shark_fin", barrier_observation="american")
+    am = terms(**SHARK, barrier_observation="american")
     flows = cashflows(am, maturity_paths(1.10, 1.10, maxima=[1.35, 1.20]), 0.0)
     assert list(flows.redemption + 80 * flows.unit) == pytest.approx([105, 108])
     assert list(flows.life) == [3.0, 3.0] and not flows.breached.any()
@@ -378,7 +382,7 @@ def test_prix_juste_du_discount_face_a_black_scholes():
 def test_shark_fin_egal_a_la_note_hors_desactivation():
     # Mêmes trajectoires : sans désactivation, le shark fin paie comme la note ; désactivé, plancher plus rebate.
     note_t = terms(archetype="capital_protected_note", maturity_months=36)
-    shark_t = terms(archetype="shark_fin", knock_out_barrier_pct=150)
+    shark_t = terms(archetype="shark_fin", maturity_months=36, knock_out_barrier_pct=150, rebate_pct=5)
     sim = simulate_paths(shark_t, MARKET, paths=2000)
     note, shark = cashflows(note_t, sim, MARKET.rate), cashflows(shark_t, sim, MARKET.rate)
     ko = shark.knocked_out
@@ -408,11 +412,11 @@ def test_prime_du_bonus_gardee():
 
 
 def test_payoff_des_nouveaux_mecanismes():
-    shark = terms(archetype="shark_fin")
+    shark = terms(**SHARK)
     assert payoff_point(shark, 0, 80, 25).redemption == pytest.approx(120)
     assert payoff_point(shark, 0, 80, 40).redemption == pytest.approx(105)
     assert payoff_point(shark, 0, 80, 40).redemption_touched is None
-    am = terms(archetype="shark_fin", barrier_observation="american")
+    am = terms(**SHARK, barrier_observation="american")
     assert payoff_point(am, 0, 80, 10).redemption_touched == pytest.approx(105)
     bonus = terms(archetype="bonus_certificate")
     assert [payoff_point(bonus, 0, None, p).redemption for p in (-10, 45, -40)] == pytest.approx([115, 130, 60])
@@ -420,3 +424,21 @@ def test_payoff_des_nouveaux_mecanismes():
     discount = terms(archetype="discount_certificate")
     assert [payoff_point(discount, 0, None, p).redemption for p in (15, -30)] == pytest.approx([100, 70])
     assert len(structure(terms(archetype="bonus_certificate"), MARKET, paths=500).payoff) == len(payoff(bonus, 0, None))
+
+
+def test_perte_en_capital_participation_et_stress():
+    note = structure(terms(1, archetype="capital_protected_note", capital_protection_floor_pct=95), SINGLE, paths=1000)
+    assert 0 < note.stats.loss_probability < 100
+    assert note.stress[0].loss_probability == pytest.approx(note.stats.loss_probability)
+    assert note.stress[3].loss_probability > note.stress[0].loss_probability  # choc -20 % augmente la perte
+    shark = structure(terms(1, archetype="shark_fin", capital_protection_floor_pct=90, rebate_pct=2), SINGLE, paths=1000)
+    assert 0 < shark.stats.loss_probability < 100
+    disc = structure(terms(1, archetype="discount_certificate"), SINGLE, paths=1000)
+    assert disc.stress[0].loss_probability == pytest.approx(disc.stats.loss_probability)
+
+
+def test_degressivite_bornee_a_zero():
+    t = terms(1, archetype="autocall_phoenix", observation_frequency="monthly", maturity_months=24,
+              autocall_barrier_pct=100, autocall_step_down_pct=10)
+    barriers = autocall_barriers(t)
+    assert barriers[10] == 0.0 and barriers[-2] == 0.0 and all(b >= 0 for b in barriers[:-1])

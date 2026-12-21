@@ -7,14 +7,14 @@ Organise l'écran d'un indice en onglets, qui offrent plusieurs vues sur le mêm
 ## Requirements
 
 ### Requirement: Onglets de l'écran d'un indice
-L'écran SHALL proposer sept onglets dans cet ordre : « Dashboard », « Screener », « Secteurs », « Calendrier corporate », « Macro », « News » et « Structuration ». Dashboard, Secteurs et Calendrier corporate dépendent de l'indice choisi ; Screener, Macro, News et Structuration sont globaux. L'onglet courant est signalé visuellement et au clavier.
+L'écran SHALL proposer sept onglets dans cet ordre : « Dashboard », « Secteurs », « Calendrier corporate », « Screener », « Macro », « News » et « Structuration ». Ce sont les entrées de la barre latérale (`app-shell`). Dashboard, Secteurs et Calendrier corporate dépendent de l'indice choisi ; Screener, Macro, News et Structuration sont globaux. L'onglet courant est signalé visuellement et au clavier.
 
 #### Scenario: Ouverture de l'application
 - **WHEN** l'utilisateur ouvre l'application à l'adresse `/`
-- **THEN** les onglets Dashboard, Screener, Secteurs, Calendrier corporate, Macro, News et Structuration sont affichés, sans onglet Terminal, Dashboard est l'onglet courant, et le tableau des valeurs est visible
+- **THEN** la barre latérale affiche Dashboard, Secteurs, Calendrier corporate, Screener, Macro, News et Structuration, sans onglet Terminal, Dashboard est l'onglet courant, et le tableau des valeurs est visible
 
 #### Scenario: Changement d'onglet
-- **WHEN** l'utilisateur clique sur l'onglet Secteurs
+- **WHEN** l'utilisateur clique sur Secteurs dans la barre latérale
 - **THEN** le tableau des secteurs remplace le tableau des valeurs, et Secteurs devient l'onglet courant
 
 ### Requirement: URL des onglets
@@ -53,31 +53,31 @@ Chaque onglet SHALL avoir sa propre URL : `/` pour le Dashboard, `/screener` pou
 - **THEN** l'onglet Structuration s'affiche, sur son sous-onglet Produit
 
 ### Requirement: Ordre des zones
-Les onglets d'un indice (Dashboard, Secteurs, Calendrier corporate) SHALL empiler, de haut en bas : la barre supérieure, la synthèse, la navigation par onglets, la barre de recherche et de filtres, puis le contenu de l'onglet. La synthèse, les onglets et la barre de filtres sont les mêmes dans ces trois onglets. Les onglets Screener, Macro, News et Structuration empilent la barre supérieure, la navigation par onglets, puis leur propre contenu.
+Tout écran SHALL avoir la barre latérale à gauche, et à sa droite une colonne de contenu qui empile la barre supérieure puis l'en-tête d'écran (`app-shell`). Les onglets d'un indice empilent ensuite la synthèse, la barre de recherche et de filtres, puis leur contenu ; synthèse et filtres sont les mêmes dans les trois. Screener, Macro, News et Structuration empilent ensuite leur propre contenu. Aucune rangée d'onglets horizontale ne s'affiche.
 
 #### Scenario: Onglet Secteurs
 - **WHEN** l'onglet Secteurs est affiché
-- **THEN** la synthèse de l'indice est au-dessus des onglets, et la barre de filtres entre les onglets et le tableau des secteurs
+- **THEN** l'en-tête d'écran est au-dessus de la synthèse de l'indice, et la barre de filtres entre la synthèse et le tableau des secteurs
 
 #### Scenario: Onglet Screener
 - **WHEN** l'onglet Screener est affiché
-- **THEN** ni la synthèse de l'indice ni la barre de filtres simples ne sont affichées, et les onglets suivent directement la barre supérieure
+- **THEN** ni la synthèse de l'indice ni la barre de filtres simples ne sont affichées, et l'en-tête d'écran suit directement la barre supérieure
 
 #### Scenario: Onglet Macro
 - **WHEN** l'onglet Macro est affiché
-- **THEN** ni la synthèse de l'indice ni la barre de filtres ne sont affichées, et les onglets suivent directement la barre supérieure
+- **THEN** ni la synthèse de l'indice ni la barre de filtres ne sont affichées, et l'en-tête d'écran suit directement la barre supérieure
 
 #### Scenario: Onglet News
 - **WHEN** l'onglet News est affiché
-- **THEN** ni la synthèse de l'indice ni la barre de filtres simples ne sont affichées, et les onglets suivent directement la barre supérieure
+- **THEN** ni la synthèse de l'indice ni la barre de filtres simples ne sont affichées, et l'en-tête d'écran suit directement la barre supérieure
 
 #### Scenario: Onglet Terminal
 - **WHEN** l'utilisateur ouvre `/terminal`
-- **THEN** le Dashboard s'affiche avec ses zones d'onglet d'indice : synthèse, onglets, barre de filtres et tableau
+- **THEN** le Dashboard s'affiche avec ses zones d'onglet d'indice : en-tête d'écran, synthèse, barre de filtres et tableau
 
 #### Scenario: Onglet Structuration
 - **WHEN** l'onglet Structuration est affiché
-- **THEN** ni la synthèse de l'indice ni la barre de filtres ne sont affichées, et les onglets suivent directement la barre supérieure, puis les sous-onglets
+- **THEN** ni la synthèse de l'indice ni la barre de filtres ne sont affichées, et l'en-tête d'écran suit directement la barre supérieure, puis les sous-onglets
 
 ### Requirement: Synthèse commune aux onglets
 La synthèse SHALL porter sur toutes les valeurs de l'indice, quel que soit l'onglet d'indice affiché, et ne dépend pas des filtres.

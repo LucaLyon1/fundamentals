@@ -332,7 +332,7 @@ def test_un_rapport_pour_chacun_des_sept_mecanismes(tmp_path):
 
 def test_garde_et_nom_d_un_shark_fin(tmp_path):
     parts, html = report_of(tmp_path, ["TTE.PA"], archetype="shark_fin")
-    assert plain(cover_terms(parts)) == "3 ans | Capital protégé à 100 % | Désactivation 130 % | Rebate 5 %"
+    assert plain(cover_terms(parts)) == "2 ans | Capital protégé à 100 % | Désactivation 140 % | Rebate 2 %"
     assert file_name(parts) == "SharkFin_TTE.PA_2026-12-11.pdf"
     assert "Barrière désactivante touchée" in html and "Participation au pair" in html
 

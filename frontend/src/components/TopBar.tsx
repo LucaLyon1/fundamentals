@@ -1,5 +1,4 @@
 import type { IndexInfo, IndexStocks, MacroStatus, Market, MarketNewsStatus, UniverseStatus } from '../api'
-import { APP_NAME } from '../config'
 import { formatDate, formatDateTime } from '../format'
 import { systemOneLabel, terminalProblems } from '../terminalLabels'
 import type { TerminalStatus } from '../terminalTypes'
@@ -38,8 +37,6 @@ export function TopBar({
 
   return (
     <header className="topbar">
-      <span className="topbar-name">{APP_NAME}</span>
-
       {!universe && !macro && !news && !structuring && !terminal && (
         <>
           <label className="topbar-select">

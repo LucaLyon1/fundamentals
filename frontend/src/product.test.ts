@@ -57,7 +57,7 @@ describe('mécanismes et familles (spec product-mechanisms)', () => {
       .toEqual(['60', '100', 'equally_weighted'])
   })
 
-  it('dans la famille : paramètres communs gardés, nouveaux à leur défaut', () => {
+  it('dans la famille : paramètres communs saisis gardés, les autres à leur défaut', () => {
     const phoenix = defaultDraft(PRODUCT_CONFIG)
     phoenix.values.maturityMonths = '48'
     phoenix.values.protectionBarrierPct = '55'
@@ -69,7 +69,10 @@ describe('mécanismes et familles (spec product-mechanisms)', () => {
       maturityMonths: 48, capPct: 100 })
     const shark = switchArchetype(defaultDraft(PRODUCT_CONFIG, 'capital_protected_note'), PRODUCT_CONFIG, 'shark_fin')
     expect([values(shark).maturityMonths, values(shark).knockOutBarrierPct, shark.barrierObservation])
-      .toEqual(['60', '130', 'european'])
+      .toEqual(['24', '140', 'european'])  // 60 mois, défaut du capital protégé, non saisi
+    const typed = defaultDraft(PRODUCT_CONFIG, 'capital_protected_note')
+    typed.values.maturityMonths = '36'
+    expect(values(switchArchetype(typed, PRODUCT_CONFIG, 'shark_fin')).maturityMonths).toBe('36')
   })
 
   it('validation : maturité libre sans fréquence, cap sous le bonus refusé', () => {

@@ -30,7 +30,7 @@ function openAt(path: string, macroHandler: unknown = macro) {
   return fetchMock
 }
 
-const nav = () => screen.getByRole('navigation', { name: 'Vues de l’indice' })
+const nav = () => screen.getByRole('navigation', { name: 'Navigation principale' })
 const tab = (name: string) => within(nav()).getByRole('link', { name })
 const filterBar = () => screen.getByRole('region', { name: 'Recherche et filtres' })
 
@@ -46,12 +46,12 @@ describe('onglet Macro', () => {
     openAt('/macro')
     await waitFor(() => expect(nav()).toBeInTheDocument())
     expect(within(nav()).getAllByRole('link').map((l) => l.textContent))
-      .toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News', 'Structuration'])
+      .toEqual(['Dashboard', 'Secteurs', 'Calendrier corporate', 'Screener', 'Macro', 'News', 'Structuration'])
     expect(tab('Macro')).toHaveAttribute('aria-current', 'page')
     expect(tab('Macro')).toHaveAttribute('href', '/macro')
   })
 
-  it('zones : ni synthèse ni filtres, onglets juste après la barre supérieure, sélecteurs masqués', async () => {
+  it('zones : ni synthèse ni filtres, en-tête d’écran juste après la barre supérieure, sélecteurs masqués', async () => {
     const fetchMock = openAt('/macro')
     await waitFor(() => expect(nav()).toBeInTheDocument())
     expect(screen.queryByRole('region', { name: 'Synthèse de l’indice' })).not.toBeInTheDocument()
@@ -59,7 +59,8 @@ describe('onglet Macro', () => {
     expect(screen.queryByRole('combobox', { name: 'Marché' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Indice' })).not.toBeInTheDocument()
     const topbar = document.querySelector('header.topbar')!
-    expect(topbar.compareDocumentPosition(nav()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // En-tête d'écran juste après la barre supérieure (spec index-tabs, « Ordre des zones »).
+    expect(topbar.nextElementSibling?.firstElementChild).toBe(screen.getByRole('heading', { level: 1, name: 'Macro' }).parentElement)
     // La liste de l'indice n'est pas interrogée sur Macro.
     expect(fetchMock.mock.calls.some((c) => (c[0] as string).includes('/indices/'))).toBe(false)
   })

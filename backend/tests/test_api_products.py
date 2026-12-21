@@ -174,9 +174,9 @@ def test_bornes_et_defauts_servis(tmp_path):
     assert set(config["defaults"]) == {"autocall_phoenix", "athena", "barrier_reverse_convertible",
                                        "capital_protected_note", "shark_fin", "discount_certificate",
                                        "bonus_certificate"}
-    assert config["defaults"]["shark_fin"] == {"maturityMonths": 36, "capitalProtectionFloorPct": 100,
-                                               "knockOutBarrierPct": 130, "barrierObservation": "european",
-                                               "rebatePct": 5}
+    assert config["defaults"]["shark_fin"] == {"maturityMonths": 24, "capitalProtectionFloorPct": 100,
+                                               "knockOutBarrierPct": 140, "barrierObservation": "european",
+                                               "rebatePct": 2}
     assert config["bounds"]["rebatePct"] == [0, 30]
 
 
@@ -250,7 +250,7 @@ def test_diagnostic_des_nouveaux_mecanismes(tmp_path):
     assert shark["fairParticipationPct"] > 0 and shark["knockOutProbability"] is not None
     assert (shark["earlyRecallProbability"], shark["couponRatio"], shark["protectionBreachProbability"],
             shark["referenceCouponPct"]) == (None, None, None, None)
-    assert shark["expectedLifeYears"] == 3
+    assert shark["expectedLifeYears"] == 2
     bonus = diagnosis(client, basket, archetype="bonus_certificate")
     assert bonus["stats"]["protectionBreachProbability"] > 0 and bonus["stats"]["knockOutProbability"] is None
     assert bonus["riskWorstOf"] is not None  # barrière du bonus : risque de chaque valeur sous la barrière

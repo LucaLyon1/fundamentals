@@ -15,8 +15,8 @@ import numpy as np
 from app.models import ApiModel
 from app.structurer import (
     ARCHETYPE_LABELS, BOUNDS, FIELD_LABELS, MEASURES, PATHS, PER_YEAR, Cashflows, MarketInputs, Measure, Paths,
-    ProductStats, ProductTerms, _aggregate, _fair, _pct, cashflows, maturity_label, measure_value, observation_months,
-    simulate_paths,
+    ProductStats, ProductTerms, _aggregate, _fair, _pct, capital_repayment, cashflows, maturity_label, measure_value,
+    observation_months, simulate_paths,
 )
 
 GRID_SIZE = 5
@@ -38,10 +38,18 @@ def _positive(fair: float | None) -> float | None:
 
 
 def _loss(flows: Cashflows, terms: ProductTerms | None = None) -> float:
-    """Probabilité de perte en capital : remboursement sous le nominal, ou sous le prix juste pour un certificat
-    (spec product-mechanisms, « Perte en capital des certificats »)."""
-    price = measure_value(terms, flows) if terms is not None and MEASURES[terms.archetype] == "price" else None
-    return _pct(flows.redemption < (price if price is not None else 100) - 1e-9)
+    """Probabilité de perte en capital : hors coupons pour les produits à coupon, participation comprise pour les notes
+    protégées et shark fin, et sous le prix juste pour un certificat (spec product-mechanisms)."""
+    if terms is None:
+        return _pct(flows.redemption < 100 - 1e-9)
+    fair = measure_value(terms, flows)
+    measure = MEASURES[terms.archetype]
+    capital = capital_repayment(
+        terms, flows,
+        reference=(fair or 0.0) if measure == "participation" else 0.0,
+        price=fair if measure == "price" else None,
+    )
+    return _pct(capital < 100 - 1e-9)
 
 
 # --- Trajectoires par maturité ----------------------------------------------------------------
@@ -443,9 +451,18 @@ def backtest(terms: ProductTerms, dates: list[date], closes: np.ndarray, referen
         barrier = terms.protection_barrier_pct / 100
         for n, (start, end) in enumerate(zip(idx, obs[:, -1])):
             touched[n] = _aggregate(closes[start + 1:end + 1] / closes[start], terms.basket_mode).min() < barrier
-    flows = cashflows(terms, Paths(levels=levels, touched=touched), 0.0)
-    total = flows.redemption + reference * flows.unit
-    loss = flows.redemption < 100 - 1e-9
+    max_levels = None
+    if terms.barrier_observation == "american" and terms.knock_out_barrier_pct is not None:
+        max_levels = np.array(
+            [[_aggregate(closes[start + 1:end + 1] / closes[start], terms.basket_mode).max()]
+             for start, end in zip(idx, obs[:, -1])],
+            dtype=float,
+        )
+    flows = cashflows(terms, Paths(levels=levels, touched=touched, max_levels=max_levels), 0.0)
+    price = reference if MEASURES[terms.archetype] == "price" else None
+    total = flows.redemption * 100 / price if price and price > 0 else flows.redemption + reference * flows.unit
+    capital = capital_repayment(terms, flows, reference, price)
+    loss = capital < 100 - 1e-9
     called = flows.called_at >= 0
     autocall = terms.autocall_barrier_pct is not None
     rows = []
@@ -461,7 +478,7 @@ def backtest(terms: ProductTerms, dates: list[date], closes: np.ndarray, referen
         reference_pct=reference, measure=_measure(terms), launches=len(launches), first_launch=launch_dates[0],
         last_launch=launch_dates[-1], observations=rows, early_recall_frequency=early,
         maturity_frequency=_pct(~called), loss_frequency=_pct(loss),
-        mean_loss_pct=float((100 - flows.redemption[loss]).mean()) if loss.any() else None,
+        mean_loss_pct=float((100 - capital[loss]).mean()) if loss.any() else None,
         worst_total_pct=float(total[worst]), worst_launch=launch_dates[worst],
         mean_life_years=float(flows.life.mean()),
         mean_annual_return_pct=float(((total - 100) / flows.life).mean()),

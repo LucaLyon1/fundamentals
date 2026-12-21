@@ -1,3 +1,6 @@
+import {
+  CalendarDays, ChartPie, Gauge, Layers, LayoutDashboard, ListFilter, Newspaper, type LucideIcon,
+} from 'lucide-react'
 import { useSyncExternalStore } from 'react'
 
 /**
@@ -22,15 +25,32 @@ export const STRUCTURING_TABS = [
 ] as const
 export type StructuringTab = (typeof STRUCTURING_TABS)[number]['id']
 
-/** Onglets, dans l'ordre de la navigation (spec index-tabs). */
-export const TABS: { route: TabRoute['name']; path: string; label: string }[] = [
-  { route: 'table', path: '/', label: 'Dashboard' },
-  { route: 'screener', path: '/screener', label: 'Screener' },
-  { route: 'sectors', path: '/secteurs', label: 'Secteurs' },
-  { route: 'calendar', path: '/calendrier', label: 'Calendrier corporate' },
-  { route: 'macro', path: '/macro', label: 'Macro' },
-  { route: 'news', path: '/news', label: 'News' },
-  { route: 'structuring', path: '/structuration', label: 'Structuration' },
+/** Groupes de la barre latérale (spec app-shell), dans l'ordre ; le titre du groupe de l'indice nomme l'indice. */
+export const TAB_GROUPS = [
+  { id: 'index', label: 'Indice' },
+  { id: 'markets', label: 'Tous marchés' },
+  { id: 'products', label: 'Produits' },
+] as const
+export type TabGroup = (typeof TAB_GROUPS)[number]['id']
+
+/** Onglets, dans l'ordre de la barre latérale (specs index-tabs, app-shell), avec la phrase de leur en-tête d'écran. */
+export const TABS: {
+  route: TabRoute['name']; path: string; label: string; group: TabGroup; icon: LucideIcon; description: string
+}[] = [
+  { route: 'table', path: '/', label: 'Dashboard', group: 'index', icon: LayoutDashboard,
+    description: 'Les valeurs de l’indice : leurs fondamentaux, l’avis des analystes et leur risque.' },
+  { route: 'sectors', path: '/secteurs', label: 'Secteurs', group: 'index', icon: ChartPie,
+    description: 'L’indice secteur par secteur.' },
+  { route: 'calendar', path: '/calendrier', label: 'Calendrier corporate', group: 'index', icon: CalendarDays,
+    description: 'Les publications de résultats et les détachements de dividende à venir.' },
+  { route: 'screener', path: '/screener', label: 'Screener', group: 'markets', icon: ListFilter,
+    description: 'Cherchez des sous-jacents parmi les valeurs des trois marchés.' },
+  { route: 'macro', path: '/macro', label: 'Macro', group: 'markets', icon: Gauge,
+    description: 'Valorisation, cycle et stress du marché.' },
+  { route: 'news', path: '/news', label: 'News', group: 'markets', icon: Newspaper,
+    description: 'L’actualité financière, classée par importance.' },
+  { route: 'structuring', path: '/structuration', label: 'Structuration', group: 'products', icon: Layers,
+    description: 'Composez un produit, diagnostiquez-le, simulez-le, puis générez le rapport client.' },
 ]
 
 /** Un des onglets : cible du lien de retour de la page d'une valeur. */

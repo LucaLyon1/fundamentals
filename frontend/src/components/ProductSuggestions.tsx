@@ -19,14 +19,20 @@ const MEASURE_WORDS = {
 } as const
 const duration = (m: number) => (m % 12 ? `${m} mois` : `${m / 12} an${m >= 24 ? 's' : ''}`)
 const STEP = 3 // suggestions affichées trois par trois
+const OPEN_KEY = 'fundamentals.suggestions.open'
+/** Zone repliée par défaut ; le choix est gardé dans le navigateur (spec underlying-suggestions). */
+function savedOpen(): boolean {
+  try { return localStorage.getItem(OPEN_KEY) === 'true' } catch { return false }
+}
 const pick = (s: Suggestion): UnderlyingPick => ({ ticker: s.ticker, name: s.name, exchange: null })
 
 type Coupon = { loading: true } | { loading: false; coupon: number | null; error: string | null }
 interface Answer { key: string; suggestions: Suggestion[] | null; error: string | null }
 
 /**
- * Panneau « Suggestions » du sous-onglet Produit (spec underlying-suggestions) : neuf valeurs de l'univers à ajouter au
- * panier, affichées trois par trois, recalculées à chaque changement du panier, de la maturité, du tri ou du filtre. « Coupon si ajoutée » reprend le
+ * Zone « Suggestions pour ce panier » du panneau Sous-jacents (spec underlying-suggestions), repliée par défaut et sans
+ * appel au serveur tant qu'elle l'est : neuf valeurs de l'univers à ajouter au panier, affichées trois par trois,
+ * recalculées à chaque changement du panier, de la maturité, du tri ou du filtre. « Coupon si ajoutée » reprend le
  * calcul du produit avec la valeur en plus ; son résultat vaut pour le produit en cours, et disparaît quand il change.
  * `fair` : mesure au pair en cours (coupon, participation ou prix juste), base de l'écart en points.
  */
@@ -40,12 +46,17 @@ export function ProductSuggestions({ config, state, fair, onAdd }: {
   const [more, setMore] = useState<{ key: string; shown: number } | null>(null)
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [coupons, setCoupons] = useState<Record<string, Coupon>>({})
+  const [open, setOpen] = useState(savedOpen)
+  const toggle = () => {
+    setOpen(!open)
+    try { localStorage.setItem(OPEN_KEY, String(!open)) } catch { /* stockage indisponible : choix pour la session */ }
+  }
   const count = state.underlyings.length
   const request = productRequest(state, config)
   const maturity: number | null = request ? JSON.parse(request).params.maturityMonths : null
   const key = count > 0 && count < MAX_UNDERLYINGS && maturity != null
     ? JSON.stringify({ tickers: state.underlyings.map((u) => u.ticker), maturity, sort, solid, large }) : null
-  const sent = useDebounced(key, PRICE_DEBOUNCE_MS)
+  const sent = useDebounced(open ? key : null, PRICE_DEBOUNCE_MS)
   useEffect(() => {
     if (sent == null) return
     const body = JSON.parse(sent)
@@ -90,6 +101,7 @@ export function ProductSuggestions({ config, state, fair, onAdd }: {
         <table className="term-table product-table product-suggestions-table">
           <thead>
             <tr>
+              <th scope="col"><span className="visually-hidden">Ajouter</span></th>
               <th scope="col">Société</th>
               <th scope="col">Devise</th>
               <th scope="col">Secteur</th>
@@ -98,12 +110,15 @@ export function ProductSuggestions({ config, state, fair, onAdd }: {
               <th scope="col" className="num">PEG</th>
               <th scope="col" className="num">Potentiel</th>
               <th scope="col" className="num">{word} si ajoutée</th>
-              <th scope="col"><span className="visually-hidden">Ajouter</span></th>
             </tr>
           </thead>
           <tbody>
             {all.slice(0, shown).map((s) => (
               <tr key={s.ticker}>
+                <td className="product-suggestion-add">
+                  <button type="button" className="filter-trigger" aria-label={`Ajouter ${s.ticker}`}
+                    onClick={() => onAdd(pick(s))}>Ajouter</button>
+                </td>
                 <th scope="row" className="product-name">
                   <span className="company">
                     <span className="company-name">{s.name}</span>
@@ -120,10 +135,6 @@ export function ProductSuggestions({ config, state, fair, onAdd }: {
                   <CouponCell result={coupons[`${request}|${s.ticker}`]} fair={fair} ticker={s.ticker} word={word}
                     onTry={() => tryCoupon(s)} />
                 </td>
-                <td className="product-remove">
-                  <button type="button" className="filter-trigger" aria-label={`Ajouter ${s.ticker}`}
-                    onClick={() => onAdd(pick(s))}>Ajouter</button>
-                </td>
               </tr>
             ))}
           </tbody>
@@ -139,10 +150,14 @@ export function ProductSuggestions({ config, state, fair, onAdd }: {
   }
 
   return (
-    <section className="panel product-suggestions" aria-labelledby="suggestions-title">
-      <div className="product-panel-head">
-        <h2 className="section-title" id="suggestions-title">Suggestions</h2>
-        {key != null && (
+    <section className={`product-suggestions${open ? ' is-open' : ''}`} aria-labelledby="suggestions-title">
+      <div className="product-suggestions-head">
+        <h3 className="group-title" id="suggestions-title">Suggestions pour ce panier</h3>
+        <span className="micro" aria-hidden="true">·</span>
+        <button type="button" className="product-suggestions-toggle" aria-expanded={open} onClick={toggle}>
+          {open ? 'Masquer' : 'Afficher'}
+        </button>
+        {open && key != null && (
           <div className="product-suggestions-controls">
             <select className="criterion-select product-select" aria-label="Tri des suggestions" value={sort}
               onChange={(e) => setSort(e.target.value as SuggestionSort)}>
@@ -159,8 +174,8 @@ export function ProductSuggestions({ config, state, fair, onAdd }: {
           </div>
         )}
       </div>
-      {body}
-      {key != null && (
+      {open && body}
+      {open && key != null && (
         <p className="micro product-suggestions-note">
           Corrélation moyenne avec le panier calculée comme le Diagnostic : 1 an de rendements quotidiens, 2 ans de
           rendements hebdomadaires si le panier mêle l’Asie à l’Europe ou aux États-Unis. Valeurs présélectionnées sur

@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import type {
   BarrierObservation, BuilderArchetype, ProductAxis, ProductConfig, ProductFrequency, ProductPrice, ProductUnderlying,
   StepDownFrequency,
@@ -80,12 +80,21 @@ function ProductBuilder({ config, state, onAdd, onRemove, onDraftChange, monteCa
   const priced = useProductPrice(state, config)
   // Probabilités de l'échéancier : celles du Diagnostic, sur la même simulation de référence gardée par le backend.
   const { diagnosis } = useProductDiagnosis(state, config)
+  // Valeur ajoutée depuis les suggestions : sa ligne est mise en évidence 2 s (spec underlying-suggestions).
+  const [added, setAdded] = useState<string | null>(null)
+  useEffect(() => {
+    if (added == null) return
+    const timer = setTimeout(() => setAdded(null), ADDED_MS)
+    return () => clearTimeout(timer)
+  }, [added])
   return (
     <div className="product-builder">
       <Underlyings state={state} price={priced.price} loading={priced.loading} onAdd={onAdd} onRemove={onRemove}
-        onRetry={priced.retry} />
-      <ProductSuggestions config={config} state={state} onAdd={onAdd}
-        fair={priced.price ? priced.price.fairCouponPct ?? priced.price.fairParticipationPct ?? priced.price.fairPricePct : null} />
+        onRetry={priced.retry} added={added}>
+        <ProductSuggestions config={config} state={state}
+          onAdd={(p) => { if (onAdd(p) === 'added') setAdded(p.ticker) }}
+          fair={priced.price ? priced.price.fairCouponPct ?? priced.price.fairParticipationPct ?? priced.price.fairPricePct : null} />
+      </Underlyings>
       <div className="product-columns">
         <MechanismForm config={config} draft={state.draft} count={state.underlyings.length} errors={priced.errors}
           onChange={onDraftChange} request={priced.price?.error ? null : productRequest(state, config)} />
@@ -103,9 +112,11 @@ function ProductBuilder({ config, state, onAdd, onRemove, onDraftChange, monteCa
 const absent = <span className="absent">{ABSENT}</span>
 const text = (value: string | null) => value ?? absent
 
-function Underlyings({ state, price, loading, onAdd, onRemove, onRetry }: {
+const ADDED_MS = 2000
+
+function Underlyings({ state, price, loading, onAdd, onRemove, onRetry, added, children }: {
   state: ProductState; price: ProductPrice | null; loading: boolean; onAdd: Props['onAdd']
-  onRemove: Props['onRemove']; onRetry: () => void
+  onRemove: Props['onRemove']; onRetry: () => void; added: string | null; children: ReactNode
 }) {
   const [notice, setNotice] = useState<string | null>(null)
   const full = state.underlyings.length >= MAX_UNDERLYINGS
@@ -147,19 +158,23 @@ function Underlyings({ state, price, loading, onAdd, onRemove, onRetry }: {
               <tbody>
                 {state.underlyings.map((u) => (
                   <UnderlyingRow key={u.ticker} pick={u} data={data.get(u.ticker) ?? null} loading={loading}
+                    added={u.ticker === added}
                     onRemove={() => { onRemove(u.ticker); setNotice(null) }} onRetry={onRetry} />
                 ))}
               </tbody>
             </table>
           </div>
         )}
+      {children}
     </section>
   )
 }
 
-function UnderlyingRow({ pick, data, loading, onRemove, onRetry }: {
-  pick: UnderlyingPick; data: ProductUnderlying | null; loading: boolean; onRemove: () => void; onRetry: () => void
+function UnderlyingRow({ pick, data, loading, added, onRemove, onRetry }: {
+  pick: UnderlyingPick; data: ProductUnderlying | null; loading: boolean; added: boolean; onRemove: () => void
+  onRetry: () => void
 }) {
+  const rowClass = added ? 'is-added' : undefined
   const identity = (
     <th scope="row" className="product-name">
       <span className="company">
@@ -176,7 +191,7 @@ function UnderlyingRow({ pick, data, loading, onRemove, onRetry }: {
   if (data == null) {
     // Pas encore de données : calcul en cours (ou à venir, saisie invalide).
     return (
-      <tr aria-busy={loading}>
+      <tr aria-busy={loading} className={rowClass}>
         {identity}
         {Array.from({ length: 7 }, (_, i) => <td key={i} className={i > 1 ? 'num' : ''}><span className="skeleton" aria-label={i === 0 ? 'Chargement' : undefined} /></td>)}
         {remove}
@@ -185,7 +200,7 @@ function UnderlyingRow({ pick, data, loading, onRemove, onRetry }: {
   }
   if (data.status === 'unavailable') {
     return (
-      <tr>
+      <tr className={rowClass}>
         {identity}
         <td colSpan={7}>
           <span className="product-unavailable">
@@ -198,7 +213,7 @@ function UnderlyingRow({ pick, data, loading, onRemove, onRetry }: {
   }
   const tone = (t: string | null) => (t ? `num tone-${t}` : 'num')
   return (
-    <tr>
+    <tr className={rowClass}>
       {identity}
       <td>{text(data.currency)}</td>
       <td className="product-sector">{text(data.sector)}</td>

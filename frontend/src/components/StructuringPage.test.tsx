@@ -178,7 +178,7 @@ describe('formulaire', () => {
     expect(sent.at(-1)!.params).not.toHaveProperty('couponBarrierPct')
   })
 
-  it('famille Protection : le capital protégé, plancher et participation ; discount : maturité gardée et cap seulement', async () => {
+  it('famille Protection : le capital protégé, plancher et participation ; discount : maturité et cap seulement', async () => {
     // Scénarios « Choix d'une famille » et « Formulaire d'un discount ».
     open({ underlyings: [pick('ASML.AS')] })
     await screen.findByRole('heading', { name: 'Mécanisme' })
@@ -187,7 +187,7 @@ describe('formulaire', () => {
     expect(screen.queryByLabelText('Barrière de protection')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Rendement' }))
     await userEvent.click(screen.getByRole('button', { name: 'Discount' }))
-    expect(field('Maturité')).toHaveValue('36')  // commun aux deux mécanismes : gardé
+    expect(field('Maturité')).toHaveValue('12')  // 36 mois, défaut du Phoenix, non saisi : défaut du discount
     expect(field('Cap')).toHaveValue('100')
     expect(screen.queryByRole('combobox', { name: 'Fréquence d’observation' })).toBeNull()
     expect(screen.queryByLabelText('Coupon annuel')).toBeNull()

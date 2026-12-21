@@ -164,7 +164,9 @@ export function switchArchetype(draft: ProductDraft, config: ProductConfig, arch
   if (draft.archetype === archetype) return draft
   const fresh = defaultDraft(config, archetype)
   if (familyOf(archetype) !== familyOf(draft.archetype)) return { ...fresh, basketMode: draft.basketMode }
-  const kept = FIELDS[draft.archetype]
+  // Valeur commune gardée seulement si le structureur l'a changée : un défaut de l'ancien mécanisme cède au nouveau.
+  const before = defaultDraft(config, draft.archetype).values
+  const kept = FIELDS[draft.archetype].filter((f) => draft.values[f] !== before[f])
   return {
     ...draft, archetype,
     observationFrequency: hasFrequency(archetype) ? fresh.observationFrequency : draft.observationFrequency,

@@ -51,7 +51,7 @@ const calls = (fetchMock: ReturnType<typeof mockApi>, path: string) =>
 const lastParams = (fetchMock: ReturnType<typeof mockApi>, path: string) =>
   new URL(calls(fetchMock, path).at(-1)!, 'http://test').searchParams
 
-const nav = () => screen.getByRole('navigation', { name: 'Vues de l’indice' })
+const nav = () => screen.getByRole('navigation', { name: 'Navigation principale' })
 const tab = (name: string) => within(nav()).getByRole('link', { name })
 const sectorsTable = () => document.querySelector('table.sectors-table')
 const stocksTable = () => document.querySelector('table.stocks:not(.sectors-table)')
@@ -65,12 +65,33 @@ async function check(menu: string, name: string) {
 }
 
 describe('onglets de l’écran d’un indice', () => {
-  it('ouverture : Dashboard, Screener, Secteurs, Calendrier corporate, Macro, News et Structuration, Dashboard courant, tableau des valeurs visible', async () => {
+  it('ouverture : Dashboard, Secteurs, Calendrier corporate, Screener, Macro, News et Structuration, Dashboard courant, tableau des valeurs visible', async () => {
     openAt('/')
     await waitFor(() => expect(stocksTable()).not.toBeNull())
-    expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News', 'Structuration'])
+    expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dashboard', 'Secteurs', 'Calendrier corporate', 'Screener', 'Macro', 'News', 'Structuration'])
     expect(tab('Dashboard')).toHaveAttribute('aria-current', 'page')
     expect(tab('Secteurs')).not.toHaveAttribute('aria-current')
+  })
+
+  it('barre latérale : Structuration courante sur un sous-onglet, aucune entrée courante sur la page d’une valeur', async () => {
+    // Spec app-shell, scénarios « Sous-onglet de Structuration » et « Page d'une valeur ».
+    openAt('/structuration/monte-carlo')
+    await waitFor(() => expect(tab('Structuration')).toHaveAttribute('aria-current', 'page'))
+    expect(within(nav()).getAllByRole('link').filter((l) => l.hasAttribute('aria-current'))).toHaveLength(1)
+    act(() => navigate('/valeur/AAPL'))
+    await screen.findByRole('heading', { level: 1, name: /Apple Inc\./ })
+    expect(within(nav()).getAllByRole('link').filter((l) => l.hasAttribute('aria-current'))).toHaveLength(0)
+  })
+
+  it('Structuration : une seule navigation horizontale, les sous-onglets sous l’en-tête d’écran', async () => {
+    // Spec product-builder, « Une seule navigation horizontale ».
+    openAt('/structuration/diagnostic')
+    const header = await screen.findByRole('heading', { level: 1, name: 'Structuration' })
+    const content = document.querySelector('.app-main')!
+    const navs = within(content as HTMLElement).getAllByRole('navigation')
+    expect(navs.map((n) => n.getAttribute('aria-label'))).toEqual(['Étapes de la structuration'])
+    expect(within(navs[0]).getAllByRole('link').map((l) => l.textContent)).toEqual(['Produit', 'Diagnostic', 'Monte Carlo', 'Comparaison'])
+    expect(header.compareDocumentPosition(navs[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('Terminal en pause : /terminal affiche le Dashboard, avec les sélecteurs, sans requête au Terminal', async () => {
@@ -103,6 +124,8 @@ describe('onglets de l’écran d’un indice', () => {
     await waitFor(() => expect(stocksTable()).not.toBeNull())
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Indice' }), 'nasdaq100')
     await waitFor(() => expect(calls(fetchMock, NQ100).length).toBeGreaterThan(0))
+    // Spec app-shell, « Changement d'indice » : le premier groupe de la barre latérale nomme l'indice.
+    expect(within(nav()).getByRole('list', { name: 'Indice · Nasdaq 100' })).toBeInTheDocument()
     await check('Consensus', 'Buy')
     await userEvent.click(tab('Structuration'))
     await screen.findByRole('heading', { name: 'Mécanisme' })
@@ -112,11 +135,12 @@ describe('onglets de l’écran d’un indice', () => {
     expect(lastParams(fetchMock, NQ100).getAll('consensus')).toEqual(['buy'])
   })
 
-  it('ordre des zones : synthèse, onglets, filtres, contenu', async () => {
+  it('ordre des zones : barre latérale, barre supérieure, en-tête d’écran, synthèse, filtres, contenu', async () => {
     openAt('/')
     await waitFor(() => expect(stocksTable()).not.toBeNull())
     const summary = screen.getByRole('region', { name: 'Synthèse de l’indice' })
-    const order = [summary, nav(), filterBar(), stocksTable()!]
+    const header = screen.getByRole('heading', { level: 1, name: 'Dashboard · S&P 100' })
+    const order = [nav(), document.querySelector('header.topbar')!, header, summary, filterBar(), stocksTable()!]
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }

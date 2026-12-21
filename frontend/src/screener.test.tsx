@@ -38,7 +38,7 @@ function openAt(path: string) {
   return fetchMock
 }
 
-const nav = () => screen.getByRole('navigation', { name: 'Vues de l’indice' })
+const nav = () => screen.getByRole('navigation', { name: 'Navigation principale' })
 const builder = () => screen.getByRole('region', { name: 'Critères' })
 const table = () => document.querySelector('table.screener-table') as HTMLTableElement
 const rows = () => [...table().querySelectorAll<HTMLElement>('tbody tr')]
@@ -61,21 +61,22 @@ async function addCriterion(choice?: string) {
 describe('onglet Screener', () => {
   it('ouverture directe : sept onglets, Screener courant, univers et plus fortes capitalisations', async () => {
     await openScreener()
-    expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dashboard', 'Screener', 'Secteurs', 'Calendrier corporate', 'Macro', 'News', 'Structuration'])
+    expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Dashboard', 'Secteurs', 'Calendrier corporate', 'Screener', 'Macro', 'News', 'Structuration'])
     expect(within(nav()).getByRole('link', { name: 'Screener' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('heading', { name: 'Tous les marchés · 30 valeurs' })).toBeInTheDocument()
     expect(within(builder()).queryAllByRole('combobox', { name: 'Indicateur' })).toHaveLength(0)
     expect(within(rows()[0]).getByText('SAP SE')).toBeInTheDocument()
   })
 
-  it('zones : ni synthèse ni filtres simples, onglets juste après la barre supérieure, sélecteurs masqués', async () => {
+  it('zones : ni synthèse ni filtres simples, en-tête d’écran juste après la barre supérieure, sélecteurs masqués', async () => {
     const fetchMock = await openScreener()
     expect(screen.queryByRole('region', { name: 'Synthèse de l’indice' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Recherche et filtres' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Marché' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Indice' })).not.toBeInTheDocument()
     const topbar = document.querySelector('header.topbar')!
-    expect(topbar.compareDocumentPosition(nav()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // En-tête d'écran juste après la barre supérieure (spec index-tabs, « Ordre des zones »).
+    expect(topbar.nextElementSibling?.firstElementChild).toBe(screen.getByRole('heading', { level: 1, name: 'Screener' }).parentElement)
     // La liste de l'indice n'est pas interrogée sur le Screener.
     expect(fetchMock.mock.calls.some((c) => (c[0] as string).includes('/indices/'))).toBe(false)
   })

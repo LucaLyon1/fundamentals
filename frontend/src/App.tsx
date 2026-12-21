@@ -17,7 +17,8 @@ import { StocksTable } from './components/StocksTable'
 import { StructuringPage } from './components/StructuringPage'
 import { SummaryBand } from './components/SummaryBand'
 import { TableFooter } from './components/TableFooter'
-import { TabNav } from './components/TabNav'
+import { ScreenHeader } from './components/ScreenHeader'
+import { Sidebar } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
 import { criteriaKey, DEBOUNCE_MS, useDebounced, useScreener, type ScreenerView } from './useScreener'
 import { toCriteria, type CriterionDraft } from './criteria'
@@ -196,163 +197,166 @@ export default function App() {
 
   return (
     <div className="app">
-      <TopBar
-        markets={nav.markets}
-        market={nav.market}
-        index={nav.index}
-        data={onIndexTab ? stocks.data : null}
-        error={nav.error ?? (onIndexTab ? stocks.error : onMacro ? macro.error : onNews ? marketNews.error : null)}
-        onMarketChange={(id) => { nav.selectMarket(id); navigate(indexTabPath) }}
-        onIndexChange={(id) => { nav.selectIndex(id); navigate(indexTabPath) }}
-        onRetry={nav.error ? nav.retry : onMacro ? macro.retry : onNews ? marketNews.retry : stocks.retry}
-        universe={onScreener ? { status: screener.data?.universe ?? null } : undefined}
-        macro={onMacro ? { status: macro.data } : undefined}
-        news={onNews ? { status: marketNews.data } : undefined}
-        structuring={onStructuring}
-      />
-      {route.name === 'stock' && (
-        <main>
-          <StockPage ticker={route.ticker} backTo={lastTabPath}
-            backLabel={backLabels[lastTabPath] ?? nav.index?.label ?? null} onLoaded={onStockLoaded}
-            product={{
-              has: (t) => product.underlyings.some((u) => u.ticker === t),
-              full: product.underlyings.length >= MAX_UNDERLYINGS,
-              add: (s) => product.add({ ticker: s.ticker, name: s.name, exchange: null }),
-            }} />
-        </main>
-      )}
-      {onScreener && (
-        <main>
-          <TabNav current="screener" />
-          <ScreenerPage
-            data={screener.data}
-            error={screener.error}
-            onRetry={screener.retry}
-            drafts={drafts}
-            match={match}
-            errors={errors}
-            markets={nav.markets}
-            sort={screenerSort.sort}
-            order={screenerSort.order}
-            onDraftsChange={setDrafts}
-            onMatchChange={setMatch}
-            onReset={() => { setDrafts([]); setMatch('all'); setCurrentScreen(null); setIgnoredCriteria(0) }}
-            onSort={toggleScreenerSort}
-            onLoadMore={screener.loadMore}
-            view={screenerView}
-            onViewChange={setScreenerView}
-            selection={screenerSelection}
-            onStructure={structure}
-            currentScreen={currentScreen && { name: currentScreen.name, modified: screenModified }}
-            ignoredCriteria={ignoredCriteria}
-            screensMenu={
-              <ScreensMenu
-                saved={savedScreens}
-                current={currentScreen}
-                modified={screenModified}
-                storageError={storageError}
-                onOpen={openScreen}
-                onSave={saveScreen}
-                onUpdate={() => currentScreen && saveScreen(currentScreen.name, currentScreen.id)}
-                onRename={renameScreen}
-                onDelete={deleteScreen}
-              />
-            }
-          />
-        </main>
-      )}
-      {onMacro && (
-        <main>
-          <TabNav current="macro" />
-          {macro.data
-            ? <MacroPage data={macro.data} />
-            : !macro.error && <p className="empty" role="status">Chargement…</p>}
-        </main>
-      )}
-      {onNews && (
-        <main>
-          <TabNav current="news" />
-          <NewsPage
-            data={marketNews.data}
-            error={marketNews.error}
-            categories={newsCategories}
-            minImportance={newsMinImportance}
-            onCategoriesChange={setNewsCategories}
-            onMinImportanceChange={setNewsMinImportance}
-            onRetry={marketNews.retry}
-          />
-        </main>
-      )}
-      {route.name === 'structuring' && (
-        <main>
-          <TabNav current="structuring" />
-          <StructuringPage
-            sub={route.sub}
-            config={product.config}
-            configError={product.configError}
-            onRetryConfig={product.retryConfig}
-            state={product.state}
-            onAdd={product.add}
-            onRemove={product.remove}
-            onDraftChange={product.setDraft}
-            onReset={product.reset}
-            onReplace={product.replace}
-            monteCarlo={monteCarlo}
-          />
-        </main>
-      )}
-      {onIndexTab && nav.market && nav.index && stocks.data && (
-        <main>
-          <SummaryBand summary={stocks.data.summary} />
-          <TabNav current={route.name} />
-          <FilterBar
-            filters={filters}
-            onChange={setFilters}
-            sectors={stocks.data.sectors}
-            matchCount={stocks.data.matchCount}
-            total={stocks.data.total}
-          />
-          {route.name === 'table' && (
-            <>
-              <StocksTable
-                stocks={stocks.data.stocks}
-                refreshing={stocks.data.refreshing}
-                currency={currencyContext(nav.index.currency)}
-                sort={sort}
-                onSort={toggleSort}
-                noMatch={stocks.data.matchCount === 0}
+      <Sidebar current={onTab ? route.name : null} indexLabel={nav.index?.label ?? null} />
+      <div className="app-main">
+        <TopBar
+          markets={nav.markets}
+          market={nav.market}
+          index={nav.index}
+          data={onIndexTab ? stocks.data : null}
+          error={nav.error ?? (onIndexTab ? stocks.error : onMacro ? macro.error : onNews ? marketNews.error : null)}
+          onMarketChange={(id) => { nav.selectMarket(id); navigate(indexTabPath) }}
+          onIndexChange={(id) => { nav.selectIndex(id); navigate(indexTabPath) }}
+          onRetry={nav.error ? nav.retry : onMacro ? macro.retry : onNews ? marketNews.retry : stocks.retry}
+          universe={onScreener ? { status: screener.data?.universe ?? null } : undefined}
+          macro={onMacro ? { status: macro.data } : undefined}
+          news={onNews ? { status: marketNews.data } : undefined}
+          structuring={onStructuring}
+        />
+        {route.name === 'stock' && (
+          <main>
+            <StockPage ticker={route.ticker} backTo={lastTabPath}
+              backLabel={backLabels[lastTabPath] ?? nav.index?.label ?? null} onLoaded={onStockLoaded}
+              product={{
+                has: (t) => product.underlyings.some((u) => u.ticker === t),
+                full: product.underlyings.length >= MAX_UNDERLYINGS,
+                add: (s) => product.add({ ticker: s.ticker, name: s.name, exchange: null }),
+              }} />
+          </main>
+        )}
+        {onScreener && (
+          <main>
+            <ScreenHeader route="screener" />
+            <ScreenerPage
+              data={screener.data}
+              error={screener.error}
+              onRetry={screener.retry}
+              drafts={drafts}
+              match={match}
+              errors={errors}
+              markets={nav.markets}
+              sort={screenerSort.sort}
+              order={screenerSort.order}
+              onDraftsChange={setDrafts}
+              onMatchChange={setMatch}
+              onReset={() => { setDrafts([]); setMatch('all'); setCurrentScreen(null); setIgnoredCriteria(0) }}
+              onSort={toggleScreenerSort}
+              onLoadMore={screener.loadMore}
+              view={screenerView}
+              onViewChange={setScreenerView}
+              selection={screenerSelection}
+              onStructure={structure}
+              currentScreen={currentScreen && { name: currentScreen.name, modified: screenModified }}
+              ignoredCriteria={ignoredCriteria}
+              screensMenu={
+                <ScreensMenu
+                  saved={savedScreens}
+                  current={currentScreen}
+                  modified={screenModified}
+                  storageError={storageError}
+                  onOpen={openScreen}
+                  onSave={saveScreen}
+                  onUpdate={() => currentScreen && saveScreen(currentScreen.name, currentScreen.id)}
+                  onRename={renameScreen}
+                  onDelete={deleteScreen}
+                />
+              }
+            />
+          </main>
+        )}
+        {onMacro && (
+          <main>
+            <ScreenHeader route="macro" />
+            {macro.data
+              ? <MacroPage data={macro.data} />
+              : !macro.error && <p className="empty" role="status">Chargement…</p>}
+          </main>
+        )}
+        {onNews && (
+          <main>
+            <ScreenHeader route="news" />
+            <NewsPage
+              data={marketNews.data}
+              error={marketNews.error}
+              categories={newsCategories}
+              minImportance={newsMinImportance}
+              onCategoriesChange={setNewsCategories}
+              onMinImportanceChange={setNewsMinImportance}
+              onRetry={marketNews.retry}
+            />
+          </main>
+        )}
+        {route.name === 'structuring' && (
+          <main>
+            <ScreenHeader route="structuring" />
+            <StructuringPage
+              sub={route.sub}
+              config={product.config}
+              configError={product.configError}
+              onRetryConfig={product.retryConfig}
+              state={product.state}
+              onAdd={product.add}
+              onRemove={product.remove}
+              onDraftChange={product.setDraft}
+              onReset={product.reset}
+              onReplace={product.replace}
+              monteCarlo={monteCarlo}
+            />
+          </main>
+        )}
+        {onIndexTab && nav.market && nav.index && stocks.data && (
+          <main>
+            <ScreenHeader route={route.name} index={nav.index.label} />
+            <SummaryBand summary={stocks.data.summary} />
+            <FilterBar
+              filters={filters}
+              onChange={setFilters}
+              sectors={stocks.data.sectors}
+              matchCount={stocks.data.matchCount}
+              total={stocks.data.total}
+            />
+            {route.name === 'table' && (
+              <>
+                <StocksTable
+                  stocks={stocks.data.stocks}
+                  refreshing={stocks.data.refreshing}
+                  currency={currencyContext(nav.index.currency)}
+                  sort={sort}
+                  onSort={toggleSort}
+                  noMatch={stocks.data.matchCount === 0}
+                  onClearFilters={clearFilters}
+                  selection={dashboardSelection}
+                />
+                <LoadMore shown={stocks.data.stocks.length} total={stocks.data.matchCount} onLoadMore={stocks.loadMore} />
+                <SelectionBar selection={dashboardSelection} onStructure={structure} />
+              </>
+            )}
+            {route.name === 'sectors' && (
+              <SectorsTab
+                market={nav.market.id}
+                index={nav.index.id}
+                filters={filters}
                 onClearFilters={clearFilters}
-                selection={dashboardSelection}
+                // Ouvre le Dashboard sur ce seul secteur ; les autres filtres restent (spec sector-overview).
+                onOpenSector={(name) => setFilters((f) => ({ ...f, sectors: [name] }))}
               />
-              <LoadMore shown={stocks.data.stocks.length} total={stocks.data.matchCount} onLoadMore={stocks.loadMore} />
-              <SelectionBar selection={dashboardSelection} onStructure={structure} />
-            </>
-          )}
-          {route.name === 'sectors' && (
-            <SectorsTab
-              market={nav.market.id}
-              index={nav.index.id}
-              filters={filters}
-              onClearFilters={clearFilters}
-              // Ouvre le Dashboard sur ce seul secteur ; les autres filtres restent (spec sector-overview).
-              onOpenSector={(name) => setFilters((f) => ({ ...f, sectors: [name] }))}
-            />
-          )}
-          {route.name === 'calendar' && (
-            <CalendarTab
-              market={nav.market.id}
-              index={nav.index.id}
-              filters={filters}
-              days={calendarDays}
-              onDaysChange={setCalendarDays}
-              currency={currencyContext(nav.index.currency)}
-              onClearFilters={clearFilters}
-            />
-          )}
-          {/* Le calendrier porte sa propre mention de source. */}
-          {route.name !== 'calendar' && <TableFooter />}
-        </main>
-      )}
+            )}
+            {route.name === 'calendar' && (
+              <CalendarTab
+                market={nav.market.id}
+                index={nav.index.id}
+                filters={filters}
+                days={calendarDays}
+                onDaysChange={setCalendarDays}
+                currency={currencyContext(nav.index.currency)}
+                onClearFilters={clearFilters}
+              />
+            )}
+            {/* Le calendrier porte sa propre mention de source. */}
+            {route.name !== 'calendar' && <TableFooter />}
+          </main>
+        )}
+      </div>
     </div>
   )
 }

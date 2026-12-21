@@ -99,8 +99,9 @@ DEFAULTS: dict[str, dict[str, object]] = {
         "barrier_observation": "european"},
     "capital_protected_note": {"maturity_months": 60, "capital_protection_floor_pct": 100.0},
     # Change add-product-families : observés à l'échéance seulement (pas de fréquence).
-    "shark_fin": {"maturity_months": 36, "capital_protection_floor_pct": 100.0, "knock_out_barrier_pct": 130.0,
-                  "barrier_observation": "european", "rebate_pct": 5.0},
+    # 24 mois, désactivation à 140 % : participation proche de 100 % sur une valeur (vol. 25 %, taux 2,5 %).
+    "shark_fin": {"maturity_months": 24, "capital_protection_floor_pct": 100.0, "knock_out_barrier_pct": 140.0,
+                  "barrier_observation": "european", "rebate_pct": 2.0},
     "discount_certificate": {"maturity_months": 12, "cap_pct": 100.0},
     "bonus_certificate": {"maturity_months": 24, "protection_barrier_pct": 70.0, "barrier_observation": "american",
                           "bonus_level_pct": 115.0, "cap_pct": 130.0},
@@ -256,7 +257,7 @@ def _step_downs(terms: ProductTerms, k: int, month: int) -> int:
 
 
 def _autocall_level(terms: ProductTerms, k: int, month: int) -> float:
-    return terms.autocall_barrier_pct - _step_downs(terms, k, month) * (terms.autocall_step_down_pct or 0.0)
+    return max(0.0, terms.autocall_barrier_pct - _step_downs(terms, k, month) * (terms.autocall_step_down_pct or 0.0))
 
 
 def autocall_barriers(terms: ProductTerms) -> list[float | None]:
@@ -575,6 +576,19 @@ def measure_value(terms: ProductTerms, flows: Cashflows) -> float | None:
     return value if value is not None and value > 0 else None
 
 
+def capital_repayment(terms: ProductTerms, flows: Cashflows, reference: float = 0.0,
+                      price: float | None = None) -> np.ndarray:
+    """Montant retenu pour mesurer la perte en capital (en % du montant investi) : hors coupons pour les produits à
+    coupon, participation comprise pour les notes protégées et shark fin, et ramené à 100 investis au prix juste pour
+    les certificats."""
+    measure = MEASURES[terms.archetype]
+    if measure == "price":
+        return flows.redemption * 100 / price if price and price > 0 else flows.redemption
+    if measure == "participation":
+        return flows.redemption + reference * flows.unit
+    return flows.redemption
+
+
 def stats(terms: ProductTerms, flows: Cashflows, fair: float | None) -> ProductStats:
     """Indicateurs simulés au coupon de référence : celui de l'utilisateur, sinon le coupon au pair."""
     measure = MEASURES[terms.archetype]
@@ -585,12 +599,12 @@ def stats(terms: ProductTerms, flows: Cashflows, fair: float | None) -> ProductS
     user = terms.coupon_rate_annual_pct
     reference = user if user is not None else (fair if positive and price is None else 0.0)
     if price is not None:  # certificat acheté à son prix juste : chiffres pour 100 investis
-        repayment = flows.redemption * 100 / price
-        loss = repayment < 100 - 1e-9
+        repayment = flows.redemption * 100 / price if price > 0 else flows.redemption
     else:
         repayment = flows.redemption + reference * flows.unit
-        loss = flows.redemption < 100 - 1e-9
-    lost = 100 - (repayment if price is not None else flows.redemption)
+    capital = capital_repayment(terms, flows, reference, price)
+    loss = capital < 100 - 1e-9
+    lost = 100 - capital
     months = observation_months(terms)
     barriers = autocall_barriers(terms)
     rows = []
@@ -683,14 +697,16 @@ def structure(terms: ProductTerms, market: MarketInputs, paths: int = PATHS) -> 
     note = MEASURES[terms.archetype] == "participation"
     reference = result.fair_participation_pct if note else result.reference_coupon_pct
     reference = reference or 0.0
+    central_price = result.fair_price_pct
     stress = []
     for sid, label, shift in STRESS:
         flows = central if sid == "central" else cashflows(
             terms, simulate_paths(terms, market, paths=paths, **shift), market.rate + shift.get("rate_shift", 0.0))
+        capital = capital_repayment(terms, flows, reference, central_price)
         stress.append(StressRow(
             id=sid, label=label, value_pct=float(flows.redemption_pv.mean() + reference * flows.unit_pv.mean()),
             early_recall_probability=_pct(flows.called_at >= 0) if terms.autocall_barrier_pct else None,
-            loss_probability=_pct(flows.redemption < 100 - 1e-9), expected_life_years=float(flows.life.mean())))
+            loss_probability=_pct(capital < 100 - 1e-9), expected_life_years=float(flows.life.mean())))
     return ProductResult(terms=terms, stats=result, stress=stress,
                          payoff=payoff(terms, 0.0 if note else reference, result.fair_participation_pct))
 

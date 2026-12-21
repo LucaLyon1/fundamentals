@@ -233,8 +233,8 @@ export const PRODUCT_CONFIG: ProductConfig = {
     },
     capital_protected_note: { maturityMonths: 60, capitalProtectionFloorPct: 100 },
     shark_fin: {
-      maturityMonths: 36, capitalProtectionFloorPct: 100, knockOutBarrierPct: 130, barrierObservation: 'european',
-      rebatePct: 5,
+      maturityMonths: 24, capitalProtectionFloorPct: 100, knockOutBarrierPct: 140, barrierObservation: 'european',
+      rebatePct: 2,
     },
     discount_certificate: { maturityMonths: 12, capPct: 100 },
     bonus_certificate: {

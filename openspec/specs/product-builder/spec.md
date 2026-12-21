@@ -7,11 +7,15 @@ Permet au structureur de composer un produit structuré dans un formulaire (sous
 ## Requirements
 
 ### Requirement: Onglet Structuration
-L'onglet global « Structuration » SHALL porter, sous la navigation par onglets, une navigation par sous-onglets. Le sous-onglet « Produit » a l'URL `/structuration` ; un sous-onglet suivant a l'URL `/structuration/<sous-onglet>`. Changer de sous-onglet ajoute une entrée à l'historique, sans recharger la page.
+L'onglet global « Structuration » SHALL porter, sous son en-tête d'écran (`app-shell`), une navigation par sous-onglets. C'est la seule navigation horizontale de l'écran. Le sous-onglet « Produit » a l'URL `/structuration` ; un sous-onglet suivant a l'URL `/structuration/<sous-onglet>`. Changer de sous-onglet ajoute une entrée à l'historique, sans recharger la page.
 
 #### Scenario: Ouverture de l'onglet
-- **WHEN** l'utilisateur clique sur l'onglet Structuration
+- **WHEN** l'utilisateur clique sur Structuration dans la barre latérale
 - **THEN** l'URL devient `/structuration`, le sous-onglet « Produit » est le sous-onglet courant, et le formulaire du produit est affiché
+
+#### Scenario: Une seule navigation horizontale
+- **WHEN** le sous-onglet Diagnostic est affiché
+- **THEN** l'écran montre la barre latérale et, sous l'en-tête « Structuration », une seule rangée de navigation : Produit, Diagnostic, Monte Carlo, Comparaison
 
 #### Scenario: Sous-onglet inconnu
 - **WHEN** l'utilisateur ouvre `/structuration/inconnu`
@@ -74,7 +78,7 @@ Le formulaire SHALL proposer les paramètres du mécanisme choisi, préremplis d
 - discount : maturité, cap ;
 - bonus : maturité, barrière et son observation, bonus, cap.
 
-Un paramètre déjà saisi et commun aux deux mécanismes SHALL être gardé quand on change de mécanisme.
+Un paramètre déjà saisi et commun aux deux mécanismes SHALL être gardé quand on change de mécanisme. Un paramètre resté à la valeur par défaut du mécanisme quitté SHALL prendre celle du nouveau mécanisme.
 
 #### Scenario: Formulaire d'un Phoenix
 - **WHEN** l'utilisateur choisit Autocall Phoenix
@@ -83,6 +87,10 @@ Un paramètre déjà saisi et commun aux deux mécanismes SHALL être gardé qua
 #### Scenario: Passage à l'Athena
 - **WHEN** l'utilisateur passe d'un Phoenix à une Athena
 - **THEN** la barrière de coupon et l'effet mémoire disparaissent, la fréquence passe à annuelle, et les autres paramètres saisis sont gardés
+
+#### Scenario: Défaut non saisi
+- **WHEN** l'utilisateur passe d'un capital protégé à un shark fin sans avoir changé la maturité de 60 mois
+- **THEN** la maturité passe à 24 mois, celle du shark fin
 
 #### Scenario: Formulaire d'un discount
 - **WHEN** l'utilisateur choisit Discount

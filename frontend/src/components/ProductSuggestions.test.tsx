@@ -1,4 +1,4 @@
-/** Panneau « Suggestions » du sous-onglet Produit (spec underlying-suggestions). */
+/** Zone « Suggestions pour ce panier » du panneau Sous-jacents (spec underlying-suggestions). */
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -32,8 +32,9 @@ const suggestion = (ticker: string, overrides: Partial<Suggestion> = {}): Sugges
 
 /** Ouvre le sous-onglet Produit ; le coupon au pair vaut 9,21 % pour le panier, 11,02 % avec une valeur en plus. Un
  * discount a un prix juste de 92 %, 89,50 % avec une valeur en plus. */
-function open(tickers: string[], extra = 0, discount = false) {
+function open(tickers: string[], extra = 0, discount = false, suggestionsOpen = true) {
   const stored = product(tickers)
+  if (suggestionsOpen) localStorage.setItem('fundamentals.suggestions.open', 'true')
   if (discount) stored.draft = { ...stored.draft, archetype: 'discount_certificate', values: { ...stored.draft.values, maturityMonths: '12', capPct: '100' } }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
   window.history.replaceState(null, '', '/structuration')
@@ -58,7 +59,7 @@ function open(tickers: string[], extra = 0, discount = false) {
   return sent
 }
 
-const panel = () => screen.findByRole('region', { name: 'Suggestions' })
+const panel = () => screen.findByRole('region', { name: 'Suggestions pour ce panier' })
 const plain = (text: string | null) => (text ?? '').replace(/[   ]/g, ' ')
 
 describe('suggestions', () => {
@@ -72,12 +73,12 @@ describe('suggestions', () => {
     // Scénarios « Panier de deux valeurs », « Fenêtre de la volatilité », « Filtre actif », « Ajout ».
     const sent = open(['ASML.AS', 'SAP.DE'])
     const region = await panel()
-    const thales = await within(region).findByRole('row', { name: /^Thales/ })
+    const thales = await within(region).findByRole('row', { name: /Thales/ })
     expect(sent.at(-1)).toEqual({ tickers: ['ASML.AS', 'SAP.DE'], maturityMonths: 36, sort: 'correlation', solid: true, large: true })
     expect(within(region).getByRole('columnheader', { name: 'Vol. 3 ans' })).toBeInTheDocument()
-    expect(within(thales).getAllByRole('cell').slice(0, 6).map((c) => plain(c.textContent)))
+    expect(within(thales).getAllByRole('cell').slice(1, 7).map((c) => plain(c.textContent)))
       .toEqual(['EUR', 'Industrials', '0,31', '27,4 %', '1,4', '+12,5 %'])
-    expect(within(within(region).getByRole('row', { name: /^AIR\.PA/ })).getAllByRole('cell')[3]).toHaveTextContent('—')
+    expect(within(within(region).getByRole('row', { name: /AIR\.PA SA/ })).getAllByRole('cell')[4]).toHaveTextContent('—')
 
     const user = userEvent.setup()
     const sorts = within(region).getByRole('combobox', { name: 'Tri des suggestions' })
@@ -94,7 +95,7 @@ describe('suggestions', () => {
 
     await user.click(within(region).getByRole('button', { name: 'Ajouter HO.PA' }))
     const underlyings = screen.getByRole('region', { name: 'Sous-jacents' })
-    expect(within(underlyings).getAllByRole('row').at(-1)).toHaveTextContent('HO.PA')
+    expect(within(underlyings).getAllByRole('row').filter((r) => !region.contains(r)).at(-1)).toHaveTextContent('HO.PA')
     await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ tickers: ['ASML.AS', 'SAP.DE', 'HO.PA'] }))
   })
 
@@ -103,7 +104,7 @@ describe('suggestions', () => {
     open(['ASML.AS', 'SAP.DE'], 3) // cinq suggestions
     const region = await panel()
     const rows = () => within(region).getAllByRole('row').slice(1)
-    await within(region).findByRole('row', { name: /^Thales/ })
+    await within(region).findByRole('row', { name: /Thales/ })
     expect(rows()).toHaveLength(3)
     const user = userEvent.setup()
     await user.click(within(region).getByRole('button', { name: 'Voir plus (2 de plus)' }))
@@ -119,7 +120,7 @@ describe('suggestions', () => {
     const region = await panel()
     const user = userEvent.setup()
     await user.click(await within(region).findByRole('button', { name: 'Coupon si HO.PA est ajoutée' }))
-    const row = within(region).getByRole('row', { name: /^Thales/ })
+    const row = within(region).getByRole('row', { name: /Thales/ })
     await vi.waitFor(() => expect(plain(row.textContent)).toContain('11,02 % (+1,81 pt)'))
 
     const protection = screen.getByLabelText('Barrière de protection')
@@ -134,7 +135,55 @@ describe('suggestions', () => {
     const region = await panel()
     await userEvent.click(await within(region).findByRole('button', { name: 'Prix si HO.PA est ajoutée' }))
     expect(within(region).getByRole('columnheader', { name: 'Prix si ajoutée' })).toBeInTheDocument()
-    const row = within(region).getByRole('row', { name: /^Thales/ })
+    const row = within(region).getByRole('row', { name: /Thales/ })
     await vi.waitFor(() => expect(plain(row.textContent)).toContain('89,50 % (−2,50 pt)'))
+  })
+
+  it('repliée par défaut : une ligne « Afficher », aucune suggestion demandée', async () => {
+    // Scénario « Première ouverture du sous-onglet ».
+    const sent = open(['ASML.AS', 'SAP.DE'], 0, false, false)
+    const region = await panel()
+    const toggle = within(region).getByRole('button', { name: 'Afficher' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await new Promise((r) => setTimeout(r, 700)) // au-delà du délai de calcul du produit
+    expect(within(region).queryByRole('table')).toBeNull()
+    expect(sent).toHaveLength(0)
+  })
+
+  it('ouverture : suggestions demandées puis affichées, « Masquer », choix gardé', async () => {
+    // Scénarios « Ouverture » et « Choix gardé ».
+    const sent = open(['ASML.AS', 'SAP.DE'], 0, false, false)
+    const region = await panel()
+    await userEvent.click(within(region).getByRole('button', { name: 'Afficher' }))
+    expect(await within(region).findByRole('row', { name: /Thales/ })).toBeInTheDocument()
+    expect(sent).toHaveLength(1)
+    expect(within(region).getByRole('button', { name: 'Masquer' })).toHaveAttribute('aria-expanded', 'true')
+    expect(localStorage.getItem('fundamentals.suggestions.open')).toBe('true')
+  })
+
+  it('pas un second panneau : la zone est dans le panneau Sous-jacents, titrée en libellé de groupe', async () => {
+    // Scénario « Pas un second panneau ».
+    open(['ASML.AS', 'SAP.DE'])
+    const region = await panel()
+    expect(screen.getByRole('region', { name: 'Sous-jacents' })).toContainElement(region)
+    expect(within(region).getByRole('heading', { level: 3, name: 'Suggestions pour ce panier' })).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { level: 2 }).slice(0, 2).map((h) => h.textContent)).toEqual(['Sous-jacents', 'Mécanisme'])
+  })
+
+  it('bouton en tête de ligne, et ligne ajoutée mise en évidence deux secondes', async () => {
+    // Scénarios « Bouton en tête de ligne » et « Ajout ».
+    open(['ASML.AS', 'SAP.DE'])
+    const region = await panel()
+    const thales = await within(region).findByRole('row', { name: /Thales/ })
+    const first = within(thales).getAllByRole('cell')[0]
+    expect(within(first).getByRole('button', { name: 'Ajouter HO.PA' })).toBeInTheDocument()
+    expect(first.compareDocumentPosition(within(thales).getByRole('rowheader')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    await userEvent.click(within(first).getByRole('button', { name: 'Ajouter HO.PA' }))
+    const last = () => within(screen.getByRole('region', { name: 'Sous-jacents' })).getAllByRole('row')
+      .filter((r) => !region.contains(r)).at(-1)!
+    expect(last()).toHaveTextContent('HO.PA')
+    expect(last()).toHaveClass('is-added')
+    await vi.waitFor(() => expect(last()).not.toHaveClass('is-added'), { timeout: 3000 })
   })
 })

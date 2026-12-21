@@ -40,13 +40,13 @@ Chaque mécanisme SHALL avoir une mesure au pair, la valeur qui ramène la valeu
 Chaque mécanisme SHALL avoir ses valeurs par défaut. Phoenix et Athena gardent celles de `product-structurer`. Les autres :
 - reverse convertible : 12 mois, coupon trimestriel, protection 60 % observée à maturité ;
 - capital protégé : 60 mois, plancher 100 % ;
-- shark fin : 36 mois, plancher 100 %, barrière désactivante 130 % observée à maturité, rebate 5 % ;
+- shark fin : 24 mois, plancher 100 %, barrière désactivante 140 % observée à maturité, rebate 2 % ;
 - discount : 12 mois, cap 100 % ;
 - bonus : 24 mois, barrière 70 % observée en continu, bonus 115 %, cap 130 %.
 
 #### Scenario: Shark fin par défaut
 - **WHEN** le structureur choisit Shark fin
-- **THEN** le formulaire montre 36 mois, un plancher de 100 %, une barrière désactivante de 130 % observée à maturité et un rebate de 5 %
+- **THEN** le formulaire montre 24 mois, un plancher de 100 %, une barrière désactivante de 140 % observée à maturité et un rebate de 2 %
 
 ### Requirement: Observation à l'échéance seulement
 Capital protégé, shark fin, discount et bonus SHALL n'avoir qu'une observation, l'échéance, et pas de fréquence d'observation. Leur durée de vie est la maturité. Une barrière observée en continu SHALL être suivie par sous-pas hebdomadaires sur toute la maturité.

@@ -287,3 +287,25 @@ def test_motif_sous_52_lancements():
     t = terms(archetype="autocall_phoenix", maturity_months=60)
     out = backtest(t, dates, walk(len(dates)), 8.0, structure(t, MARKET).stats)
     assert isinstance(out, str) and "maturité de 5 ans" in out and "lancements" in out
+
+
+def test_grille_et_backtest_participation_et_certificats():
+    # Note protégée à plancher 95 % : la case centrale de la grille reprend exactement la perte de la term sheet.
+    note_t = terms(1, archetype="capital_protected_note", capital_protection_floor_pct=95)
+    note_stats = structure(note_t, SINGLE).stats
+    g = pricing_grid(note_t, SINGLE, {m: SINGLE.rate for m in MONTHS})
+    cell = g.cells[g.rows.index(95)][g.maturities.index(60)]
+    assert cell.fair_pct == note_stats.fair_participation_pct
+    assert cell.loss_probability == pytest.approx(note_stats.loss_probability)
+    # Backtest d'un shark fin américain et d'un discount.
+    dates = business_days(date(2015, 1, 1), date(2018, 12, 31))
+    closes = np.full((len(dates), 1), 100.0)
+    spike = dates.index(date(2017, 3, 15))
+    closes[spike] = 145.0
+    closes[spike + 1:] = 110.0
+    shark_t = terms(1, archetype="shark_fin", barrier_observation="american", knock_out_barrier_pct=140, rebate_pct=2)
+    shark_b = backtest(shark_t, dates, closes, 100.0, structure(shark_t, SINGLE).stats)
+    assert {p.launch: p for p in shark_b.points}[date(2016, 10, 3)].total_pct == pytest.approx(102.0)
+    disc_t = terms(1, archetype="discount_certificate")
+    disc_b = backtest(disc_t, dates, np.full((len(dates), 1), 100.0), 92.0, structure(disc_t, SINGLE).stats)
+    assert disc_b.loss_frequency == 0.0 and disc_b.worst_total_pct == pytest.approx(100 * 100 / 92.0)
