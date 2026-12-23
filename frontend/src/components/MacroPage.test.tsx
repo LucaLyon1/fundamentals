@@ -19,24 +19,24 @@ function withSeries(patch: (s: Record<string, unknown>) => Record<string, unknow
 }
 
 const tile = (id: string) => document.querySelector<HTMLElement>(`article[data-series="${id}"]`)!
-const SHOWN = ['cape', 'hy-spread']
+const SHOWN = ['cape', 'tobin-q', 'hy-spread']
 
 describe('onglet Macro : tableau de bord', () => {
-  it('ouverture : les trois cartes demandées, dans l’ordre, et rien d’autre', () => {
+  it('ouverture : les quatre cartes demandées, dans l’ordre, et rien d’autre', () => {
     // Scénario « Ouverture de l'onglet ».
     render(<MacroPage data={MACRO} />)
     const board = document.querySelector<HTMLElement>('.macro-board')!
     const cards = [...board.children].map((c) => c.getAttribute('data-series') ?? c.querySelector('h4')!.textContent)
-    expect(cards).toEqual(['cape', 'Courbe des taux américains', 'hy-spread'])
-    expect(document.querySelectorAll('article[data-series]')).toHaveLength(2)
+    expect(cards).toEqual(['cape', 'tobin-q', 'Courbe des taux américains', 'hy-spread'])
+    expect(document.querySelectorAll('article[data-series]')).toHaveLength(3)
     expect(screen.queryAllByRole('heading', { level: 2 })).toHaveLength(0)
     expect(screen.queryByRole('table')).toBeNull()
   })
 
-  it('séries retirées de l’onglet : ni Buffett, ni Tobin, ni S&P 500 / M2, ni VIX, toujours servies par l’API', () => {
+  it('séries retirées de l’onglet : ni Buffett, ni S&P 500 / M2, ni VIX, toujours servies par l’API', () => {
     // Scénario « Séries retirées de l'onglet ».
     render(<MacroPage data={MACRO} />)
-    const removed = ['buffett', 'tobin-q', 'sp500-m2', 'vix']
+    const removed = ['buffett', 'sp500-m2', 'vix']
     for (const id of removed) expect(document.querySelector(`[data-series="${id}"]`)).toBeNull()
     const served = [...MACRO.valuation, ...MACRO.markets].flatMap((g) => g.series.map((s) => s.id))
     expect(served).toEqual(expect.arrayContaining(removed))
@@ -90,5 +90,16 @@ describe('onglet Macro : tableau de bord', () => {
 
   it('chaque carte a son aide, et l’aide ne couvre que les cartes', () => {
     expect(Object.keys(MACRO_HELP).sort()).toEqual([...SHOWN].sort())
+  })
+
+  it('échelle de temps sous les courbes de valorisation : années au pas qui en garde sept au plus', () => {
+    // Scénario « Échelle de temps ».
+    render(<MacroPage data={MACRO} />)
+    for (const id of ['cape', 'tobin-q']) {
+      const years = [...tile(id).querySelectorAll('.tile-axis span')].map((s) => Number(s.textContent))
+      expect(years.length).toBeGreaterThan(0)
+      expect(years.length).toBeLessThanOrEqual(7)
+      expect(years).toEqual([...years].sort((a, b) => a - b))
+    }
   })
 })

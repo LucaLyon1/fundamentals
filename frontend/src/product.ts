@@ -3,7 +3,7 @@
  * l'API, validation, paramètres envoyés, et conservation dans le navigateur.
  */
 import type {
-  BarrierObservation, BuilderArchetype, ProductBasketMode, ProductConfig, ProductFrequency, ProductParams,
+  BarrierObservation, BuilderArchetype, DividendSource, ProductBasketMode, ProductConfig, ProductFrequency, ProductParams,
   ProductTerms, StepDownFrequency,
 } from './api'
 import { formatNumber, formatPercent } from './format'
@@ -39,6 +39,32 @@ export interface UnderlyingPick {
   ticker: string
   name: string
   exchange: string | null
+  /** Action ou indice, repris de la recherche ; absent : une action. */
+  kind?: 'stock' | 'index'
+  /** Dividende saisi, en texte comme les autres champs ; vide ou absent : l'estimation (spec product-builder). */
+  dividendPct?: string
+}
+
+export const DIVIDEND_BOUNDS = [0, 15] as const
+export const DIVIDEND_SOURCE_LABELS: Record<DividendSource, string> = {
+  yahoo: 'Yahoo', constituents: 'Constituants', override: 'Saisi', unknown: 'Inconnu',
+}
+
+/** Erreur du dividende saisi (spec product-builder, « Bornes et cohérence des paramètres ») ; `null` s'il est valide ou vide. */
+export function dividendError(text: string | undefined): string | null {
+  const value = parseNumber(text ?? '')
+  if (value == null) return null
+  if (Number.isNaN(value)) return 'Nombre attendu'
+  const [lo, hi] = DIVIDEND_BOUNDS
+  return value < lo || value > hi ? `dividende : de ${lo} à ${hi} %` : null
+}
+
+/** Dividendes saisis et valides, par ticker. */
+function dividendsOf(underlyings: UnderlyingPick[]): Record<string, number> {
+  return Object.fromEntries(underlyings.flatMap((u) => {
+    const value = parseNumber(u.dividendPct ?? '')
+    return value == null || dividendError(u.dividendPct) ? [] : [[u.ticker, value]]
+  }))
 }
 
 /** Champs numériques saisis en texte : une frappe partielle (« 1 », « 2, ») n'est pas perdue. */
@@ -256,7 +282,8 @@ function validProduct(raw: ProductState | null | undefined): raw is ProductState
   if (!raw || !Array.isArray(raw.underlyings) || raw.underlyings.length > MAX_UNDERLYINGS) return false
   const d = raw.draft
   if (d && typeof d.values === 'object' && d.values) d.values = { ...EMPTY_VALUES, ...d.values }
-  return raw.underlyings.every((u) => typeof u?.ticker === 'string' && typeof u.name === 'string')
+  return raw.underlyings.every((u) => typeof u?.ticker === 'string' && typeof u.name === 'string'
+    && ['string', 'undefined'].includes(typeof u.dividendPct))
     && ARCHETYPES.includes(d?.archetype) && MODES.includes(d.basketMode) && FREQUENCIES.includes(d.observationFrequency)
     && ['observation', 'annual'].includes(d.autocallStepDownFrequency) && typeof d.memoryCoupon === 'boolean'
     && ['european', 'american'].includes(d.barrierObservation)
@@ -317,7 +344,13 @@ export function saveProduct(state: ProductState, storage: Storage = localStorage
 export function productRequest(state: ProductState | null, config: ProductConfig | null): string | null {
   if (!state || !config || state.underlyings.length === 0) return null
   if (Object.keys(draftErrors(state.draft, config)).length > 0) return null
-  return JSON.stringify({ tickers: state.underlyings.map((u) => u.ticker), params: toParams(state.draft, state.underlyings.length) })
+  if (state.underlyings.some((u) => dividendError(u.dividendPct))) return null
+  const dividends = dividendsOf(state.underlyings)
+  const params = toParams(state.draft, state.underlyings.length)
+  return JSON.stringify({
+    tickers: state.underlyings.map((u) => u.ticker),
+    params: Object.keys(dividends).length ? { ...params, dividends } : params,
+  })
 }
 
 /** Raison de ne rien calculer hors du sous-onglet Produit (Diagnostic, Monte Carlo) : aucun sous-jacent ou saisie invalide. */

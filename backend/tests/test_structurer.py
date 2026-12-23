@@ -442,3 +442,15 @@ def test_degressivite_bornee_a_zero():
               autocall_barrier_pct=100, autocall_step_down_pct=10)
     barriers = autocall_barriers(t)
     assert barriers[10] == 0.0 and barriers[-2] == 0.0 and all(b >= 0 for b in barriers[:-1])
+
+
+def test_panier_sans_une_valeur_sur_les_memes_tirages():
+    # Apport d'une valeur (spec basket-contribution) : `drop` calcule le panier sans elle, avec les mêmes tirages.
+    from app.structurer import MarketInputs, ProductParams, resolve_terms, simulate_paths
+    terms, _ = resolve_terms(ProductParams(barrier_observation="american"), 2)
+    market = MarketInputs(tickers=["A", "B"], vols=[0.2, 0.3], correlation=[[1, 0.5], [0.5, 1]], dividends=[0.0, 0.0],
+                          rate=0.02)
+    full = simulate_paths(terms, market, keep_assets=True, paths=500)
+    alone = simulate_paths(terms, market, drop=1, paths=500)
+    assert np.allclose(alone.levels, full.asset_levels[:, :, 0])
+    assert (alone.min_levels >= full.min_levels - 1e-12).all()  # sans la valeur B, le minimum du worst-of ne baisse pas

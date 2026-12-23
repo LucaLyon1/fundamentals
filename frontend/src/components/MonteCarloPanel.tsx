@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { MONTE_CARLO_PATHS, type MonteCarloResult, type ProductConfig } from '../api'
+import { MONTE_CARLO_PATHS, type MonteCarloResult, type ProductConfig, type ProductFrequency } from '../api'
 import { ABSENT, formatNumber, formatPercent } from '../format'
-import { formatLife, measureOf, PRODUCT_DISCLAIMER, productGate, type ProductState } from '../product'
+import { formatLife, maturityTerms, measureOf, PRODUCT_DISCLAIMER, productGate, type ProductState } from '../product'
 import type { MonteCarloState } from '../useProduct'
 import { ConvergenceChart, LifeChart, PathsChart, RepaymentHistogram } from './ProductCharts'
+import { shownParameters } from './ProductComparison'
 import { ProductRedirect } from './ProductDiagnosis'
 
 const prob = (v: number | null | undefined) => formatPercent(v, 1) ?? ABSENT
@@ -13,6 +14,10 @@ const MEASURES = {
   participation: ['Participation au pair', 'Convergence de la participation au pair'],
   price: ['Prix juste', 'Convergence du prix juste'],
 } as const
+/** Fréquence dans la note du coupon au pair : « barrière de coupon 70 %, trimestriel ». */
+const FREQUENCY_NOTES: Record<ProductFrequency, string> = {
+  monthly: 'mensuel', quarterly: 'trimestriel', semi_annual: 'semestriel', annual: 'annuel',
+}
 
 /** Sous-onglet Monte Carlo (spec product-monte-carlo) : simulation à la demande, sur le produit en cours. */
 export function MonteCarloPanel({ state, config, mc }: { state: ProductState; config: ProductConfig; mc: MonteCarloState }) {
@@ -35,7 +40,7 @@ export function MonteCarloPanel({ state, config, mc }: { state: ProductState; co
         {gate && <span className="micro">{gate}</span>}
       </section>
       {mc.error && <p className="topbar-error" role="alert">Simulation indisponible : {mc.error}</p>}
-      {mc.result && <MonteCarloResultView result={mc.result} stale={mc.stale} />}
+      {mc.result && <MonteCarloResultView result={mc.result} stale={mc.stale} simulated={mc.simulated} current={state} />}
       {!mc.result && !mc.running && (
         <p className="empty product-mc-empty">
           La simulation tire les trajectoires par blocs de 5 000 ; 5 000 trajectoires redonnent exactement le Diagnostic.
@@ -55,7 +60,7 @@ function Elapsed({ startedAt }: { startedAt: number }) {
   return <span className="micro num" role="status">{Math.max(0, Math.floor((now - startedAt) / 1000))} s</span>
 }
 
-function Figure({ label, value, note }: { label: string; value: ReactNode; note?: ReactNode }) {
+export function Figure({ label, value, note }: { label: string; value: ReactNode; note?: ReactNode }) {
   return (
     <div className="product-kpi diag-card">
       <dt className="group-title">{label}</dt>
@@ -75,7 +80,31 @@ function Card({ title, note, children }: { title: string; note?: ReactNode; chil
   )
 }
 
-function MonteCarloResultView({ result, stale }: { result: MonteCarloResult; stale: boolean }) {
+/** Paramètres du produit simulé (lignes de la Comparaison) ; périmé, chaque ligne changée depuis est marquée. */
+function SimulatedParameters({ simulated, current, stale }: { simulated: ProductState; current: ProductState; stale: boolean }) {
+  return (
+    <section className="mc-params" aria-labelledby="mc-params-title">
+      <h3 className="group-title" id="mc-params-title">Paramètres simulés</h3>
+      <dl>
+        {shownParameters([simulated]).map(([label, read]) => {
+          const text = read(simulated)
+          const now = stale ? read(current) : text
+          const changed = now !== text
+          return (
+            <div key={label} className={changed ? 'is-changed' : undefined}>
+              <dt>{label}</dt>
+              <dd>{text}{changed && <span className="micro mc-param-now">en cours : {now}</span>}</dd>
+            </div>
+          )
+        })}
+      </dl>
+    </section>
+  )
+}
+
+function MonteCarloResultView({ result, stale, simulated, current }: {
+  result: MonteCarloResult; stale: boolean; simulated: ProductState | null; current: ProductState
+}) {
   if (result.error) {
     return <p className="product-impossible" role="status">Produit impossible à calculer : {result.error}.</p>
   }
@@ -86,6 +115,11 @@ function MonteCarloResultView({ result, stale }: { result: MonteCarloResult; sta
   const measure = measureOf(terms.archetype)
   const [measureLabel, convergenceTitle] = MEASURES[measure]
   const recall = stats.earlyRecallProbability != null
+  const level = (v: number | null) => formatPercent(v, v != null && !Number.isInteger(v) ? 1 : 0) ?? ABSENT
+  // Paramètre lu par la mesure au pair : coupon d'un Phoenix, plancher d'un capital protégé, cap d'un discount.
+  const measureNote = terms.archetype === 'autocall_phoenix' && terms.observationFrequency
+    ? `barrière de coupon ${level(terms.couponBarrierPct)}, ${FREQUENCY_NOTES[terms.observationFrequency]}`
+    : terms.archetype === 'capital_protected_note' || terms.archetype === 'discount_certificate' ? maturityTerms(terms) : undefined
   return (
     <div className={`product-mc-result${stale ? ' is-stale' : ''}`} aria-busy={stale}>
       <section className="panel" aria-labelledby="mc-result">
@@ -93,17 +127,22 @@ function MonteCarloResultView({ result, stale }: { result: MonteCarloResult; sta
           {formatNumber(result.paths, 0)} trajectoires
           {result.seconds != null && <span className="micro product-mc-time"> · calculées en {formatNumber(result.seconds, 1)} s</span>}
         </h2>
+        <div className="mc-figures">
         <dl className="diag-cards mc-cards">
           <Figure label={measureLabel} value={measure === 'price' ? formatPercent(stats.fairPricePct, 2) ?? ABSENT
             : measure === 'participation' ? formatPercent(stats.fairParticipationPct, 2) ?? 'aucune'
-            : stats.fairCouponPct != null ? `${formatPercent(stats.fairCouponPct, 2)} par an` : 'aucun'} />
-          <Figure label="Durée de vie espérée" value={life.years} note={life.months} />
-          {recall && <Figure label="Rappel anticipé" value={prob(stats.earlyRecallProbability)} />}
+            : stats.fairCouponPct != null ? `${formatPercent(stats.fairCouponPct, 2)} par an` : 'aucun'} note={measureNote} />
+          <Figure label="Durée de vie espérée" value={life.years} note={`${life.months}, sur ${terms.maturityMonths} au plus`} />
+          {recall && <Figure label="Rappel anticipé" value={prob(stats.earlyRecallProbability)}
+            note={`barrière de rappel ${level(terms.autocallBarrierPct)}`} />}
           <Figure label="Perte en capital" value={prob(stats.lossProbability)}
-            note={stats.meanLossPct != null ? `perte moyenne ${formatPercent(stats.meanLossPct, 1)}` : undefined} />
+            note={[maturityTerms(terms), stats.meanLossPct != null ? `perte moyenne ${formatPercent(stats.meanLossPct, 1)}` : null]
+              .filter(Boolean).join(' · ')} />
           <Figure label="Total remboursé · P10 · P50 · P90"
             value={[stats.repaymentP10, stats.repaymentP50, stats.repaymentP90].map((v) => formatPercent(v, 0)).join(' · ')} />
         </dl>
+        {simulated && <SimulatedParameters simulated={simulated} current={current} stale={stale} />}
+        </div>
         <p className="micro product-source">
           {measure === 'coupon' && <>Au coupon {terms.couponRateAnnualPct != null ? 'saisi' : 'au pair'} de {formatPercent(stats.referenceCouponPct ?? 0, 2)} par an ;
           total remboursé non actualisé, coupons compris.</>}

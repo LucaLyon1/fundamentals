@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  ApiError, diagnoseProduct, fetchProductConfig, priceProduct, runMonteCarlo, type MonteCarloPaths, type MonteCarloResult,
-  type ProductConfig, type ProductParams,
+  ApiError, backtestCommentary, diagnoseProduct, fetchProductConfig, optimizeProduct, priceProduct, productContribution,
+  runBacktest, runMonteCarlo,
+  type BacktestHorizon, type OptimizeResponse, type BacktestResponse, type MonteCarloPaths, type MonteCarloResult, type ProductConfig,
+  type ProductParams,
 } from './api'
 import {
   defaultDraft, draftErrors, freeLetter, loadProduct, loadVariants, MAX_UNDERLYINGS, productRequest, saveProduct, saveVariants,
@@ -58,12 +60,16 @@ export function useProduct(active: boolean) {
   }
   const remove = (ticker: string) => state && update({ ...state, underlyings: state.underlyings.filter((u) => u.ticker !== ticker) })
   const setDraft = (draft: ProductDraft) => state && update({ ...state, draft })
+  /** Dividende saisi d'un sous-jacent, en texte ; vide : retour à l'estimation (spec product-builder). */
+  const setDividend = (ticker: string, dividendPct: string) => state && update({
+    ...state, underlyings: state.underlyings.map((u) => (u.ticker === ticker ? { ...u, dividendPct } : u)),
+  })
   const reset = () => config && update({ underlyings: [], draft: defaultDraft(config) })
   const replace = (next: ProductState) => update(next)
 
   return {
     config, configError, retryConfig: () => setAttempt((n) => n + 1), state, underlyings, add, remove, setDraft, reset,
-    replace, setUnderlyings,
+    replace, setUnderlyings, setDividend,
   }
 }
 
@@ -136,6 +142,12 @@ export function useProductPrice(state: ProductState | null, config: ProductConfi
   return { price: value, ...rest }
 }
 
+/** Apport de chaque valeur (spec basket-contribution) : recalculé avec le produit, à côté de son prix. */
+export function useContribution(state: ProductState | null, config: ProductConfig | null) {
+  const { value, stale, loading } = useProductCall(state, config, productContribution)
+  return value && !stale && !loading ? value : null
+}
+
 /** Diagnostic du produit (spec product-diagnosis) : monté avec son sous-onglet, il n'est demandé que là. */
 export function useProductDiagnosis(state: ProductState | null, config: ProductConfig | null) {
   const { value, ...rest } = useProductCall(state, config, diagnoseProduct)
@@ -149,17 +161,19 @@ export function useProductDiagnosis(state: ProductState | null, config: ProductC
 export function useMonteCarlo(state: ProductState | null, config: ProductConfig | null) {
   const [paths, setPaths] = useState<MonteCarloPaths>(20000)
   const [running, setRunning] = useState<{ startedAt: number } | null>(null)
-  const [result, setResult] = useState<{ key: string; value: MonteCarloResult } | null>(null)
+  // Produit au lancement, gardé avec le résultat : le panneau affiche les paramètres simulés (spec product-monte-carlo).
+  const [result, setResult] = useState<{ key: string; value: MonteCarloResult; state: ProductState } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const key = productRequest(state, config)
 
   const run = () => {
-    if (key == null || running) return
+    if (key == null || state == null || running) return
+    const launched = state
     const { tickers, params } = JSON.parse(key)
     setRunning({ startedAt: Date.now() })
     setError(null)
     runMonteCarlo(tickers, params, paths)
-      .then((value) => setResult({ key, value }))
+      .then((value) => setResult({ key, value, state: launched }))
       .catch((e: Error) => setError(e instanceof ApiError ? e.message : 'Simulation impossible.'))
       .finally(() => setRunning(null))
   }
@@ -167,8 +181,88 @@ export function useMonteCarlo(state: ProductState | null, config: ProductConfig 
   return {
     paths, setPaths, run, running, error, ready: key != null,
     result: result?.value ?? null,
+    simulated: result?.state ?? null,
     stale: result != null && result.key !== key,
   }
 }
 
 export type MonteCarloState = ReturnType<typeof useMonteCarlo>
+
+/** Commentaire IA du backtest : en cours, rédigé, ou indisponible (sans clé, en échec). */
+export type BacktestCommentary = { status: 'loading' } | { status: 'ready'; text: string } | { status: 'unavailable' }
+
+/**
+ * Backtest roulé à la demande (spec product-backtest), au niveau de l'application comme le Monte Carlo : la clé (produit
+ * et horizon) marque le résultat périmé. Le commentaire IA est demandé une fois les chiffres reçus.
+ */
+export function useBacktest(state: ProductState | null, config: ProductConfig | null) {
+  const [horizon, setHorizon] = useState<BacktestHorizon>(10)
+  const [running, setRunning] = useState(false)
+  const [result, setResult] = useState<{ key: string; value: BacktestResponse } | null>(null)
+  const [commentary, setCommentary] = useState<{ key: string; value: BacktestCommentary } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const product = productRequest(state, config)
+  const key = product == null ? null : JSON.stringify({ product, horizon })
+
+  const run = () => {
+    if (key == null || product == null || running) return
+    const { tickers, params } = JSON.parse(product)
+    setRunning(true)
+    setError(null)
+    runBacktest(tickers, params, horizon)
+      .then((value) => {
+        setResult({ key, value })
+        if (!value.result) return
+        setCommentary({ key, value: { status: 'loading' } })
+        backtestCommentary(tickers, params, horizon)
+          .then((c): BacktestCommentary => (c.available && c.text ? { status: 'ready', text: c.text } : { status: 'unavailable' }))
+          .catch((): BacktestCommentary => ({ status: 'unavailable' }))
+          // Un commentaire d'un lancement précédent n'écrase pas celui du suivant.
+          .then((value) => setCommentary((current) => (current?.key === key ? { key, value } : current)))
+      })
+      .catch((e: Error) => setError(e instanceof ApiError ? e.message : 'Backtest impossible.'))
+      .finally(() => setRunning(false))
+  }
+
+  return {
+    horizon, setHorizon, run, running, error, ready: key != null,
+    result: result?.value ?? null,
+    commentary: commentary != null && commentary.key === result?.key ? commentary.value : null,
+    stale: result != null && result.key !== key,
+  }
+}
+
+export type BacktestState = ReturnType<typeof useBacktest>
+
+/** Optimiseur (spec product-optimizer) : objectif saisi, dernier résultat et produit sur lequel il porte. */
+export function useOptimizer(state: ProductState | null, config: ProductConfig | null) {
+  const [objective, setObjective] = useState('')
+  const [running, setRunning] = useState(false)
+  const [result, setResult] = useState<{ key: string; value: OptimizeResponse } | null>(null)
+  const [applied, setApplied] = useState<string | null>(null)  // produit obtenu par « Appliquer au produit »
+  const [error, setError] = useState<string | null>(null)
+  const key = productRequest(state, config)
+
+  const run = () => {
+    if (key == null || running || !objective.trim()) return
+    const { tickers, params } = JSON.parse(key)
+    setRunning(true)
+    setError(null)
+    setApplied(null)
+    optimizeProduct(tickers, params, objective.trim())
+      .then((value) => setResult({ key, value }))
+      .catch((e: Error) => setError(e instanceof ApiError ? e.message : 'Optimisation impossible.'))
+      .finally(() => setRunning(false))
+  }
+
+  return {
+    objective, setObjective, run, running, error, ready: key != null,
+    result: result?.value ?? null,
+    stale: result != null && result.key !== key && applied !== key,
+    applied: applied != null && applied === key,
+    /** À appeler avec la clé du produit appliqué, une fois le brouillon changé. */
+    markApplied: setApplied,
+  }
+}
+
+export type OptimizerState = ReturnType<typeof useOptimizer>

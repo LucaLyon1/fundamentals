@@ -2,8 +2,11 @@
 
 Sans bibliothèque : le style est porté par des classes CSS du gabarit, que la direction artistique pourra reprendre.
 """
+import math
+from datetime import date
 from html import escape
 
+from app.product_analytics import Crisis, CurvePoint, Roll
 from app.product_diagnosis import HistogramBin
 from app.structurer import PayoffPoint
 
@@ -185,3 +188,52 @@ def schedule_svg(rows) -> str:
     body.append(f'<line class="baseline" x1="{x(0)}" x2="{x(x1)}" y1="{y(0)}" y2="{y(0)}"/>')
     body.append(f'<text class="axis-label" x="{x(x1)}" y="{HEIGHT - 4}" text-anchor="end">Mois</text>')
     return _svg("Échéancier des probabilités de rappel et de coupon", body)
+
+
+CRISIS_SHORT = {"Crise financière": "Crise 2008", "Crise de la dette européenne": "Dette euro", "Covid-19": "Covid",
+                "Inflation et hausse des taux": "Taux 2022"}
+
+
+def backtest_svg(product: list[CurvePoint], basket: list[CurvePoint], rolls: list[Roll], crises: list[Crisis]) -> str:
+    """Valeur du produit roulé en paliers face au panier détenu, base 100, échelle logarithmique (comme l'écran),
+    crises en bandes, un point par fin de roll coloré selon l'issue."""
+    t0, t1 = basket[0].date.toordinal(), basket[-1].date.toordinal()
+    values = [p.value for p in product] + [p.value for p in basket] + [100.0]
+    lo, hi = min(values) * 0.95, max(values) * 1.05
+    if hi / lo >= 4:
+        ticks = [m * 10 ** k for k in range(6) for m in (1, 2, 5) if lo <= m * 10 ** k <= hi]
+    else:
+        step = next(s for s in (5, 10, 20, 25, 50, 100, 200) if (hi - lo) / s <= 6)
+        ticks = [v for v in range(int(lo // step + 1) * step, int(hi) + 1, step)]
+    w, h = WIDTH - PAD["left"] - PAD["right"], HEIGHT - PAD["top"] - PAD["bottom"]
+
+    def x(d) -> float:
+        return round(PAD["left"] + (d.toordinal() - t0) / max(t1 - t0, 1) * w, 1)
+
+    def y(v: float) -> float:
+        return round(PAD["top"] + (1 - (math.log(v) - math.log(lo)) / (math.log(hi) - math.log(lo))) * h, 1)
+
+    body = []
+    for c in crises:
+        left, right = x(c.start), max(x(c.end), x(c.start) + 2)
+        body.append(f'<rect class="crisis" x="{left}" y="{PAD["top"]}" width="{round(right - left, 1)}" height="{h}"/>'
+                    f'<text class="crisis-label" x="{round((left + right) / 2, 1)}" y="{PAD["top"] - 4}" '
+                    f'text-anchor="middle">{escape(CRISIS_SHORT.get(c.name, c.name))}</text>')
+    for v in ticks:
+        body.append(f'<line class="grid" x1="{PAD["left"]}" x2="{WIDTH - PAD["right"]}" y1="{y(v)}" y2="{y(v)}"/>'
+                    f'<text class="tick" x="{PAD["left"] - 6}" y="{y(v) + 4}" text-anchor="end">'
+                    f'{f"{v:,.0f}".replace(",", " ")}</text>')
+    first, last = basket[0].date.year, basket[-1].date.year
+    every = max(1, math.ceil((last - first) / 10))
+    for year in range(last, first, -every):
+        body.append(f'<text class="tick" x="{x(date(year, 1, 1))}" y="{HEIGHT - PAD["bottom"] + 16}" '
+                    f'text-anchor="middle">{year}</text>')
+    body.append(f'<line class="nominal" x1="{PAD["left"]}" x2="{WIDTH - PAD["right"]}" y1="{y(100)}" y2="{y(100)}"/>')
+    thinned = basket[::5] + ([basket[-1]] if (len(basket) - 1) % 5 else [])  # une séance sur cinq suffit à l'impression
+    body.append('<polyline class="value-basket" points="' + " ".join(f"{x(p.date)},{y(p.value)}" for p in thinned) + '"/>')
+    steps = "".join((f"H{x(p.date)}V{y(p.value)}" if i else f"M{x(p.date)},{y(p.value)}") for i, p in enumerate(product))
+    body.append(f'<path class="value-product" d="{steps}"/>')
+    for r in rolls:
+        if r.end is not None and r.value is not None:
+            body.append(f'<circle class="end end-{r.outcome}" cx="{x(r.end)}" cy="{y(r.value)}" r="2.8"/>')
+    return _svg("Valeur du produit roulé face au panier détenu", body)

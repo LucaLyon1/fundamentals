@@ -1,0 +1,58 @@
+[
+  {
+    "symbol": "^STOXX50E",
+    "shortname": "EURO STOXX 50                 I",
+    "longname": "EURO STOXX 50 I",
+    "quoteType": "INDEX",
+    "exchange": "ZRH",
+    "exchDisp": "Zurich Stock Exchange"
+  },
+  {
+    "symbol": "FEZ",
+    "shortname": "State Street SPDR EURO STOXX 50",
+    "longname": "State Street SPDR EURO STOXX 50 ETF",
+    "quoteType": "ETF",
+    "exchange": "PCX",
+    "exchDisp": "NYSEArca"
+  },
+  {
+    "symbol": "XESC.DE",
+    "shortname": "Xtrackers Euro Stoxx 50       I",
+    "longname": "Xtrackers Euro Stoxx 50 UCITS ETF 1C",
+    "quoteType": "ETF",
+    "exchange": "GER",
+    "exchDisp": "XETRA"
+  },
+  {
+    "symbol": "SXRT.DE",
+    "shortname": "iShs VII-Co.EO STOXX 50 U.ETF R",
+    "longname": "iShares VII PLC - iShares Core EURO STOXX 50 ETF EUR Acc",
+    "quoteType": "ETF",
+    "exchange": "GER",
+    "exchDisp": "XETRA"
+  },
+  {
+    "symbol": "EXW1.DE",
+    "shortname": "iShares Core EO STOX.50 U.E.DEI",
+    "longname": "iShares Core EURO STOXX 50 UCITS ETF (DE)",
+    "quoteType": "ETF",
+    "exchange": "GER",
+    "exchDisp": "XETRA"
+  },
+  {
+    "symbol": "C50.PA",
+    "shortname": "Amundi Core EURO STOXX 50 UCITS",
+    "longname": "Amundi Core EURO STOXX 50 UCITS ETF EUR Acc",
+    "quoteType": "ETF",
+    "exchange": "PAR",
+    "exchDisp": "Paris"
+  },
+  {
+    "symbol": "EUEA.AS",
+    "shortname": "iShares Core EURO STOXX 50 UCIT",
+    "longname": "iShares Core EURO STOXX 50 UCITS ETF EUR (Dist)",
+    "quoteType": "ETF",
+    "exchange": "AMS",
+    "exchDisp": "Amsterdam"
+  }
+]

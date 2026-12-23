@@ -77,7 +77,7 @@
   .range-last span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
   .chips { display: flex; flex-wrap: wrap; gap: 1.5mm; margin: 1mm 0 2mm !important; }
   .chip { padding: 0.5mm 2mm; border-left: 0.8mm solid currentColor; border-radius: 0.8mm; background: #fff; font-size: 7.5pt; }
-  .asset-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1mm; margin: 0; padding-top: 2mm;
+  .asset-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1mm; margin: 0; padding-top: 2mm;
     border-top: 0.5pt solid #ccc; text-align: center; }
   .asset-stats div { margin: 0; }
   .asset-stats dt { color: #444; font-size: 6.5pt; text-transform: uppercase; }
@@ -190,6 +190,30 @@
   .readings { margin: 0 0 3mm; padding-left: 5mm; font-size: 9pt; }
   #risque-worst-of .cards { margin-bottom: 1mm; }
   #avertissement p { margin: 0 0 3mm; }
+  #caracteristiques { break-before: page; }  /* après les fiches, les paramètres ouvrent leur page */
+  /* Consensus des analystes de chaque fiche : avis, répartition des votes, objectif et potentiel. */
+  .consensus { margin-top: 2mm; padding-top: 1.5mm; border-top: 0.5pt solid #ccc; }
+  .consensus-line { margin: 0.5mm 0 1mm; font-size: 8.5pt; }
+  .votes { display: flex; height: 3.2mm; border-radius: 0.8mm; overflow: hidden; }
+  .votes span { display: flex; align-items: center; justify-content: center; color: #fff; font-size: 6.5pt; font-weight: 700; }
+  .votes-legend { display: flex; gap: 3mm; margin: 0.6mm 0 0; color: #555; font-size: 6.5pt; }
+  .consensus-stats { grid-template-columns: repeat(2, 1fr); }
+  /* Backtest roulé : courbe de l'écran, crises en bandes ambre, fins de roll aux tons des issues. */
+  .backtest-chart { margin-bottom: 3mm; break-inside: avoid; }
+  .chart .value-product { fill: none; stroke: #1b4f8f; stroke-width: 1.8; }
+  .chart .value-basket { fill: none; stroke: #8c8c8c; stroke-width: 0.7; }
+  .chart .nominal { stroke: #444; stroke-width: 0.6; stroke-dasharray: 3 3; }
+  .chart .crisis { fill: #d68a2e; fill-opacity: 0.14; }
+  .chart .crisis-label { fill: #444; font-size: 9px; }
+  .chart .end { stroke: #fff; stroke-width: 0.8; }
+  .chart .end-called { fill: #1e7a3c; }
+  .chart .end-matured { fill: #555; }
+  .chart .end-loss { fill: #b3261e; }
+  .swatch.is-basket { height: 0.4mm; background: #8c8c8c; }
+  .swatch.is-matured { background: #555; }
+  .swatch.is-crisis { height: 2.5mm; background: #d68a2e; opacity: 0.35; }
+  .crises td, .crises th { font-size: 8.5pt; }
+  .crises .period { white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -205,6 +229,94 @@
     {% if data_date %}<p>Données au {{ data_date | full_date }}</p>{% endif %}
     <p class="confidential">Confidentiel</p>
   </div>
+</section>
+
+{# Détails par actif et corrélation : juste après la page de garde, une partie sur sa page, une fiche par sous-jacent (spec product-report). #}
+<section id="details-par-actif" class="part">
+  <h2 class="part-title">Détails par actif &amp; corrélation</h2>
+  <div class="assets">
+  {% for a in assets %}
+    <article class="asset">
+      <div class="asset-head">
+        <div>
+          <p class="asset-name">{{ a.u.name }}</p>
+          <p class="ticker">{{ a.u.ticker }}</p>
+        </div>
+        <p class="asset-price">{{ a.u.initial_level | num(2) }}<span>{{ a.u.currency or '' }}</span></p>
+      </div>
+      <p class="tags">
+        {% if a.u.kind == 'index' %}<span class="tag">Indice</span>{% elif a.u.sector %}<span class="tag">{{ a.u.sector }}</span>{% endif %}
+        {% if a.u.market %}<span class="tag">{{ markets.get(a.u.market, a.u.market) }}</span>{% endif %}
+        {% if a.u.initial_date %}<span class="tag-note">clôture du {{ a.u.initial_date | long_date }}</span>{% endif %}
+      </p>
+      {% for label, r in (('52 semaines', a.range52), ('4 semaines', a.range4)) %}
+      {% if r %}
+      <div class="range-block">
+        <p class="range-label">{{ label }}</p>
+        <p class="range-last"><span style="left: {{ '%.1f' | format([[r.at, 8] | max, 92] | min) }}%">{{ r.last | num(2) }}</span></p>
+        <div class="range"><span class="dot tone-{{ r.tone }}" style="left: {{ '%.1f' | format(r.at) }}%"></span></div>
+        <p class="range-values"><span>{{ r.low | num(2) }}</span><span>{{ r.high | num(2) }}</span></p>
+      </div>
+      {% endif %}
+      {% endfor %}
+      {% if a.averages %}
+      <p class="chips">
+        {% for m in a.averages %}
+        <span class="chip tone-{{ 'bad' if m.below else 'good' }}">{{ 'Sous' if m.below else 'Sur' }} MM{{ m.window }} · {{ m.value | num(2) }}</span>
+        {% endfor %}
+      </p>
+      {% endif %}
+      <dl class="asset-stats">
+        <div><dt>Vol. 30 j</dt><dd class="tone-{{ a.vol30_tone }}">{{ a.vol30 | pct(1) }}</dd></div>
+        <div><dt>Vol. 1 an</dt><dd class="tone-{{ a.vol252_tone }}">{{ a.u.vol252 | pct(1) }}</dd></div>
+        {% if a.u.kind != 'index' %}
+        <div><dt>PEG</dt><dd class="tone-{{ a.peg_tone }}">{{ a.u.peg | num(2) }}</dd></div>
+        {% endif %}
+      </dl>
+      <p class="asset-dividend">Dividende : <strong>{{ a.u.dividend_yield | pct(2) }}</strong>{% if a.u.dividend_source %} ({{ dividend_sources[a.u.dividend_source] }}){% endif %}</p>
+      {% if a.u.kind != 'index' %}{% set c = a.consensus %}
+      <div class="consensus">
+        <p class="range-label">Consensus des analystes</p>
+        {% if c %}
+        <p class="consensus-line"><strong class="tone-{{ c.opinion[1] if c.opinion else 'none' }}">{{ c.opinion[0] if c.opinion else '—' }}</strong> · {{ c.score | num(1) }} / 5 · {{ c.count if c.count is not none else '—' }} analyste{{ 's' if (c.count or 0) > 1 }}</p>
+        {% if c.votes %}
+        <div class="votes">{% for v in c.votes %}<span class="bg-{{ v.tone }}" style="width: {{ '%.1f' | format(v.share) }}%">{{ v.n }}</span>{% endfor %}</div>
+        <p class="votes-legend">{% for v in c.votes %}<span>{{ v.label }} {{ v.n }}</span>{% endfor %}</p>
+        {% endif %}
+        <dl class="asset-stats consensus-stats">
+          <div><dt>Objectif moyen</dt><dd>{% if c.target %}{{ c.target | num(2) }} {{ a.u.currency or '' }}{% else %}—{% endif %}</dd></div>
+          <div><dt>Potentiel</dt><dd class="tone-{{ c.upside_tone }}">{{ c.upside | pct(1, True) }}</dd></div>
+        </dl>
+        {% else %}
+        <p class="consensus-line">Pas de couverture d’analystes</p>
+        {% endif %}
+      </div>
+      {% endif %}
+    </article>
+  {% endfor %}
+  </div>
+  <p class="note">Fourchettes sur les clôtures quotidiennes ; le point marque le dernier cours, dans le tiers bas, médian ou haut. Sous ou sur MM20, MM50 : cours sous ou au-dessus de ses moyennes mobiles sur 20 et 50 séances. Consensus : Yahoo Finance{% if data_date %}, au {{ data_date | long_date }}{% endif %} ; note moyenne de 1 (achat fort) à 5 (vente forte), potentiel de l’objectif moyen face au dernier cours.</p>
+
+  {% if correlation %}
+  <div class="correlation">
+    <h3>Corrélation</h3>
+    <table class="heatmap">
+      <thead><tr><th></th>{% for t in correlation.columns %}<th class="n">{{ t }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for r in correlation.rows %}
+        <tr><th scope="row">{{ r.ticker }}</th>
+        {% for c in r.cells %}<td class="n{% if c %} zone-{{ c.tone }}{% endif %}">{{ c.value | num(2) if c else '—' }}</td>{% endfor %}
+        {% for _ in range(correlation.columns | length - r.cells | length) %}<td class="empty"></td>{% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if correlation.mean is not none %}
+    <p class="reading tone-border-{{ correlation.tone }}"><span>{{ correlation.reading }}</span><strong class="tone-{{ correlation.tone }}">Moyenne : {{ correlation.mean | num(2) }}</strong></p>
+    {% endif %}
+    <p class="note">Corrélation sur {{ method }}, {{ basket.correlation_window }} : faible sous 0,3, forte à 0,6 et plus{% if worst_of %} ; en rouge, faible (risque pour un worst-of), en vert, forte{% else %} ; en vert, faible (diversification), en rouge, forte{% endif %}.</p>
+  </div>
+  {% endif %}
 </section>
 
 <section id="caracteristiques">
@@ -290,75 +402,7 @@
 </section>
 {% endif %}
 
-{# Détails par actif et corrélation : une partie sur sa page, une fiche par sous-jacent (spec product-report). #}
-<section id="details-par-actif" class="part">
-  <h2 class="part-title">Détails par actif &amp; corrélation</h2>
-  <div class="assets">
-  {% for a in assets %}
-    <article class="asset">
-      <div class="asset-head">
-        <div>
-          <p class="asset-name">{{ a.u.name }}</p>
-          <p class="ticker">{{ a.u.ticker }}</p>
-        </div>
-        <p class="asset-price">{{ a.u.initial_level | num(2) }}<span>{{ a.u.currency or '' }}</span></p>
-      </div>
-      <p class="tags">
-        {% if a.u.sector %}<span class="tag">{{ a.u.sector }}</span>{% endif %}
-        {% if a.u.market %}<span class="tag">{{ markets.get(a.u.market, a.u.market) }}</span>{% endif %}
-        {% if a.u.initial_date %}<span class="tag-note">clôture du {{ a.u.initial_date | long_date }}</span>{% endif %}
-      </p>
-      {% for label, r in (('52 semaines', a.range52), ('4 semaines', a.range4)) %}
-      {% if r %}
-      <div class="range-block">
-        <p class="range-label">{{ label }}</p>
-        <p class="range-last"><span style="left: {{ '%.1f' | format([[r.at, 8] | max, 92] | min) }}%">{{ r.last | num(2) }}</span></p>
-        <div class="range"><span class="dot tone-{{ r.tone }}" style="left: {{ '%.1f' | format(r.at) }}%"></span></div>
-        <p class="range-values"><span>{{ r.low | num(2) }}</span><span>{{ r.high | num(2) }}</span></p>
-      </div>
-      {% endif %}
-      {% endfor %}
-      {% if a.averages %}
-      <p class="chips">
-        {% for m in a.averages %}
-        <span class="chip tone-{{ 'bad' if m.below else 'good' }}">{{ 'Sous' if m.below else 'Sur' }} MM{{ m.window }} · {{ m.value | num(2) }}</span>
-        {% endfor %}
-      </p>
-      {% endif %}
-      <dl class="asset-stats">
-        <div><dt>Vol. 30 j</dt><dd class="tone-{{ a.vol30_tone }}">{{ a.vol30 | pct(1) }}</dd></div>
-        <div><dt>Vol. 1 an</dt><dd class="tone-{{ a.vol252_tone }}">{{ a.u.vol252 | pct(1) }}</dd></div>
-        <div><dt>PEG</dt><dd class="tone-{{ a.peg_tone }}">{{ a.u.peg | num(2) }}</dd></div>
-        <div><dt>Analystes</dt><dd class="tone-{{ a.analyst[1] if a.analyst else 'none' }}">{{ a.analyst_score | num(2) }}</dd>{% if a.analyst %}<dd class="stat-note">{{ a.analyst[0] }}</dd>{% endif %}</div>
-        <div><dt>Potentiel</dt><dd class="tone-{{ a.upside_tone }}">{{ a.u.upside_pct | pct(1, True) }}</dd></div>
-      </dl>
-      <p class="asset-dividend">Dividende : <strong>{{ a.u.dividend_yield | pct(1) }}</strong></p>
-    </article>
-  {% endfor %}
-  </div>
-  <p class="note">Fourchettes sur les clôtures quotidiennes ; le point marque le dernier cours, dans le tiers bas, médian ou haut. Sous ou sur MM20, MM50 : cours sous ou au-dessus de ses moyennes mobiles sur 20 et 50 séances. Analystes : note moyenne, de 1 (achat fort) à 5 (vente forte).</p>
 
-  {% if correlation %}
-  <div class="correlation">
-    <h3>Corrélation</h3>
-    <table class="heatmap">
-      <thead><tr><th></th>{% for t in correlation.columns %}<th class="n">{{ t }}</th>{% endfor %}</tr></thead>
-      <tbody>
-      {% for r in correlation.rows %}
-        <tr><th scope="row">{{ r.ticker }}</th>
-        {% for c in r.cells %}<td class="n{% if c %} zone-{{ c.tone }}{% endif %}">{{ c.value | num(2) if c else '—' }}</td>{% endfor %}
-        {% for _ in range(correlation.columns | length - r.cells | length) %}<td class="empty"></td>{% endfor %}
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    {% if correlation.mean is not none %}
-    <p class="reading tone-border-{{ correlation.tone }}"><span>{{ correlation.reading }}</span><strong class="tone-{{ correlation.tone }}">Moyenne : {{ correlation.mean | num(2) }}</strong></p>
-    {% endif %}
-    <p class="note">Corrélation sur {{ method }}, {{ basket.correlation_window }} : faible sous 0,3, forte à 0,6 et plus{% if worst_of %} ; en rouge, faible (risque pour un worst-of), en vert, forte{% else %} ; en vert, faible (diversification), en rouge, forte{% endif %}.</p>
-  </div>
-  {% endif %}
-</section>
 
 {% if mc %}
 <section id="monte-carlo" class="part">
@@ -497,6 +541,50 @@
   <h2>Distribution du total remboursé</h2>
   {{ histogram_chart }}
   <p class="legend">Total remboursé (coupons compris), en % du nominal, sur les {{ mc.paths | num(0) }} trajectoires ; en rouge, les classes sous le nominal ({{ mc.figures.below_nominal_probability | pct(1) }} des trajectoires).</p>
+</section>
+{% endif %}
+
+{% if backtest %}
+<section id="backtest" class="part">
+  <h2 class="part-title">Backtest historique</h2>
+  {% if backtest.error %}
+  <p class="lead">Backtest impossible : {{ backtest.error }}.</p>
+  {% else %}{% set r = backtest.r %}
+  <p class="lead">Le produit lancé le {{ r.start | long_date }} puis relancé aux mêmes termes à chaque rappel ou échéance, jusqu’au {{ r.end | long_date }} : <strong>100 → {{ r.product.final_value | num(1) }}</strong>, face à {{ r.basket.final_value | num(1) }} pour le panier détenu.</p>
+  <dl class="figures">
+    <div><dt>Rendement annualisé</dt><dd>{{ r.product.annual_return_pct | pct(2, true) }}<span>panier détenu : {{ r.basket.annual_return_pct | pct(2, true) }}</span></dd></div>
+    <div><dt>Pire baisse</dt><dd>{{ r.product.max_drawdown_pct | pct(1) }}<span>panier détenu : {{ r.basket.max_drawdown_pct | pct(1) }}</span></dd></div>
+    <div><dt>Rolls terminés</dt><dd>{{ r.rolls_done }}<span>{{ r.called }} rappelé{{ 's' if r.called > 1 }} · {{ r.matured }} échu{{ 's' if r.matured > 1 }} sans perte · {{ r.losses }} avec perte</span></dd></div>
+    <div><dt>Pire roll</dt><dd>{{ r.worst_total_pct | pct(1) }}<span>lancé le {{ r.worst_launch | long_date }}</span></dd></div>
+    <div><dt>Durée de vie moyenne</dt><dd>{{ r.average_life_years | life }}</dd></div>
+    {% if r.crises %}<div><dt>Pertes en crise</dt><dd>{{ r.crisis_losses }} sur {{ r.crisis_rolls }}<span>hors crise : {{ r.losses - r.crisis_losses }} sur {{ r.rolls_done - r.crisis_rolls }}</span></dd></div>{% endif %}
+  </dl>
+  <div class="backtest-chart">
+    {{ backtest.chart }}
+    <p class="outcomes">
+      <span class="outcome"><span class="swatch is-recall"></span>Produit roulé</span>
+      <span class="outcome"><span class="swatch is-basket"></span>Panier équipondéré détenu</span>
+      <span class="outcome"><span class="swatch bg-good"></span>Rappelé</span>
+      <span class="outcome"><span class="swatch is-matured"></span>Échu sans perte</span>
+      <span class="outcome"><span class="swatch bg-bad"></span>Échu avec perte</span>
+      {% if r.crises %}<span class="outcome"><span class="swatch is-crisis"></span>Crise</span>{% endif %}
+    </p>
+    <p class="legend">Base 100, échelle logarithmique ; le produit avance par paliers, aux coupons et aux fins de roll, et n’est pas valorisé entre deux paiements.</p>
+  </div>
+  {% if r.crises %}
+  <h3>Crises traversées</h3>
+  <table class="crises">
+    <thead><tr><th>Crise</th><th>Période</th><th class="n">Panier pendant la crise</th><th class="n">Rolls touchés</th><th class="n">Avec perte</th><th class="n">Produit, jusqu’à la fin des rolls</th><th class="n">Panier, même période</th></tr></thead>
+    <tbody>
+    {% for c in r.crises %}
+      <tr><td>{{ c.name }}</td><td class="period">{{ c.start | long_date }} – {{ c.end | long_date }}</td><td class="n">{{ c.basket_change_pct | pct(1, true) }}</td><td class="n">{{ c.rolls }}</td><td class="n">{{ c.losses }}</td><td class="n">{{ c.product_through_pct | pct(1, true) if c.product_through_pct is not none else 'roll en cours' }}</td><td class="n">{{ c.basket_through_pct | pct(1, true) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="note">Dates du plus haut au plus bas du S&amp;P 500, repère commun à tous les paniers. Le produit est mesuré du début de la crise à la fin du dernier roll touché, face au panier détenu sur les mêmes dates.</p>
+  {% endif %}
+  <p class="note">Sur les clôtures réelles du panier, {{ backtest.reference }} ; total remboursé, coupons compris, réinvesti à chaque relance. Les performances passées ne préjugent pas des performances futures. Le panier est celui d’aujourd’hui (biais du survivant) et les termes d’aujourd’hui sont appliqués à tout l’historique ; le panier détenu est hors dividendes ; ni frais ni risque de l’émetteur ne sont comptés.</p>
+  {% endif %}
 </section>
 {% endif %}
 

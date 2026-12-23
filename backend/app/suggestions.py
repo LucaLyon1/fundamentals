@@ -14,6 +14,17 @@ from app.models import ApiModel, ScreenerStock
 SUGGESTIONS = 9  # affichées trois par trois
 LARGE_CAP_USD = 100e9
 SuggestionSort = Literal["correlation", "correlation_high", "peg", "upside"]
+# Indices proposés à un panier fait uniquement d'indices (change suggest-index-underlyings) : ticker Yahoo, libellé,
+# devise et marché (le marché choisit corrélation quotidienne ou hebdomadaire, comme pour une action).
+INDEX_CANDIDATES: tuple[tuple[str, str, str, str], ...] = (
+    ("^GSPC", "S&P 500", "USD", "us"), ("^NDX", "Nasdaq 100", "USD", "us"), ("^DJI", "Dow Jones", "USD", "us"),
+    ("^OEX", "S&P 100", "USD", "us"), ("^RUT", "Russell 2000", "USD", "us"),
+    ("^STOXX50E", "Euro Stoxx 50", "EUR", "europe"), ("^FCHI", "CAC 40", "EUR", "europe"),
+    ("^GDAXI", "DAX", "EUR", "europe"), ("^FTSE", "FTSE 100", "GBp", "europe"), ("^SSMI", "SMI", "CHF", "europe"),
+    ("^AEX", "AEX", "EUR", "europe"), ("^IBEX", "IBEX 35", "EUR", "europe"), ("FTSEMIB.MI", "FTSE MIB", "EUR", "europe"),
+    ("^N225", "Nikkei 225", "JPY", "asia"), ("^HSI", "Hang Seng", "HKD", "asia"), ("^KS11", "KOSPI", "KRW", "asia"),
+    ("^AXJO", "S&P/ASX 200", "AUD", "asia"),
+)
 
 
 class Suggestion(ApiModel):
@@ -25,6 +36,7 @@ class Suggestion(ApiModel):
     vol_pct: float | None = None  # volatilité historique annualisée sur la durée du produit, en %
     peg: float | None = None
     upside_pct: float | None = None
+    kind: Literal["stock", "index"] = "stock"
 
 
 def mean_correlation(candidate: dict[object, float], basket: list[dict[object, float]],
@@ -64,6 +76,7 @@ def maturity_vol(closes: list[float], months: int) -> float | None:
     return realized_vol(closes, round(months / 12 * TRADING_DAYS))
 
 
-def suggestion(row: ScreenerStock, correlation: float, vol_pct: float | None) -> Suggestion:
+def suggestion(row: ScreenerStock, correlation: float, vol_pct: float | None,
+               kind: Literal["stock", "index"] = "stock") -> Suggestion:
     return Suggestion(ticker=row.ticker, name=row.name, sector=row.sector, currency=row.currency,
-                      correlation=correlation, vol_pct=vol_pct, peg=row.peg, upside_pct=row.upside_pct)
+                      correlation=correlation, vol_pct=vol_pct, peg=row.peg, upside_pct=row.upside_pct, kind=kind)

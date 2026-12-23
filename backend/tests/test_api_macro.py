@@ -109,5 +109,5 @@ def test_cli_refresh_macro(tmp_path, capsys):
                                sleep=lambda _: None, clock=lambda: T0)
     cache.set_last_refreshed_at(MACRO_KEY, T0)  # frais : la commande rafraîchit quand même
     assert main(["refresh", "macro"], macro_refresher=refresher) == 0
-    assert capsys.readouterr().out.strip() == "macro : 49 séries réussies, 0 en échec"
+    assert capsys.readouterr().out.strip() == "macro : 60 séries réussies, 0 en échec"
     assert len(src.quote_calls) == 1

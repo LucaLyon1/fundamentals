@@ -9,9 +9,9 @@ import { TickerSearchField } from './TickerSearchField'
 afterEach(() => vi.unstubAllGlobals())
 
 const SAP: SearchResult[] = [
-  { ticker: 'SAP.DE', name: 'SAP SE', exchange: 'XETRA', inUniverse: true },
-  { ticker: 'SAP', name: 'SAP SE', exchange: 'NYSE', inUniverse: false },
-  { ticker: 'SAPR4.SA', name: 'Sanepar', exchange: 'São Paulo', inUniverse: false },
+  { ticker: 'SAP.DE', name: 'SAP SE', exchange: 'XETRA', kind: 'stock', inUniverse: true },
+  { ticker: 'SAP', name: 'SAP SE', exchange: 'NYSE', kind: 'stock', inUniverse: false },
+  { ticker: 'SAPR4.SA', name: 'Sanepar', exchange: 'São Paulo', kind: 'stock', inUniverse: false },
 ]
 
 function setup(handler: unknown) {
@@ -52,11 +52,22 @@ describe('champ de recherche de valeur', () => {
     // Scénarios « Aucun résultat » et « Yahoo indisponible ».
     const { input } = setup([])
     await userEvent.type(input, 'zzzzqx')
-    expect(await screen.findByText('Aucune action trouvée')).toBeInTheDocument()
+    expect(await screen.findByText('Aucune valeur trouvée')).toBeInTheDocument()
     vi.unstubAllGlobals()
     mockApi({ '/api/search': new Response('{}', { status: 503 }) })
     await userEvent.clear(input)
     await userEvent.type(input, 'asml')
     await waitFor(() => expect(screen.getByText('Recherche indisponible, réessayez')).toBeInTheDocument())
+  })
+
+  it('un indice est marqué « Indice » et transmis avec son type', async () => {
+    // Scénario « Indice marqué ».
+    const CAC: SearchResult = { ticker: '^FCHI', name: 'CAC 40', exchange: 'Paris', kind: 'index', inUniverse: false }
+    const { onPick, input } = setup([CAC])
+    await userEvent.type(input, 'cac 40')
+    const option = await screen.findByRole('option')
+    expect(option).toHaveTextContent('CAC 40Indice^FCHI · Paris')
+    await userEvent.keyboard('{Enter}')
+    expect(onPick).toHaveBeenCalledWith(CAC)
   })
 })

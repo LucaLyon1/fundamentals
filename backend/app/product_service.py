@@ -1,9 +1,10 @@
-"""Calcul d'un produit de l'onglet Structuration (spec product-builder), sans IA.
+"""Calcul d'un produit de l'onglet Structuration (spec product-builder), sans IA hors du commentaire du backtest.
 
 Assemble les sous-jacents (ligne du Screener pour une valeur de l'univers, fiche Yahoo à la demande sinon), leurs
 historiques complets, les données de marché et le pricing de `structurer`. Les valeurs hors univers sont récupérées
 une à la fois, et gardées 24 h dans `on_demand_cache`.
 """
+import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -20,15 +21,24 @@ from app.basket_data import BASKET_PERIOD, FRESH_FOR, BasketData, BasketFacts, P
 from app.basket import (
     DAILY_WINDOW, MAX_BASKET, MIN_COMMON_RETURNS, WEEKLY_WINDOW, BasketAnalysis, correlation_method, log_returns,
 )
-from app.markets import Constituent
-from app.models import ApiModel, PricePoint, Provenance, ScreenerStock
-from app.product_analytics import SensitivityGrid, sensitivity_grid
+from app.markets import Constituent, app_index
+from app.metrics import realized_vol
+from app.universe import PERF_1M, PERF_3M, _pct, _perf
+from app.models import ApiModel, PricePoint, Provenance, ScreenerStock, StockSnapshot
+from app.ai_clients import LLMProvider
+from app.product_analytics import (
+    Horizon, Measure, OptConstraint, OptMetric, OptResult, RolledBacktest, SensitivityGrid, _measure, optimize,
+    rolled_backtest, sensitivity_grid,
+)
+from app.product_optimizer import MAX_OBJECTIVE, CheckedSpec
 from app.product_diagnosis import (
     MONTE_CARLO_PATHS, BasketSummary, Benchmark, MonteCarloFigures, ProductProfile, WorstOfRisk, basket_summary,
     benchmark, monte_carlo_figures, product_profile, worst_of_risk,
 )
 from app.snapshot import build_snapshot
-from app.suggestions import Suggestion, SuggestionSort, maturity_vol, mean_correlation, rank, suggestion
+from app.terminal_agents import round_floats
+from app.suggestions import (INDEX_CANDIDATES, Suggestion, SuggestionSort, maturity_vol, mean_correlation, rank,
+                             suggestion)
 from app.source_yahoo import download, normalize
 from app.structurer import (
     ARCHETYPE_LABELS, BOUNDS, DEFAULTS, FIELD_LABELS, PER_YEAR, SAMPLE, ProductParams, ProductStats, ProductTerms, _fair, autocall_barriers,
@@ -39,6 +49,9 @@ BUILDER_ARCHETYPES = ("autocall_phoenix", "athena", "barrier_reverse_convertible
                       "capital_protected_note", "shark_fin", "bonus_certificate")
 MEMO_SIZE = 64  # produits calculés gardés en mémoire
 RECENT = 600  # dernières clôtures lues pour la corrélation : 252 rendements quotidiens ou 104 hebdomadaires communs
+DIVIDEND_BOUNDS = (0.0, 15.0)  # dividende saisi, en % par an
+UnderlyingKind = Literal["stock", "index"]
+DividendSource = Literal["yahoo", "constituents", "override", "unknown"]
 
 
 class ProductPriceIn(ApiModel):
@@ -65,7 +78,9 @@ class ProductUnderlyingOut(ApiModel):
     initial_date: date | None = None
     peg: float | None = None
     vol252: float | None = None  # volatilité 1 an (historique), en %
-    dividend_yield: float | None = None  # en % ; 0 sans dividende connu
+    kind: UnderlyingKind = "stock"
+    dividend_yield: float | None = None  # dividende retenu, en % ; 0 s'il est inconnu
+    dividend_source: DividendSource | None = None
     upside_pct: float | None = None
 
 
@@ -149,9 +164,107 @@ class SuggestionsOut(ApiModel):
     suggestions: list[Suggestion]
 
 
+HORIZONS: tuple[Horizon, ...] = (5, 10, 20, "max")
+
+
+class BacktestIn(ProductPriceIn):
+    """Backtest roulé (spec product-backtest) : horizon en années, ou « max » ; vérifié par l'appelant (422 par champ)."""
+    horizon: int | str = 10
+
+
+class BacktestOut(ApiModel):
+    terms: ProductTerms
+    error: str | None = None
+    reference_source: Literal["user", "fair"] | None = None  # coupon saisi, ou mesure au pair
+    result: RolledBacktest | None = None
+    provenance: Provenance | None = None
+
+
+class BacktestCommentary(ApiModel):
+    text: str
+
+
+class BacktestCommentaryOut(ApiModel):
+    available: bool
+    text: str | None = None
+
+
+COMMENTARY_SYSTEM = (
+    "Tu es l'assistant d'un structureur de produits structurés. Tu commentes le backtest roulé d'un produit : un "
+    "investissement de 100 relancé, avec les mêmes termes, à chaque rappel ou échéance, face au panier équipondéré "
+    "détenu. Écris en français, 120 mots au plus, un seul paragraphe, sans titre ni liste. Ne cite que des chiffres "
+    "présents dans les faits fournis, tels quels ; n'en calcule et n'en invente aucun. Relève ce qui compte pour le "
+    "structureur : rendement face au panier, issues des rolls, roll le plus défavorable, période couverte. Aucun "
+    "conseil d'investissement, aucune prévision."
+)
+
+
+async def backtest_commentary(llm: LLMProvider, out: BacktestOut) -> BacktestCommentaryOut:
+    """Commentaire IA des chiffres calculés par le serveur ; indisponible sans clé, sans résultat ou sur échec."""
+    if out.result is None or not llm.configured:
+        return BacktestCommentaryOut(available=False)
+    facts = round_floats(out.model_dump(mode="json", by_alias=True,
+                                        exclude={"result": {"product_curve", "basket_curve"}, "provenance": True}))
+    try:
+        reply = await llm.structured("fast", COMMENTARY_SYSTEM, json.dumps(facts, ensure_ascii=False),
+                                     BacktestCommentary)
+    except Exception:  # le commentaire est accessoire : l'écran reste complet sans lui
+        return BacktestCommentaryOut(available=False)
+    return BacktestCommentaryOut(available=True, text=reply.text.strip())
+
+
+class OptimizeIn(ProductPriceIn):
+    """Optimisation (spec product-optimizer) : l'objectif écrit par le structureur."""
+    objective: str = Field(min_length=1, max_length=MAX_OBJECTIVE)
+
+
+class OptimizeOut(ApiModel):
+    available: bool
+    reason: str | None = None  # agent indisponible : la raison
+    understood: str | None = None
+    unsupported: list[str] = []
+    metric: OptMetric | None = None
+    direction: Literal["max", "min"] | None = None
+    axes: dict[str, list[float]] = {}  # paramètre libre → valeurs essayées
+    constraints: list[OptConstraint] = []
+    error: str | None = None  # refus : objectif invalide ou produit incalculable
+    result: OptResult | None = None
+
+
+# Apport d'une valeur (spec basket-contribution) : la retirer coûte à l'investisseur moins de 2 % de la mesure au pair
+# (coupon ou participation ; au moins le plancher, en points) ou moins de 0,25 point de prix, sans accroître la perte
+# en capital de plus de 1 point : elle n'apporte presque rien.
+NEGLIGIBLE_FAIR = {"coupon": 0.25, "participation": 1.0, "price": 0.25}
+NEGLIGIBLE_SHARE = 0.02
+NEGLIGIBLE_LOSS = 1.0
+
+
+def _fair_value(stats) -> float | None:
+    """Mesure au pair du mécanisme : coupon, participation ou prix juste."""
+    return stats.fair_coupon_pct if stats.fair_coupon_pct is not None else (
+        stats.fair_participation_pct if stats.fair_participation_pct is not None else stats.fair_price_pct)
+
+
+class ContributionRow(ApiModel):
+    ticker: str
+    fair_pct: float | None = None  # mesure au pair du produit sans cette valeur, sur les mêmes tirages
+    loss_probability: float
+    negligible: bool
+
+
+class ContributionOut(ApiModel):
+    error: str | None = None
+    measure: Measure | None = None
+    fair_pct: float | None = None  # produit entier, sur sa simulation de référence
+    loss_probability: float | None = None
+    rows: list[ContributionRow] = []
+
+
 class ReportIn(ProductPriceIn):
-    """Produit du rapport PDF, et nombre de trajectoires de la dernière simulation de Monte Carlo qui le concerne."""
+    """Produit du rapport PDF, nombre de trajectoires de la dernière simulation de Monte Carlo qui le concerne, et
+    horizon du backtest choisi dans son sous-onglet (vérifiés par l'appelant)."""
     paths: int | None = None
+    horizon: int | str = 10
 
 
 class MonteCarloOut(ApiModel):
@@ -177,9 +290,34 @@ def product_config() -> ProductConfigOut:
         defaults={a: {to_camel(k): v for k, v in DEFAULTS[a].items()} for a in BUILDER_ARCHETYPES})
 
 
-def field_errors(params: ProductParams) -> list[FieldError]:
-    """Paramètres hors bornes ou incohérents, nommés (spec product-builder, « Bornes et cohérence des paramètres »)."""
+def normalize_tickers(tickers: list[str]) -> list[str]:
+    return list(dict.fromkeys(t.strip().upper() for t in tickers if t.strip()))
+
+
+def dividend_overrides(params: ProductParams, tickers: list[str]) -> dict[str, float]:
+    """Dividendes saisis des sous-jacents de la requête, tickers normalisés ; les autres sont ignorés."""
+    wanted = set(normalize_tickers(tickers))
+    return {t: v for k, v in (params.dividends or {}).items() if (t := k.strip().upper()) in wanted}
+
+
+def index_dividend(rows: list[ScreenerStock]) -> float | None:
+    """Dividende d'un indice estimé par ses constituants : moyenne pondérée par la capitalisation, un dividende absent
+    comptant pour 0 % ; constituant sans capitalisation écarté ; `None` sans constituant utilisable."""
+    weighted = [(r.market_cap_eur, r.dividend_yield or 0.0) for r in rows if r.market_cap_eur]
+    total = sum(w for w, _ in weighted)
+    return sum(w * d for w, d in weighted) / total if total > 0 else None
+
+
+def field_errors(params: ProductParams, tickers: list[str] | None = None) -> list[FieldError]:
+    """Paramètres hors bornes ou incohérents, nommés (spec product-builder, « Bornes et cohérence des paramètres »).
+    Dividendes saisis : ceux des `tickers` seulement, quand ils sont donnés."""
     errors = []
+    lo, hi = DIVIDEND_BOUNDS
+    overrides = dividend_overrides(params, tickers) if tickers is not None else {
+        k.strip().upper(): v for k, v in (params.dividends or {}).items()}
+    for t, value in overrides.items():
+        if not lo <= value <= hi:
+            errors.append(FieldError(field=f"dividends.{t}", message=f"dividende : de {lo:g} à {hi:g} %"))
     archetype = params.archetype or "autocall_phoenix"
     if archetype not in BUILDER_ARCHETYPES:
         errors.append(FieldError(field="archetype", message="mécanisme : " + ", ".join(
@@ -235,31 +373,40 @@ class ProductService:
 
     # --- Sous-jacents ----------------------------------------------------------------
 
-    def _profile(self, ticker: str) -> ScreenerStock | None:
-        """Ligne d'une valeur hors univers, depuis sa fiche Yahoo (cache 24 h ; périmée, servie si Yahoo échoue)."""
-        key = f"profile:{ticker}"
+    def _profile(self, ticker: str) -> tuple[ScreenerStock, UnderlyingKind] | None:
+        """Ligne et type d'une valeur hors univers, depuis sa fiche Yahoo (cache 24 h ; périmée, servie si Yahoo
+        échoue). Gardés sous `underlying:` : les fiches de l'ancienne clé `profile:` n'avaient pas le type."""
+        key = f"underlying:{ticker}"
         entry = self.data.cache.read_on_demand(key)
+
+        def cached() -> tuple[ScreenerStock, UnderlyingKind]:
+            return ScreenerStock.model_validate(entry.payload["row"]), entry.payload["kind"]
+
         if entry is not None and self.data.clock() - entry.as_of <= FRESH_FOR:
-            return ScreenerStock.model_validate(entry.payload)
+            return cached()
         try:
             payload = self.data._retry(lambda: self.fetch_profile(ticker))
             now = self.data.clock()
             quote = normalize(payload, now)
         except Exception:
-            return ScreenerStock.model_validate(entry.payload) if entry is not None else None
+            return cached() if entry is not None else None
         snap = build_snapshot(Constituent(ticker, quote.name or ticker, ()), quote, now)
+        kind: UnderlyingKind = "index" if (payload.get("info") or {}).get("quoteType") == "INDEX" else "stock"
+        index = app_index(ticker) if kind == "index" else None  # Yahoo : « EURO STOXX 50 I » ; on garde notre libellé
         row = ScreenerStock(
-            ticker=ticker, name=snap.name, market=market_of((payload.get("info") or {}).get("exchangeTimezoneName")),
+            ticker=ticker, name=index.label if index else snap.name, market=market_of((payload.get("info") or {}).get("exchangeTimezoneName")),
             indices=[], sector=snap.sector, currency=snap.currency, recommendation_label=snap.recommendation_label,
             dividend_yield=snap.dividend_yield, recommendation_score=snap.recommendation_score, vol30=snap.vol30,
             vol50=snap.vol50, peg=snap.peg, upside_pct=snap.upside_pct, analyst_count=snap.analyst_count,
             deep_as_of=now)
-        self.data.cache.write_on_demand(key, "profile", row.model_dump(mode="json", by_alias=True), now)
-        return row
+        self.data.cache.write_on_demand(
+            key, "profile", {"row": row.model_dump(mode="json", by_alias=True), "kind": kind}, now)
+        return row, kind
 
-    def _prepare(self, tickers: list[str]) -> tuple[dict[str, ScreenerStock], set[str]]:
-        """Lignes des valeurs hors univers et historiques complets ; rend aussi les valeurs sans données."""
+    def _prepare(self, tickers: list[str]) -> tuple[dict[str, ScreenerStock], dict[str, UnderlyingKind], set[str]]:
+        """Lignes et types des valeurs hors univers, et historiques complets ; rend aussi les valeurs sans données."""
         outside: dict[str, ScreenerStock] = {}
+        kinds: dict[str, UnderlyingKind] = {}
         missing: set[str] = set()
         for t in tickers:
             if self.data.in_universe(t):
@@ -267,25 +414,52 @@ class ProductService:
                     missing.add(t)
                 continue
             with self._outside:
-                row = self._profile(t)
-                ok = row is not None and (self.data.ensure_long_history(t) or self.data.long_series(t) is not None)
-            if row is not None:
-                outside[t] = row
+                found = self._profile(t)
+                ok = found is not None and (self.data.ensure_long_history(t) or self.data.long_series(t) is not None)
+            if found is not None:
+                outside[t], kinds[t] = found
             if not ok:
                 missing.add(t)
-        return outside, missing
+        return outside, kinds, missing
+
+    def _dividends(self, tickers: list[str], rows: dict[str, ScreenerStock], kinds: dict[str, UnderlyingKind],
+                   overrides: dict[str, float]) -> dict[str, tuple[float, DividendSource]]:
+        """Dividende retenu et sa source : saisi, sinon constituants (indice de l'application), sinon Yahoo (action),
+        sinon inconnu (0 %)."""
+        out: dict[str, tuple[float, DividendSource]] = {}
+        for t in tickers:
+            if t in overrides:
+                out[t] = (overrides[t], "override")
+                continue
+            index = app_index(t) if kinds.get(t) == "index" else None
+            estimate = None
+            if index is not None:
+                members = self.data.universe.index_members.get(index.id, [])
+                estimate = index_dividend(list(self.data.stock_rows(members).values()))
+            if estimate is not None:
+                out[t] = (estimate, "constituents")
+            elif kinds.get(t, "stock") == "stock":
+                out[t] = ((rows[t].dividend_yield or 0.0) if t in rows else 0.0, "yahoo")
+            else:
+                out[t] = (0.0, "unknown")
+        return out
 
     # --- Calcul ------------------------------------------------------------------------
 
     def _context(self, request: ProductPriceIn) -> "_Context":
         """Sous-jacents, conditions et données de marché d'un produit, ou la raison qui empêche de le calculer."""
-        tickers = list(dict.fromkeys(t.strip().upper() for t in request.tickers if t.strip()))
+        tickers = normalize_tickers(request.tickers)
         terms, _ = resolve_terms(request.params, max(1, len(tickers)))
         plan = schedule(terms)
         if not tickers:
             return _Context(tickers, terms, plan, [], error="aucun sous-jacent")
-        outside, missing = self._prepare(tickers)
+        outside, kinds, missing = self._prepare(tickers)
         universe_rows = self.data.stock_rows(tickers)
+        dividends = self._dividends(tickers, universe_rows | outside, kinds,
+                                    dividend_overrides(request.params, tickers))
+        # Dividende retenu posé sur des copies des lignes : pricing, Diagnostic et rapport lisent le même chiffre.
+        universe_rows, outside = ({t: r.model_copy(update={"dividend_yield": dividends[t][0]}) for t, r in part.items()}
+                                  for part in (universe_rows, outside))
         rows = universe_rows | outside
         built = self.data.build_basket(tickers, "product", extra_rows=outside, rows=universe_rows)
         analysis = {r.ticker: r for r in built.analysis.rows}
@@ -307,7 +481,9 @@ class ProductService:
                     currency=row.currency if row else None, sector=row.sector if row else None,
                     initial_level=level[0] if level else None, initial_date=level[1] if level else None,
                     peg=row.peg if row else None, vol252=analysis[t].vol252 if t in analysis else None,
-                    dividend_yield=(row.dividend_yield or 0.0) if row else None,
+                    kind=kinds.get(t, "stock"),
+                    dividend_yield=dividends[t][0] if row else None,
+                    dividend_source=dividends[t][1] if row else None,
                     upside_pct=row.upside_pct if row else None))
             return out
 
@@ -373,6 +549,34 @@ class ProductService:
             "fair_participation_pct": result.fair_participation_pct, "fair_price_pct": result.fair_price_pct,
             "no_fair_value": result.no_fair_value, "value_at_coupon_pct": result.value_at_coupon_pct})
 
+    def contribution(self, request: ProductPriceIn) -> ContributionOut:
+        """Le produit recalculé sans chacune de ses valeurs, sur la simulation de référence de chaque panier réduit
+        (celle que le Résultat afficherait après le retrait) ; une valeur dont le retrait ne change presque rien est
+        marquée."""
+        ctx = self._context(request)
+        if ctx.error:
+            return ContributionOut(error=ctx.error)
+        measure = _measure(ctx.terms)
+        whole = self._simulate(ctx)["stats"]
+        fair = _fair_value(whole)
+        out = ContributionOut(measure=measure, fair_pct=fair, loss_probability=whole.loss_probability)
+        if len(ctx.tickers) < 2:
+            return out
+        inputs, rows = ctx.market.inputs, []
+        for i, t in enumerate(ctx.tickers):
+            flows = cashflows(ctx.terms, simulate_paths(ctx.terms, inputs, drop=i), inputs.rate)
+            s = stats(ctx.terms, flows, _fair(flows))
+            value = _fair_value(s)
+            # Ce que le retrait coûte à l'investisseur : du coupon ou de la participation en moins, du prix en plus.
+            cost = None if value is None or fair is None else (value - fair if measure == "price" else fair - value)
+            limit = NEGLIGIBLE_FAIR[measure] if measure == "price" or fair is None \
+                else max(NEGLIGIBLE_FAIR[measure], NEGLIGIBLE_SHARE * fair)
+            rows.append(ContributionRow(
+                ticker=t, fair_pct=value, loss_probability=s.loss_probability,
+                negligible=cost is not None and cost < limit
+                and s.loss_probability <= whole.loss_probability + NEGLIGIBLE_LOSS))
+        return out.model_copy(update={"rows": rows})
+
     def diagnosis(self, request: ProductPriceIn) -> ProductDiagnosisOut:
         """Agrégats du panier, risques du worst-of et indicateurs du produit (spec product-diagnosis)."""
         return self._diagnosis(self._context(request))
@@ -385,7 +589,7 @@ class ProductService:
         analysis = ctx.built.analysis
         u = ctx.underlyings
         basket = basket_summary([r.sector for r in u], [r.dividend_yield for r in u], [r.upside_pct for r in u],
-                                analysis.aggregates, analysis.correlation)
+                                analysis.aggregates, analysis.correlation, [r.kind for r in u])
         worst_of = ctx.terms.basket_mode == "worst_of" and len(ctx.tickers) > 1
         profile = product_profile(basket.mean_vol252, basket.mean_correlation, entry["stats"].loss_probability, worst_of)
         return out.model_copy(update={
@@ -426,30 +630,40 @@ class ProductService:
         """Neuf valeurs de l'univers à ajouter au panier : présélection (corrélation, filtres, tri) sur les 6 mois des
         fiches en cache ; puis, sur l'historique long des valeurs rendues (récupéré s'il manque), leur corrélation sur
         1 an calculée comme le Diagnostic, qui les reclasse, et leur volatilité sur la durée du produit."""
-        tickers = list(dict.fromkeys(t.strip().upper() for t in request.tickers if t.strip()))
+        tickers = normalize_tickers(request.tickers)
         details = self.data.cache.read_all_details()
 
         def series(t: str) -> list[PricePoint]:  # sous-jacent hors univers : son historique long
             found = self.data.long_series(t)
             return details[t].history if t in details else found[1] if found else []
 
-        basket = [log_returns(series(t), "daily") for t in tickers]
-        correlations = {}
-        for t, record in details.items():
-            if self.data.in_universe(t) and t not in tickers:
-                mean = mean_correlation(log_returns(record.history, "daily"), basket)
-                if mean is not None:
-                    correlations[t] = mean
-        rows = self.data.stock_rows(list(correlations), details)
         usd = self.data.cache.read_fx().rates.get("USD")
-        top = rank(list(rows.values()), correlations, request.sort, request.solid, request.large, usd)
+        # Panier fait uniquement d'indices : d'autres grands indices, triés par corrélation, sans filtre de
+        # fondamentaux ni de capitalisation (change suggest-index-underlyings) ; sinon des actions de l'univers.
+        indices = all(not self.data.in_universe(t) and (p := self._profile(t)) is not None and p[1] == "index"
+                      for t in tickers)
+        sort, solid, large = request.sort, request.solid, request.large
+        if indices:
+            sort, solid, large = (sort if sort.startswith("correlation") else "correlation"), False, False
+            top = [ScreenerStock(ticker=t, name=name, market=market, indices=[], currency=currency)
+                   for t, name, currency, market in INDEX_CANDIDATES if t not in tickers]
+        else:
+            basket = [log_returns(series(t), "daily") for t in tickers]
+            correlations = {}
+            for t, record in details.items():
+                if self.data.in_universe(t) and t not in tickers:
+                    mean = mean_correlation(log_returns(record.history, "daily"), basket)
+                    if mean is not None:
+                        correlations[t] = mean
+            rows = self.data.stock_rows(list(correlations), details)
+            top = rank(list(rows.values()), correlations, sort, solid, large, usd)
 
         def recent(t: str) -> list[PricePoint]:  # fin de l'historique complet (2 ans et plus) ; à défaut, la fiche
             entry = self.data.cache.read_on_demand(f"history_long:{t}:{BASKET_PERIOD}")
             return [PricePoint(date=d, close=c) for d, c in entry.payload[-RECENT:]] if entry else series(t)
 
         basket_rows = self.data.stock_rows(tickers, details)
-        markets = [basket_rows[t].market if t in basket_rows else p.market if (p := self._profile(t)) else None
+        markets = [basket_rows[t].market if t in basket_rows else p[0].market if (p := self._profile(t)) else None
                    for t in tickers]
         long_basket = [recent(t) for t in tickers]
         basket_returns = {m: [log_returns(s, m) for s in long_basket] for m in ("daily", "weekly")}
@@ -474,12 +688,72 @@ class ProductService:
             found = dict(zip([r.ticker for r in top], pool.map(measures, top)))
         # Reclassées sur la corrélation sur 1 an ; une valeur sans historique long (Yahoo en échec) est écartée.
         yearly = {t: c for t, (c, _) in found.items() if c is not None}
-        shown = rank(top, yearly, request.sort, request.solid, request.large, usd)
-        return SuggestionsOut(suggestions=[suggestion(r, yearly[r.ticker], found[r.ticker][1]) for r in shown])
+        shown = rank(top, yearly, sort, solid, large, usd)
+        kind = "index" if indices else "stock"
+        return SuggestionsOut(suggestions=[suggestion(r, yearly[r.ticker], found[r.ticker][1], kind) for r in shown])
 
-    def report_parts(self, request: ProductPriceIn, paths: int | None = None) -> "ReportParts":
-        """Chiffres du rapport PDF (spec product-report) : ceux du calcul, du diagnostic et, si `paths` est donné, du
-        Monte Carlo, sur un seul contexte et la même simulation de référence que l'écran."""
+    def index_rows(self) -> tuple[list[ScreenerStock], list[str]]:
+        """Les grands indices (`INDEX_CANDIDATES`) en lignes du Screener, indicateurs de cours calculés comme ceux des
+        actions sur leur historique complet (récupéré un à la fois s'il manque, cache 24 h), dividende estimé par les
+        constituants pour un indice de l'application (spec screener-agent). Rend aussi les indices sans historique."""
+        rows, missing = [], []
+        for ticker, name, currency, region in INDEX_CANDIDATES:
+            found = self.data.long_series(ticker)
+            if found is None or found[2].as_of is None or self.data.clock() - found[2].as_of > FRESH_FOR:
+                self.data.ensure_long_history(ticker)
+                found = self.data.long_series(ticker)
+            closes = [p.close for p in found[1] if p.close > 0] if found else []
+            if len(closes) < 2:
+                missing.append(name)
+                continue
+            last, year = closes[-1], closes[-252:]
+            index = app_index(ticker)
+            members = self.data.universe.index_members.get(index.id, []) if index else []
+            rows.append(ScreenerStock(
+                ticker=ticker, name=name, market=region, indices=[], currency=currency,
+                vol252=realized_vol(closes, 252), perf1m=_perf(closes, PERF_1M), perf3m=_perf(closes, PERF_3M),
+                from_high52w=min(_pct(last, max(year)) or 0.0, 0.0), from_low52w=max(_pct(last, min(year)) or 0.0, 0.0),
+                from_ma200=_pct(last, sum(closes[-200:]) / 200) if len(closes) >= 200 else None,
+                dividend_yield=index_dividend(list(self.data.stock_rows(members).values())) if members else None))
+        return rows, missing
+
+    def optimize(self, request: OptimizeIn, checked: CheckedSpec, base: OptimizeOut) -> OptimizeOut:
+        """Recherche sur la simulation de référence du produit, avec le taux de chaque maturité (spec
+        product-optimizer)."""
+        out = base.model_copy(update={"metric": checked.metric, "direction": checked.direction, "axes": checked.axes,
+                                      "constraints": checked.constraints, "unsupported": checked.unsupported})
+        ctx = self._context(request)
+        if ctx.error:
+            return out.model_copy(update={"error": ctx.error})
+        lo, hi = BOUNDS["maturity_months"]
+        rates = self.data.product_rates(ctx.market.rate.currency, list(range(int(lo), int(hi) + 1)))
+        return out.model_copy(update={"result": optimize(ctx.terms, ctx.market.inputs, rates, checked.axes,
+                                                         checked.metric, checked.direction, checked.constraints)})
+
+    def backtest(self, request: BacktestIn) -> BacktestOut:
+        """Backtest roulé sur l'historique déjà assuré par le calcul du produit ; coupon de référence de la simulation
+        de référence : le coupon saisi, sinon la mesure au pair (spec product-backtest)."""
+        return self._backtest(self._context(request), request.horizon)
+
+    def _backtest(self, ctx: "_Context", horizon: Horizon) -> BacktestOut:
+        out = BacktestOut(terms=ctx.terms, error=ctx.error)
+        if ctx.error:
+            return out
+        result = self._simulate(ctx)["stats"]
+        reference = result.reference_coupon_pct or result.fair_participation_pct or result.fair_price_pct
+        if reference is None:
+            return out.model_copy(update={"error": "aucune valeur au pair : pas de référence à appliquer aux rolls"})
+        found = self.data.product_closes(ctx.built)
+        tested = found if isinstance(found, str) else rolled_backtest(ctx.terms, *found, reference, horizon)
+        if isinstance(tested, str):
+            return out.model_copy(update={"error": tested})
+        source = "user" if ctx.terms.coupon_rate_annual_pct is not None else "fair"
+        return out.model_copy(update={"result": tested, "reference_source": source,
+                                      "provenance": ctx.market.provenance})
+
+    def report_parts(self, request: ProductPriceIn, paths: int | None = None, horizon: Horizon = 10) -> "ReportParts":
+        """Chiffres du rapport PDF (spec product-report) : ceux du calcul, du diagnostic, du backtest roulé et, si
+        `paths` est donné, du Monte Carlo, sur un seul contexte et la même simulation de référence que l'écran."""
         ctx = self._context(request)
         series = {}
         if not ctx.error:
@@ -489,9 +763,11 @@ class ProductService:
         return ReportParts(price=self._price(ctx), diagnosis=self._diagnosis(ctx),
                            monte_carlo=self._monte_carlo(ctx, paths) if paths and not ctx.error else None,
                            generated_at=self.data.clock(), series=series, stocks=ctx.rows,
+                           snapshots={t: s for t, s in self.data.cache.read_all_snapshots().items() if t in series},
                            analysis=ctx.built.analysis if ctx.built and not ctx.error else None,
                            sample=self._simulate(ctx)["sample"] if not ctx.error else [],
-                           benchmark=self._simulate(ctx)["benchmark"] if not ctx.error else None)
+                           benchmark=self._simulate(ctx)["benchmark"] if not ctx.error else None,
+                           backtest=self._backtest(ctx, horizon) if not ctx.error else None)
 
 
 @dataclass
@@ -504,9 +780,11 @@ class ReportParts:
     # (volatilités 30 jours et 1 an, matrice des corrélations).
     series: dict[str, list[PricePoint]] = field(default_factory=dict)
     stocks: dict[str, ScreenerStock] = field(default_factory=dict)
+    snapshots: dict[str, StockSnapshot] = field(default_factory=dict)  # fiches en cache : consensus des analystes
     analysis: BasketAnalysis | None = None
     sample: list[list[float]] = field(default_factory=list)  # trajectoires de la simulation de référence
     benchmark: Benchmark | None = None  # face à des placements simples (spec report-benchmark)
+    backtest: BacktestOut | None = None  # backtest roulé (spec product-backtest)
 
 
 @dataclass

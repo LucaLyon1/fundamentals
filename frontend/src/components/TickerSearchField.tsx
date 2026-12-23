@@ -18,7 +18,7 @@ type Found = { query: string; results: SearchResult[] } | { query: string; error
 
 /**
  * Champ de recherche de valeur (spec ticker-search) : recherche 300 ms après la dernière frappe, liste des actions
- * (nom, ticker, place). Flèches pour parcourir, Entrée pour choisir, Échap pour fermer ; le champ se vide au choix.
+ * et indices (nom, ticker, place ; un indice marqué « Indice »). Flèches pour parcourir, Entrée pour choisir, Échap pour fermer ; le champ se vide au choix.
  */
 export function TickerSearchField({ onPick, disabledReason = null, notice = null, label = 'Ajouter une valeur' }: Props) {
   const listId = useId()
@@ -83,18 +83,20 @@ export function TickerSearchField({ onPick, disabledReason = null, notice = null
         onBlur={() => setOpen(false)}
       />
       {shown && (
-        <ul id={listId} role="listbox" aria-label="Actions trouvées" className="ticker-search-list">
+        <ul id={listId} role="listbox" aria-label="Valeurs trouvées" className="ticker-search-list">
           {'error' in current
             ? <li className="ticker-search-empty micro" role="presentation">Recherche indisponible, réessayez</li>
             : results.length === 0
-              ? <li className="ticker-search-empty micro" role="presentation">Aucune action trouvée</li>
+              ? <li className="ticker-search-empty micro" role="presentation">Aucune valeur trouvée</li>
               : results.map((r, i) => (
                 <li key={r.ticker} id={`${listId}-${i}`} role="option" aria-selected={i === active}
                   className="ticker-search-option"
                   // mousedown : avant le blur du champ, qui fermerait la liste.
                   onMouseDown={(e) => { e.preventDefault(); pick(r) }}
                   onMouseEnter={() => setActive(i)}>
-                  <span className="ticker-search-name">{r.name}</span>
+                  <span className="ticker-search-name">
+                    {r.name}{r.kind === 'index' && <span className="event-tag ticker-search-kind">Indice</span>}
+                  </span>
                   <span className="micro">{r.ticker}{r.exchange ? ` · ${r.exchange}` : ''}</span>
                 </li>
               ))}

@@ -13,6 +13,7 @@ En relisant le rapport PDF avec le structureur (2026-12-18), il a demandé que l
 - Les cases « Analystes » et « Potentiel » des cinq indicateurs en ligne sont retirées : le bloc les remplace. Il reste trois indicateurs : Vol. 30 j, Vol. 1 an et PEG.
 - Une valeur sans couverture affiche « Pas de couverture d'analystes » à la place du bloc ; une donnée manquante s'affiche « — ».
 - La note sous les fiches donne la source et la date du consensus (Yahoo Finance, à la date des données du rapport).
+- **Ajout du 2026-12-23** : la partie « Détails par actif & corrélation » vient juste après la page de garde, avant les paramètres et le diagnostic (« la présentation des sous-jacents doit venir presque en premier »).
 
 ## Hors périmètre
 
@@ -32,7 +33,8 @@ Aucune.
 
 - `product-report` :
   - « Détails par actif » : le bloc de consensus remplace la note des analystes et le potentiel ;
-  - nouvelle exigence « Consensus des analystes du rapport ».
+  - nouvelle exigence « Consensus des analystes du rapport » ;
+  - « Sections du rapport » : les fiches viennent juste après la page de garde. Le delta part de la version de `add-rolled-backtest` (partie Backtest historique).
 
 ## Impact
 

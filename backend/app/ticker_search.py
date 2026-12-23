@@ -29,12 +29,12 @@ class TickerSearch:
         self.attempts, self.backoff, self.sleep, self.clock = attempts, backoff, sleep, clock
 
     def search(self, text: str) -> list[SearchResultOut]:
-        """Au plus 8 actions, dans l'ordre de Yahoo ; liste vide sous 2 caractères, sans appel. Lève
+        """Au plus 8 actions ou indices, dans l'ordre de Yahoo ; liste vide sous 2 caractères, sans appel. Lève
         `SearchUnavailable` si Yahoo échoue et que le cache n'a rien pour ce texte."""
         query = normalize_query(text)
         if len(query) < MIN_QUERY:
             return []
-        key = f"search:{query}"
+        key = f"search:v2:{query}"  # v2 : indices et type ; une entrée de l'ancienne clé n'est pas relue
         entry = self.cache.read_on_demand(key)
         if entry is not None and self.clock() - entry.as_of <= FRESH_FOR:
             found = entry.payload

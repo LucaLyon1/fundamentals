@@ -15,7 +15,7 @@ L'onglet global « Structuration » SHALL porter, sous son en-tête d'écran (`a
 
 #### Scenario: Une seule navigation horizontale
 - **WHEN** le sous-onglet Diagnostic est affiché
-- **THEN** l'écran montre la barre latérale et, sous l'en-tête « Structuration », une seule rangée de navigation : Produit, Diagnostic, Monte Carlo, Comparaison
+- **THEN** l'écran montre la barre latérale et, sous l'en-tête « Structuration », une seule rangée de navigation : Produit, Diagnostic, Monte Carlo, Backtest, Comparaison
 
 #### Scenario: Sous-onglet inconnu
 - **WHEN** l'utilisateur ouvre `/structuration/inconnu`
@@ -37,11 +37,15 @@ Le sous-onglet Produit SHALL proposer un champ de recherche de valeur (`ticker-s
 - **THEN** le champ de recherche est inactif et indique la limite de dix sous-jacents
 
 ### Requirement: Ligne d'un sous-jacent
-Chaque sous-jacent SHALL afficher son nom, son ticker, sa place, sa devise, son secteur, sa dernière clôture (le niveau initial du produit), son PEG avec le cran de couleur du tableau des valeurs, sa volatilité 1 an, son rendement du dividende et son potentiel d'après les analystes. Une donnée inconnue s'affiche « — », un dividende absent 0 %.
+Chaque sous-jacent SHALL afficher son nom, son ticker, sa place, sa devise, son secteur, sa dernière clôture (le niveau initial du produit), son PEG avec le cran de couleur du tableau des valeurs, sa volatilité 1 an, son dividende retenu avec sa source, et son potentiel d'après les analystes. Une donnée inconnue s'affiche « — ». Un indice affiche « Indice » à la place du secteur, et « — » pour le PEG et le potentiel.
 
 #### Scenario: Valeur de l'univers
 - **WHEN** l'utilisateur ajoute AAPL, présente dans le S&P 100
 - **THEN** sa ligne affiche les données de sa ligne du Screener, sans nouvelle récupération de fiche, et la volatilité 1 an calculée sur les 252 dernières séances de l'historique complet qui sert au pricing
+
+#### Scenario: Ligne d'un indice
+- **WHEN** l'utilisateur ajoute ^GSPC
+- **THEN** sa ligne affiche « S&P 500 », « Indice » à la place du secteur, sa devise USD, sa dernière clôture, sa volatilité 1 an, et « — » pour le PEG et le potentiel
 
 ### Requirement: Sous-jacent hors univers
 Une valeur absente des indices de l'application SHALL être acceptée : le backend récupère auprès de Yahoo sa fiche et son historique complet de clôtures, une valeur à la fois, et les garde en cache 24 h. Pendant la récupération, sa ligne est en chargement. Si la récupération échoue, la ligne le dit et le produit n'est pas calculé.
@@ -115,7 +119,7 @@ La dégressivité SHALL se saisir en points de pourcentage, de 0 à 10, avec sa 
 - **THEN** l'échéancier montre une barrière de rappel de 100 % aux mois 3 à 12, 95 % aux mois 15 à 24 et 90 % aux mois 27 à 33, puis l'échéance au mois 36
 
 ### Requirement: Bornes et cohérence des paramètres
-Une valeur hors de ses bornes SHALL être signalée sous son champ, et le produit n'est pas recalculé tant qu'elle n'est pas corrigée. Il en va de même pour une maturité qui n'est pas un multiple de la période d'observation, une barrière de coupon au-dessus de la barrière de rappel, ou un cap sous le bonus. Les bornes sont celles de `product-structurer`, plus : cap de 50 à 200 %, bonus de 100 à 200 %, barrière désactivante de 101 à 200 %, rebate de 0 à 30 %.
+Une valeur hors de ses bornes SHALL être signalée sous son champ, et le produit n'est pas recalculé tant qu'elle n'est pas corrigée. Il en va de même pour une maturité qui n'est pas un multiple de la période d'observation, une barrière de coupon au-dessus de la barrière de rappel, ou un cap sous le bonus. Les bornes sont celles de `product-structurer`, plus : cap de 50 à 200 %, bonus de 100 à 200 %, barrière désactivante de 101 à 200 %, rebate de 0 à 30 %, dividende saisi de 0 à 15 %.
 
 #### Scenario: Maturité incompatible
 - **WHEN** l'utilisateur saisit 20 mois avec des observations semestrielles
@@ -132,6 +136,10 @@ Une valeur hors de ses bornes SHALL être signalée sous son champ, et le produi
 #### Scenario: Maturité libre sans fréquence
 - **WHEN** l'utilisateur saisit 20 mois pour un discount
 - **THEN** la maturité est acceptée, le discount n'ayant pas de période d'observation
+
+#### Scenario: Dividende saisi trop haut
+- **WHEN** l'utilisateur saisit un dividende de 20 % pour un sous-jacent
+- **THEN** la cellule indique « dividende : de 0 à 15 % », et le dernier résultat reste affiché comme périmé
 
 ### Requirement: Calcul du produit
 Le produit SHALL être recalculé après chaque modification valide, une fois la saisie arrêtée depuis 400 ms. Le résultat affiche la mesure au pair du mécanisme (`product-mechanisms`) et le taux sans risque retenu, puis l'échéancier. Pendant le calcul, l'ancien résultat est atténué. La mesure se lit selon le mécanisme :
@@ -178,7 +186,7 @@ Quand le produit ne peut être calculé, le résultat SHALL en donner la raison 
 - **THEN** le résultat le dit, sans afficher de coupon
 
 ### Requirement: Endpoint de calcul d'un produit
-`POST /api/products/price` SHALL recevoir les tickers dans l'ordre et les paramètres du produit, et rendre les données des sous-jacents, les paramètres retenus, la mesure au pair (coupon, participation ou prix juste), la valeur au coupon saisi, le taux et l'échéancier, avec leur `provenance`. Des paramètres invalides donnent une erreur 422 qui nomme les champs en cause.
+`POST /api/products/price` SHALL recevoir les tickers dans l'ordre et les paramètres du produit, dividendes saisis compris, et rendre les données des sous-jacents (type, dividende retenu et sa source), les paramètres retenus, la mesure au pair (coupon, participation ou prix juste), la valeur au coupon saisi, le taux et l'échéancier, avec leur `provenance`. Des paramètres invalides donnent une erreur 422 qui nomme les champs en cause.
 
 #### Scenario: Même produit, même résultat
 - **WHEN** le même produit est demandé deux fois sur le même cache
@@ -192,12 +200,20 @@ Quand le produit ne peut être calculé, le résultat SHALL en donner la raison 
 - **WHEN** la requête demande un mécanisme qui n'est pas l'un des sept du formulaire
 - **THEN** la réponse est une erreur 422 qui nomme le mécanisme
 
+#### Scenario: Dividende saisi hors bornes
+- **WHEN** la requête saisit un dividende de 20 % pour ^STOXX50E
+- **THEN** la réponse est une erreur 422 qui nomme le dividende de ^STOXX50E et ses bornes, de 0 à 15 %
+
 ### Requirement: Produit conservé
-Le produit en cours (sous-jacents et paramètres) SHALL être conservé au changement d'onglet et au rechargement de la page, dans le navigateur. Un bouton « Nouveau produit » revient aux valeurs par défaut, sans sous-jacent.
+Le produit en cours (sous-jacents, dividendes saisis et paramètres) SHALL être conservé au changement d'onglet et au rechargement de la page, dans le navigateur. Un bouton « Nouveau produit » revient aux valeurs par défaut, sans sous-jacent.
 
 #### Scenario: Rechargement
 - **WHEN** l'utilisateur a composé un Phoenix sur ASML.AS, SAP.DE et MC.PA puis recharge la page
 - **THEN** le sous-onglet Produit affiche les mêmes sous-jacents et paramètres, et le produit est recalculé
+
+#### Scenario: Dividende saisi gardé
+- **WHEN** l'utilisateur a saisi 5 % pour ^STOXX50E puis recharge la page
+- **THEN** la ligne de ^STOXX50E affiche toujours 5 % marqué « Saisi »
 
 ### Requirement: Avertissement du produit
 Le résultat SHALL porter, en Texte 3, la mention de simulation indicative de `product-structurer` : chiffres simulés sur paramètres historiques, ni cotation d'émetteur ni conseil, hors marge de structuration, volatilité implicite, coûts de financement et ajustement quanto.
@@ -205,3 +221,54 @@ Le résultat SHALL porter, en Texte 3, la mention de simulation indicative de `p
 #### Scenario: Mention présente
 - **WHEN** un coupon au pair est affiché
 - **THEN** la mention de simulation indicative est visible sous le résultat
+
+### Requirement: Indice comme sous-jacent
+Un indice trouvé par la recherche (`ticker-search`) SHALL s'ajouter aux sous-jacents comme une action, seul ou mêlé à des actions, dans la limite de dix. Il suit le chemin d'un sous-jacent hors univers : sa fiche et son historique complet de clôtures sont récupérés auprès de Yahoo et gardés 24 h. Son niveau initial est sa dernière clôture.
+
+#### Scenario: Phoenix sur l'Euro Stoxx 50
+- **WHEN** l'utilisateur ajoute ^STOXX50E seul
+- **THEN** sa ligne est en chargement, puis affiche « EURO STOXX 50 », sa dernière clôture et sa volatilité 1 an, et le produit est calculé sur l'indice seul
+
+#### Scenario: Panier mêlant indice et action
+- **WHEN** l'utilisateur compose un worst-of sur ^STOXX50E et ASML.AS
+- **THEN** le produit est calculé avec la corrélation entre l'indice et l'action, comme pour deux actions
+
+### Requirement: Dividende retenu d'un sous-jacent
+Chaque sous-jacent SHALL avoir un dividende retenu et sa source : « Saisi » s'il a été saisi ; sinon, pour un indice de l'application, « Constituants » ; sinon, pour une action, « Yahoo », un dividende absent valant 0 % ; sinon, pour un autre indice, 0 % « Inconnu ». La ligne affiche le dividende retenu et sa source.
+
+#### Scenario: Indice de l'application
+- **WHEN** l'utilisateur ajoute ^STOXX50E et que les constituants de l'Euro Stoxx 50 sont en cache
+- **THEN** son dividende est la moyenne des rendements du dividende des constituants, pondérée par leur capitalisation, marquée « Constituants »
+
+#### Scenario: Autre indice
+- **WHEN** l'utilisateur ajoute ^FCHI
+- **THEN** sa ligne affiche un dividende de 0 % marqué « Inconnu », et le résultat dit « Dividende de ^FCHI inconnu : 0 % retenu, saisissez-le »
+
+### Requirement: Estimation du dividende par les constituants
+Le dividende estimé d'un indice de l'application (S&P 100 `^OEX`, Nasdaq 100 `^NDX`, Euro Stoxx 50 `^STOXX50E`, FTSE 100 `^FTSE`, Nikkei 225 `^N225`) SHALL être la moyenne des rendements du dividende de ses constituants en cache, pondérée par leur capitalisation. Un constituant sans dividende compte pour 0 % ; un constituant sans capitalisation est écarté. Sans aucun constituant utilisable, le dividende est « Inconnu ».
+
+#### Scenario: Constituant sans capitalisation
+- **WHEN** un constituant du FTSE 100 n'a pas de capitalisation en cache
+- **THEN** il est écarté de la moyenne du dividende de ^FTSE, et les autres constituants gardent leur poids relatif
+
+### Requirement: Dividende saisi
+La cellule du dividende de chaque sous-jacent, indice ou action, SHALL permettre de saisir un dividende annuel en %, de 0 à 15 %. Le dividende saisi remplace l'estimation dans le calcul, le Diagnostic, la sensibilité, le Monte Carlo, la Comparaison et le rapport. Vider le champ revient à l'estimation. Retirer le sous-jacent oublie son dividende saisi.
+
+#### Scenario: Décrément saisi
+- **WHEN** l'utilisateur saisit 5 % pour ^STOXX50E
+- **THEN** la ligne affiche 5 % marqué « Saisi », et le produit est recalculé avec un dividende de 5 % pour l'indice
+
+#### Scenario: Indice dividendes réinvestis
+- **WHEN** l'utilisateur saisit 0 % pour ^GDAXI
+- **THEN** la ligne affiche 0 % marqué « Saisi », et le résultat ne signale plus de dividende inconnu
+
+#### Scenario: Retour à l'estimation
+- **WHEN** l'utilisateur vide le dividende saisi de ^STOXX50E
+- **THEN** la ligne revient à l'estimation marquée « Constituants », et le produit est recalculé
+
+### Requirement: Dividende saisi d'un ticker absent
+Un dividende saisi pour un ticker absent des sous-jacents de la requête SHALL être ignoré, sans erreur.
+
+#### Scenario: Ticker retiré
+- **WHEN** la requête porte sur ASML.AS seule avec un dividende saisi pour ^STOXX50E
+- **THEN** le produit est calculé sur ASML.AS avec son dividende Yahoo, sans erreur 422

@@ -12,6 +12,7 @@ class Index:
     label: str
     csv: str
     currency: str  # devise de cotation de référence (majoritaire)
+    yahoo: str  # ticker Yahoo de l'indice, sous-jacent d'un produit (spec product-builder)
 
 
 @dataclass(frozen=True)
@@ -23,15 +24,15 @@ class Market:
 
 MARKETS: tuple[Market, ...] = (
     Market("us", "États-Unis", (
-        Index("sp100", "S&P 100", "sp100.csv", "USD"),
-        Index("nasdaq100", "Nasdaq 100", "nasdaq100.csv", "USD"),
+        Index("sp100", "S&P 100", "sp100.csv", "USD", "^OEX"),
+        Index("nasdaq100", "Nasdaq 100", "nasdaq100.csv", "USD", "^NDX"),
     )),
     Market("europe", "Europe", (
-        Index("eurostoxx50", "Euro Stoxx 50", "eurostoxx50.csv", "EUR"),
-        Index("ftse100", "FTSE 100", "ftse100.csv", "GBp"),
+        Index("eurostoxx50", "Euro Stoxx 50", "eurostoxx50.csv", "EUR", "^STOXX50E"),
+        Index("ftse100", "FTSE 100", "ftse100.csv", "GBp", "^FTSE"),
     )),
     Market("asia", "Asie", (
-        Index("nikkei225", "Nikkei 225", "nikkei225.csv", "JPY"),
+        Index("nikkei225", "Nikkei 225", "nikkei225.csv", "JPY", "^N225"),
     )),
 )
 
@@ -47,6 +48,11 @@ class Constituent:
 class Universe:
     index_members: dict[str, list[str]]  # indice -> tickers, dans l'ordre du CSV
     market_members: dict[str, dict[str, Constituent]]  # marché -> ticker -> constituant (dédoublonné)
+
+
+def app_index(yahoo: str) -> Index | None:
+    """Indice de l'application dont le ticker Yahoo est donné (« ^STOXX50E »)."""
+    return next((i for m in MARKETS for i in m.indices if i.yahoo == yahoo), None)
 
 
 def find_market(market_id: str) -> Market | None:

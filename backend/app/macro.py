@@ -87,7 +87,7 @@ class EconomyDef:
     id: str
     label: str
     group: str
-    zone: Literal["us", "ea"]
+    zone: Literal["us", "ea", "intl"]
     fred_ids: tuple[str, ...]
     frequency: EconomyFrequency
     transform: EconomyTransform
@@ -120,6 +120,31 @@ ECONOMY_SERIES = (
     EconomyDef("us-m2", "M2 sur 1 an", "liquidity", "us", ("M2SL",), "monthly", "yoy", "percent"),
     EconomyDef("us-nfci", "Conditions financières (NFCI)", "liquidity", "us", ("NFCI",), "weekly", "level", "index"),
 )
+
+
+# Taux sans risque des devises sans taux de l'onglet Macro (spec product-structurer, « Taux sans risque par devise ») :
+# séries mensuelles de l'OCDE sur FRED, récupérées avec les indicateurs, jamais affichées dans l'onglet Macro.
+# GBP et INR : taux au jour le jour (la série à 3 mois du Royaume-Uni s'arrête en janvier 2026, l'Inde n'en a pas).
+def _rate(currency: str, place: str, fred_id: str, overnight: bool = False) -> EconomyDef:
+    tenor = "Taux au jour le jour" if overnight else "Taux interbancaire 3 mois"
+    return EconomyDef(f"rate-{currency.lower()}", f"{tenor} {place}", "rates", "intl", (fred_id,), "monthly", "level",
+                      "percent")
+
+
+RATE_SERIES = (
+    _rate("JPY", "du Japon", "IR3TIB01JPM156N"),
+    _rate("KRW", "de la Corée", "IR3TIB01KRM156N"),
+    _rate("GBP", "du Royaume-Uni", "IRSTCI01GBM156N", overnight=True),
+    _rate("CHF", "de la Suisse", "IR3TIB01CHM156N"),
+    _rate("CAD", "du Canada", "IR3TIB01CAM156N"),
+    _rate("AUD", "de l'Australie", "IR3TIB01AUM156N"),
+    _rate("CNY", "de la Chine", "IR3TIB01CNM156N"),
+    _rate("INR", "de l'Inde", "IRSTCI01INM156N", overnight=True),
+    _rate("SEK", "de la Suède", "IR3TIB01SEM156N"),
+    _rate("NOK", "de la Norvège", "IR3TIB01NOM156N"),
+    _rate("DKK", "du Danemark", "IR3TIB01DKM156N"),
+)
+SHORT_MONTHS = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
 
 
 @dataclass(frozen=True)

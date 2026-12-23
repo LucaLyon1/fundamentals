@@ -31,7 +31,7 @@ const only = (f: NumericField, read: (s: ProductState) => string) =>
 const seen = (s: ProductState) => (s.draft.barrierObservation === 'american' ? 'continue' : 'à maturité')
 
 /** Paramètres comparés, lus dans le brouillon de chaque produit (texte affiché, comparé à celui de A). Une ligne sans
- * objet pour tous les produits comparés est omise. */
+ * objet pour tous les produits comparés est omise (`shownParameters`) ; le Monte Carlo reprend les mêmes lignes. */
 const PARAMETERS: [string, (s: ProductState) => string][] = [
   ['Sous-jacents', (s) => s.underlyings.map((u) => u.ticker).join(', ') || ABSENT],
   ['Mécanisme', (s) => BUILDER_LABELS[s.draft.archetype]],
@@ -49,6 +49,9 @@ const PARAMETERS: [string, (s: ProductState) => string][] = [
   ['Cap', only('capPct', (s) => pct(s.draft.values.capPct))],
   ['Coupon saisi', only('couponRateAnnualPct', (s) => (s.draft.values.couponRateAnnualPct.trim() ? pct(s.draft.values.couponRateAnnualPct) : 'au pair'))],
 ]
+
+export const shownParameters = (states: ProductState[]) =>
+  PARAMETERS.filter(([, read]) => states.some((s) => read(s) !== ABSENT))
 
 const value = (v: number | null | undefined, decimals: number) => formatPercent(v, decimals) ?? ABSENT
 /** Résultats de la simulation de référence (spec product-diagnosis). */
@@ -124,7 +127,7 @@ export function ProductComparison({ config, state, variants, onRemove, onResume 
             </tr>
           </thead>
           <tbody>
-            {PARAMETERS.filter(([, read]) => columns.some((c) => read(c.state) !== ABSENT)).map(([label, read]) => (
+            {shownParameters(columns.map((c) => c.state)).map(([label, read]) => (
               <tr key={label}>
                 <th scope="row">{label}</th>
                 {columns.map((c) => {

@@ -423,6 +423,49 @@ export function fetchScreener(query: ScreenerQuery, signal?: AbortSignal): Promi
   return postJson<ScreenerResult>('/api/screener', query, signal)
 }
 
+/** Agent du Screener (spec screener-agent) : critères vérifiés pour des actions, ou indices retenus. */
+export interface ScreenerAgentResult {
+  available: boolean
+  reason: string | null
+  universe: 'stocks' | 'indices' | null
+  understood: string | null
+  unsupported: string[]
+  query: Pick<ScreenerQuery, 'match' | 'criteria' | 'sort' | 'order'> | null
+  indices: ScreenerStock[] | null
+  indexTotal: number
+  indexMissing: string[]
+}
+
+export async function askScreenerAgent(text: string, signal?: AbortSignal): Promise<ScreenerAgentResult> {
+  const out = await postJson<ScreenerAgentResult>('/api/screener/agent', { text }, signal)
+  // Borne absente : null côté serveur, absente côté constructeur (« 0 » sinon).
+  const criteria = out.query?.criteria.map((c) => (c.kind === 'range'
+    ? { kind: c.kind, metric: c.metric, ...(c.min != null && { min: c.min }), ...(c.max != null && { max: c.max }) } : c))
+  return out.query && criteria ? { ...out, query: { ...out.query, criteria } } : out
+}
+
+// --- Panier thématique (spec theme-basket) --------------------------------------
+
+export interface ThemePick {
+  ticker: string
+  name: string
+  sector: string | null
+  currency: string | null
+  marketCapEur: number | null
+  reason: string
+}
+
+export interface ThemeResult {
+  available: boolean
+  reason: string | null
+  understood: string | null
+  picks: ThemePick[]
+}
+
+export function fetchTheme(text: string, signal?: AbortSignal): Promise<ThemeResult> {
+  return postJson<ThemeResult>('/api/products/theme', { text }, signal)
+}
+
 // --- Macro (spec macro-dashboard) ----------------------------------------------
 
 export interface MacroPoint {
@@ -523,6 +566,19 @@ export function fetchMacro(signal?: AbortSignal): Promise<Macro> {
   return getJson<Macro>('/api/macro', signal)
 }
 
+/** Vue macro composée par l'IA (spec macro-composer) : identifiants de cartes, dans l'ordre de lecture. */
+export interface MacroViewResult {
+  available: boolean
+  reason: string | null
+  understood: string | null
+  cards: string[]
+  unsupported: string[]
+}
+
+export function composeMacroView(text: string, signal?: AbortSignal): Promise<MacroViewResult> {
+  return postJson<MacroViewResult>('/api/macro/view', { text }, signal)
+}
+
 // --- Structuration (specs ticker-search, product-builder) --------------------------
 
 /** Action trouvée par la recherche de valeurs auprès de Yahoo Finance. */
@@ -531,10 +587,12 @@ export interface SearchResult {
   name: string
   /** Place de cotation, telle que Yahoo l'affiche (« Paris », « NASDAQ »). */
   exchange: string | null
+  /** Action ou indice (spec ticker-search). */
+  kind: 'stock' | 'index'
   inUniverse: boolean
 }
 
-/** Au plus 8 actions ; liste vide sous 2 caractères. `ApiError` de statut 503 si Yahoo ne répond pas. */
+/** Au plus 8 actions ou indices ; liste vide sous 2 caractères. `ApiError` de statut 503 si Yahoo ne répond pas. */
 export function searchTickers(q: string, signal?: AbortSignal): Promise<SearchResult[]> {
   return getJson<SearchResult[]>(`/api/search?${new URLSearchParams({ q })}`, signal)
 }
@@ -565,6 +623,8 @@ export interface ProductParams {
   bonusLevelPct?: number
   knockOutBarrierPct?: number
   rebatePct?: number
+  /** Dividende saisi par sous-jacent (ticker → % par an), à la place de l'estimation. */
+  dividends?: Record<string, number>
 }
 
 /** Bornes et défauts du moteur, servis par l'API : le formulaire n'en garde pas de copie. */
@@ -590,9 +650,16 @@ export interface ProductUnderlying {
   peg: number | null
   /** Volatilité 1 an (historique), en %. */
   vol252: number | null
+  /** Action ou indice (spec product-builder). */
+  kind: 'stock' | 'index'
+  /** Dividende retenu, en % ; 0 s'il est inconnu. */
   dividendYield: number | null
+  dividendSource: DividendSource | null
   upsidePct: number | null
 }
+
+/** Origine du dividende retenu : Yahoo (action), constituants (indice de l'application), saisi, ou inconnu (0 %). */
+export type DividendSource = 'yahoo' | 'constituents' | 'override' | 'unknown'
 
 export interface ScheduleRow {
   index: number
@@ -651,6 +718,20 @@ export function priceProduct(tickers: string[], params: ProductParams, signal?: 
   return postJson<ProductPrice>('/api/products/price', { tickers, params }, signal)
 }
 
+/** Apport de chaque valeur (spec basket-contribution) : le produit sans elle, sur les mêmes tirages. */
+export interface ContributionResult {
+  error: string | null
+  measure: 'coupon' | 'participation' | 'price' | null
+  fairPct: number | null
+  lossProbability: number | null
+  rows: { ticker: string; fairPct: number | null; lossProbability: number; negligible: boolean }[]
+}
+
+export function productContribution(tickers: string[], params: ProductParams,
+  signal?: AbortSignal): Promise<ContributionResult> {
+  return postJson<ContributionResult>('/api/products/contribution', { tickers, params }, signal)
+}
+
 // --- Diagnostic et Monte Carlo du produit (specs product-diagnosis, product-monte-carlo) ---------
 
 /** Moyennes équipondérées du panier ; un dividende absent compte pour 0 %, un potentiel inconnu est écarté. */
@@ -665,7 +746,9 @@ export interface BasketSummary {
   meanUpsidePct: number | null
   /** Nombre de valeurs de la moyenne du potentiel. */
   upsideCount: number
+  /** Secteurs distincts ; un indice n'en a pas. */
   sectors: string[]
+  indexCount: number
 }
 
 export interface AssetRisk {
@@ -784,6 +867,8 @@ export interface Suggestion {
   volPct: number | null
   peg: number | null
   upsidePct: number | null
+  /** Indice pour un panier fait uniquement d'indices (change suggest-index-underlyings), action sinon. */
+  kind: 'stock' | 'index'
 }
 
 export function fetchSuggestions(tickers: string[], maturityMonths: number, sort: SuggestionSort, solid: boolean,
@@ -794,6 +879,126 @@ export function fetchSuggestions(tickers: string[], maturityMonths: number, sort
 export function runMonteCarlo(tickers: string[], params: ProductParams, paths: MonteCarloPaths,
   signal?: AbortSignal): Promise<MonteCarloResult> {
   return postJson<MonteCarloResult>('/api/products/monte-carlo', { tickers, params, paths }, signal)
+}
+
+/** Backtest roulé (spec product-backtest) : un investissement relancé, mêmes termes, à chaque rappel ou échéance. */
+export const BACKTEST_HORIZONS = [5, 10, 20, 'max'] as const
+export type BacktestHorizon = (typeof BACKTEST_HORIZONS)[number]
+export type RollOutcome = 'called' | 'matured' | 'loss' | 'running'
+
+export interface Roll {
+  launch: string
+  outcome: RollOutcome
+  observation: number | null
+  end: string | null
+  lifeYears: number | null
+  totalPct: number | null
+  value: number | null
+  basketLevelPct: number | null
+}
+
+export interface BacktestSide {
+  finalValue: number
+  annualReturnPct: number
+  maxDrawdownPct: number
+}
+
+/** Crise marquée sur le backtest : bornée à la fenêtre, avec les rolls en vie pendant la crise. */
+export interface BacktestCrisis {
+  name: string
+  start: string
+  end: string
+  basketChangePct: number
+  rolls: number
+  losses: number
+  worstTotalPct: number | null
+  /** Du début de la crise à la fin du dernier roll touché ; `null` si un roll touché court encore. */
+  productThroughPct: number | null
+  basketThroughPct: number | null
+}
+
+export interface RolledBacktest {
+  referencePct: number
+  measure: 'coupon' | 'participation' | 'price'
+  start: string
+  end: string
+  historyStart: string | null
+  product: BacktestSide
+  basket: BacktestSide
+  rollsDone: number
+  called: number
+  matured: number
+  losses: number
+  worstLaunch: string
+  worstTotalPct: number
+  averageLifeYears: number
+  crisisRolls: number
+  crisisLosses: number
+  crises: BacktestCrisis[]
+  productCurve: { date: string; value: number }[]
+  basketCurve: { date: string; value: number }[]
+  rolls: Roll[]
+}
+
+export interface BacktestResponse {
+  terms: ProductTerms
+  error: string | null
+  referenceSource: 'user' | 'fair' | null
+  result: RolledBacktest | null
+  provenance: Provenance | null
+}
+
+export function runBacktest(tickers: string[], params: ProductParams, horizon: BacktestHorizon,
+  signal?: AbortSignal): Promise<BacktestResponse> {
+  return postJson<BacktestResponse>('/api/products/backtest', { tickers, params, horizon }, signal)
+}
+
+export function backtestCommentary(tickers: string[], params: ProductParams, horizon: BacktestHorizon,
+  signal?: AbortSignal): Promise<{ available: boolean; text: string | null }> {
+  return postJson('/api/products/backtest/commentary', { tickers, params, horizon }, signal)
+}
+
+/** Optimiseur (spec product-optimizer) : objectif en une phrase, recherche sur grille du pricer. */
+export type OptMetric = 'fair' | 'loss_probability' | 'early_recall_probability' | 'expected_life_years'
+
+export interface OptConstraint {
+  metric: OptMetric
+  op: 'min' | 'max'
+  value: number
+}
+
+export interface OptPoint {
+  params: Partial<Record<ProductAxis, number>>
+  fairPct: number | null
+  lossProbability: number
+  earlyRecallProbability: number | null
+  expectedLifeYears: number
+  violation: number
+}
+
+export interface OptimizeResponse {
+  available: boolean
+  reason: string | null
+  understood: string | null
+  unsupported: string[]
+  metric: OptMetric | null
+  direction: 'max' | 'min' | null
+  axes: Partial<Record<ProductAxis, number[]>>
+  constraints: OptConstraint[]
+  error: string | null
+  result: {
+    current: OptPoint
+    best: OptPoint
+    met: boolean
+    alternatives: OptPoint[]
+    tried: number
+    feasible: number
+  } | null
+}
+
+export function optimizeProduct(tickers: string[], params: ProductParams, objective: string,
+  signal?: AbortSignal): Promise<OptimizeResponse> {
+  return postJson<OptimizeResponse>('/api/products/optimize', { tickers, params, objective }, signal)
 }
 
 /** Rapport PDF du produit (spec product-report) : le fichier et son nom, donné par le serveur. */
@@ -813,12 +1018,12 @@ function reportError(detail: unknown, status: number): string {
 }
 
 export async function fetchProductReport(tickers: string[], params: ProductParams, paths: number | null,
-  signal?: AbortSignal): Promise<ProductReportFile> {
+  horizon: BacktestHorizon = 10, signal?: AbortSignal): Promise<ProductReportFile> {
   let response: Response
   try {
     response = await fetch('/api/products/report', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tickers, params, ...(paths != null ? { paths } : {}) }), signal,
+      body: JSON.stringify({ tickers, params, ...(paths != null ? { paths } : {}), horizon }), signal,
     })
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e

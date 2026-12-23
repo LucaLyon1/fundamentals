@@ -1516,7 +1516,6 @@ th.sorted .sort-button {
   min-height: 560px;
 }
 
-.macro-board > :first-child { grid-column: span 2; }
 
 .macro-curve { overflow: auto; }
 
@@ -1591,6 +1590,10 @@ th.sorted .sort-button {
 .sparkline-level-labels .level-median { color: var(--text-2); }
 .tile-position { margin: 0; color: var(--text-2); }
 .tile-curve-empty { flex: 1 1 0; }
+/* Échelle de temps sous la courbe d'un indicateur de valorisation ; la gouttière des seuils est laissée libre. */
+.tile-axis { position: relative; height: 14px; margin: -4px 0 0; color: var(--text-3); }
+.tile-axis.has-gutter { margin-right: 84px; }
+.tile-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 
 /* Pied : la variation sur 1 an, et la date d'une série périmée. */
 .tile-foot {
@@ -2072,7 +2075,14 @@ th.sorted .sort-button {
 /* Passerelles vers le Terminal depuis les autres onglets. */
 .stock-quote .news-terminal-btn { align-self: center; }
 .screener-head .news-terminal-btn { align-self: center; }
-.macro-actions { display: flex; justify-content: flex-end; margin: 0 0 var(--gutter); }
+.macro-actions { display: flex; align-items: center; gap: 8px; margin: 0 0 var(--gutter); }
+.macro-actions .news-terminal-btn { margin-left: auto; }
+.macro-modes { display: flex; gap: 4px; }
+.macro-composer { margin: 0 0 var(--gutter); }
+.macro-board.is-custom { grid-template-rows: none; grid-auto-rows: minmax(260px, auto); height: auto; min-height: 0; }
+.macro-card { position: relative; display: flex; min-width: 0; }
+.macro-card > * { flex: 1; }
+.macro-card-remove { position: absolute; top: 8px; right: 8px; flex: none; }
 
 .term-page {
   display: flex;
@@ -2833,10 +2843,33 @@ th.sorted .sort-button {
 .product-suggestions-note { margin: 8px 0 0; color: var(--text-3); }
 .product-suggestion-error { color: var(--down); }
 .product-suggestions-more { margin-top: 8px; }
+.theme-basket {
+  margin-top: var(--section-gap);
+  padding: 12px var(--gutter);
+  border: 1px dashed var(--rule-strong);
+  border-radius: 4px;
+}
+.theme-basket .group-title { margin: 0 0 8px; }
+.theme-understood { margin: 8px 0; }
+.theme-basket .product-suggestion-add { width: 1%; padding-left: 0; white-space: nowrap; }
+.theme-reason { color: var(--text-2); }
 
 /* Champ de recherche de valeur et sa liste de résultats. */
 .ticker-search { position: relative; width: 360px; margin-bottom: var(--gutter); }
 .ticker-search-input { width: 100%; margin-right: 0; }
+/* Agent du Screener (spec screener-agent) : champ pleine largeur au-dessus du constructeur, retour en micro. */
+/* Apport des valeurs (spec basket-contribution) : sous la table des sous-jacents, liseré ambre, une ligne par valeur. */
+.contribution-note { margin: 12px 0 0; padding: 8px 12px; border-left: 2px solid var(--amber); }
+.contribution-note p { margin: 0; font-size: var(--fs-cell); color: var(--text-2); }
+.contribution-note p + p { margin-top: 6px; }
+.contribution-note strong { color: var(--text-1); }
+.contribution-note .filter-trigger { margin-left: 8px; }
+.screener-agent { margin: 0 0 16px; }
+.screener-agent-form { display: flex; gap: 8px; align-items: center; }
+.screener-agent-input { flex: 1; width: auto; margin-right: 0; }
+.screener-agent-feedback p { margin: 8px 0 0; }
+.screener-agent-label { font-weight: 600; color: var(--text-2); }
+.screener-agent-indices { margin-top: 12px; }
 .ticker-search-input:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .ticker-search-list {
@@ -2864,6 +2897,7 @@ th.sorted .sort-button {
 
 .ticker-search-option[aria-selected='true'] { background: var(--hover); }
 .ticker-search-name { color: var(--text-1); font-size: var(--fs-cell); font-weight: 550; }
+.ticker-search-kind { margin-left: 8px; padding: 1px 6px; vertical-align: 1px; }
 .ticker-search-empty { padding: 8px 12px; }
 .ticker-search-notice { margin: 6px 0 0; color: var(--amber); }
 
@@ -2919,6 +2953,11 @@ th.sorted .sort-button {
 .product-sensitivity .product-disclaimer { margin: 0; }
 .product-control { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .product-input { width: 88px; text-align: right; }
+/* Dividende retenu dans le tableau des sous-jacents : champ compact, source en micro dessous. */
+.product-dividend-input { width: 64px; height: 28px; text-align: right; }
+.product-dividend-input::placeholder { color: var(--text-3); }
+.product-dividend-source { margin: 2px 0 0; color: var(--text-3); }
+.product-dividend-alert { margin: 0 0 12px; color: var(--amber); }
 .product-select { width: auto; min-width: 150px; }
 /* Quatre mécanismes de Rendement : les boutons passent à la ligne plutôt que de déborder du panneau. */
 .product-field .horizon { flex-wrap: wrap; }
@@ -2972,7 +3011,8 @@ th.sorted .sort-button {
 .product-monte-carlo,
 .product-mc-result { display: flex; flex-direction: column; gap: var(--section-gap); transition: opacity 150ms; }
 .product-diagnosis.is-stale,
-.product-mc-result.is-stale { opacity: 0.5; }
+/* Monte Carlo périmé : tout est atténué sauf les paramètres simulés, qui disent ce qui a changé. */
+.product-mc-result.is-stale :is(h2, .mc-cards, .product-source, .product-chart-grid, .product-disclaimer) { opacity: 0.5; }
 .product-redirect { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .product-redirect .empty { margin: 0; }
 .product-redirect-link { color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; }
@@ -3024,6 +3064,22 @@ th.sorted .sort-button {
 @media (max-width: 1200px) {
   .diag-cards.mc-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+/* Monte Carlo : cartes (8/12) et paramètres simulés (4/12), une seule colonne sous 1 100 px. */
+.mc-figures { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: var(--section-gap); align-items: start;
+  margin: 0 0 var(--gutter); }
+.mc-figures .diag-cards.mc-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+@media (max-width: 1100px) {
+  .mc-figures { grid-template-columns: minmax(0, 1fr); }
+}
+.mc-params .group-title { margin: 0 0 8px; }
+.mc-params dl { display: grid; gap: 4px; margin: 0; }
+.mc-params dl > div { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr); gap: 8px; padding-left: 8px;
+  font-size: var(--fs-cell); }
+.mc-params dt { color: var(--text-2); }
+.mc-params dd { margin: 0; color: var(--text-1); }
+.mc-params .is-changed { box-shadow: inset 2px 0 0 var(--text-1); }
+.mc-params .is-changed dd { font-weight: 600; }
+.mc-param-now { display: block; color: var(--amber); font-weight: 400; }
 .diag-card {
   display: flex;
   flex-direction: column;
@@ -3156,6 +3212,19 @@ th.sorted .sort-button {
 .product-chart .path-line.is-recalled { stroke: var(--up); }
 .product-chart .path-line.is-protected { stroke: var(--amber); }
 .product-chart .path-line.is-loss { stroke: var(--down); }
+/* Backtest roulé : produit en paliers (couleur des séries), panier détenu en ligne fine et discrète. */
+.product-chart .value-product { fill: none; stroke: var(--schedule-recall); stroke-width: 2; }
+.product-chart .value-basket { fill: none; stroke: var(--text-3); stroke-width: 1; }
+.product-chart .value-end { stroke: var(--panel); stroke-width: 1.5; }
+.legend-line { display: inline-block; width: 14px; height: 0; align-self: center; border-top: 2px solid var(--schedule-recall); }
+.legend-line.value-basket { border-top: 1px solid var(--text-3); }
+.backtest-rolls .term-dot { display: inline-block; vertical-align: middle; }
+.product-chart .crisis-band rect { fill: var(--amber); fill-opacity: 0.1; }
+.product-chart .crisis-band text { fill: var(--text-3); font-size: 10px; }
+.legend-band { display: inline-block; width: 12px; height: 10px; align-self: center; background: var(--amber); opacity: 0.25; }
+.backtest-crises .is-loss { color: var(--down); }
+.backtest-commentary-text { margin: 0 0 6px; max-width: 72ch; line-height: 1.55; }
+.product-mc-result.is-stale :is(.product-chart-card, .backtest-commentary, .backtest-rolls) { opacity: 0.5; }
 .product-chart .barrier { fill: none; stroke-width: 1.5; }
 .product-chart .barrier-call { stroke: var(--text-1); }
 .product-chart .barrier-coupon { stroke: var(--text-2); stroke-dasharray: 5 4; }
@@ -3169,3 +3238,13 @@ th.sorted .sort-button {
   .product-diagnosis,
   .product-mc-result { transition: none; }
 }
+
+/* Optimiseur (spec product-optimizer) : objectif sur plusieurs lignes, proposition en « avant → après ». */
+.optimizer-form { display: flex; flex-direction: column; gap: 8px; }
+.optimizer-label { font-weight: 600; color: var(--text-2); }
+.optimizer-input { width: 100%; height: auto; margin-right: 0; padding: 8px 12px; resize: vertical; font: inherit; line-height: 1.4; }
+.optimizer-changes { margin: 0 0 12px; padding-left: 18px; }
+.optimizer-metrics tr.is-target th, .optimizer-metrics tr.is-target td { font-weight: 600; }
+.optimizer-constraints { margin: 8px 0 0; padding-left: 18px; }
+.optimizer-unmet { color: var(--amber); }
+.optimizer-apply { margin: 12px 0; }

@@ -1,7 +1,7 @@
 import { vi } from 'vitest'
 import type {
   Criterion, MetricId, ScreenerQuery, ScreenerResult, ScreenerStock, UniverseStatus,
-  IndexStocks, IndexSummary, Market, MonteCarloResult, ProductConfig, ProductDiagnosis, ProductPrice, ProductUnderlying,
+  BacktestResponse, IndexStocks, IndexSummary, Market, MonteCarloResult, ProductConfig, ProductDiagnosis, ProductPrice, ProductUnderlying,
   RecommendationLabel, Sector, SectorStats, SortKey, Stock, StockPageData,
 } from './api'
 import type { ProductStats } from './terminalTypes'
@@ -246,7 +246,8 @@ export const PRODUCT_CONFIG: ProductConfig = {
 export function productUnderlying(ticker: string, overrides: Partial<ProductUnderlying> = {}): ProductUnderlying {
   return {
     ticker, name: `${ticker} SA`, market: 'europe', inUniverse: true, status: 'ok', currency: 'EUR',
-    sector: 'Technology', initialLevel: 100, initialDate: '2026-12-10', peg: 1.2, vol252: 28.4, dividendYield: 1.5,
+    sector: 'Technology', initialLevel: 100, initialDate: '2026-12-10', peg: 1.2, vol252: 28.4, kind: 'stock',
+    dividendYield: 1.5, dividendSource: 'yahoo',
     upsidePct: 12, ...overrides,
   }
 }
@@ -304,7 +305,7 @@ export function productDiagnosis(tickers: string[], overrides: Partial<ProductDi
     },
     basket: {
       count: tickers.length, meanVol252: 31.2, meanCorrelation: tickers.length > 1 ? 0.48 : null,
-      correlationMethod: 'daily', correlationWindow: '1 an', meanDividendYield: 1.5, meanUpsidePct: 12.5,
+      correlationMethod: 'daily', correlationWindow: '1 an', meanDividendYield: 1.5, meanUpsidePct: 12.5, indexCount: 0,
       upsideCount: Math.min(tickers.length, 2), sectors: tickers.length > 2 ? ['Technology', 'Consumer Cyclical'] : ['Technology'],
     },
     riskWorstOf: tickers.length > 1 ? {
@@ -332,6 +333,42 @@ export function monteCarloResult(tickers: string[], paths = 20000, overrides: Pa
       sample: [[95, 102], [90, 85, 99, 101], [80, 70, 65, 60, 58, 55, 52, 50, 49, 47, 45, 44]],
     },
     provenance: price.provenance,
+    ...overrides,
+  }
+}
+
+/** Backtest roulé (spec product-backtest) : deux rolls terminés (un rappel, une échéance avec perte), un en cours. */
+export function backtestResult(tickers: string[], overrides: Partial<BacktestResponse> = {}): BacktestResponse {
+  return {
+    terms: productPrice(tickers).terms, error: null, referenceSource: 'fair', provenance: null,
+    result: {
+      referencePct: 9.4, measure: 'coupon', start: '2016-12-23', end: '2022-12-23', historyStart: null,
+      product: { finalValue: 81.2, annualReturnPct: -3.41, maxDrawdownPct: -27.3 },
+      basket: { finalValue: 112.5, annualReturnPct: 1.98, maxDrawdownPct: -38.6 },
+      rollsDone: 2, called: 1, matured: 0, losses: 1, worstLaunch: '2019-12-23', worstTotalPct: 73.8,
+      averageLifeYears: 2, crisisRolls: 1, crisisLosses: 1,
+      crises: [
+        { name: 'Covid-19', start: '2020-02-19', end: '2020-03-23', basketChangePct: -33.9, rolls: 1, losses: 1,
+          worstTotalPct: 73.8, productThroughPct: -25.8, basketThroughPct: -6.3 },
+        { name: 'Inflation et hausse des taux', start: '2022-01-03', end: '2022-10-12', basketChangePct: -18.2, rolls: 2,
+          losses: 1, worstTotalPct: 73.8, productThroughPct: null, basketThroughPct: null },
+      ],
+      productCurve: [
+        { date: '2016-12-23', value: 100 }, { date: '2017-12-26', value: 109.4 },
+        { date: '2020-12-23', value: 109.4 }, { date: '2022-12-23', value: 81.2 },
+      ],
+      basketCurve: [
+        { date: '2016-12-23', value: 100 }, { date: '2019-06-24', value: 120 }, { date: '2022-12-23', value: 112.5 },
+      ],
+      rolls: [
+        { launch: '2016-12-23', outcome: 'called', observation: 1, end: '2017-12-26', lifeYears: 1, totalPct: 109.4,
+          value: 109.4, basketLevelPct: null },
+        { launch: '2017-12-26', outcome: 'loss', observation: null, end: '2022-12-23', lifeYears: 3, totalPct: 73.8,
+          value: 81.2, basketLevelPct: null },
+        { launch: '2022-12-23', outcome: 'running', observation: null, end: null, lifeYears: null, totalPct: null,
+          value: null, basketLevelPct: 96.4 },
+      ],
+    },
     ...overrides,
   }
 }

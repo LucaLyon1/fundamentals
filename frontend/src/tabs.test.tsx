@@ -90,7 +90,7 @@ describe('onglets de l’écran d’un indice', () => {
     const content = document.querySelector('.app-main')!
     const navs = within(content as HTMLElement).getAllByRole('navigation')
     expect(navs.map((n) => n.getAttribute('aria-label'))).toEqual(['Étapes de la structuration'])
-    expect(within(navs[0]).getAllByRole('link').map((l) => l.textContent)).toEqual(['Produit', 'Diagnostic', 'Monte Carlo', 'Comparaison'])
+    expect(within(navs[0]).getAllByRole('link').map((l) => l.textContent)).toEqual(['Produit', 'Optimisation', 'Diagnostic', 'Monte Carlo', 'Backtest', 'Comparaison'])
     expect(header.compareDocumentPosition(navs[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 

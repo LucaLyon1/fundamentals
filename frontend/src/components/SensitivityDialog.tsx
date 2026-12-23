@@ -6,14 +6,14 @@ import { ABSENT, formatNumber, formatPercent } from '../format'
 import { measureOf, PRODUCT_DISCLAIMER } from '../product'
 
 /** Libellés des axes ; chaque mécanisme n'en propose que les siens. */
-const AXIS_LABELS: Record<SensitivityColumn, string> = {
+export const AXIS_LABELS: Record<SensitivityColumn, string> = {
   protection_barrier_pct: 'Barrière de protection', coupon_barrier_pct: 'Barrière de coupon',
   autocall_barrier_pct: 'Barrière de rappel', autocall_step_down_pct: 'Dégressivité', maturity_months: 'Maturité',
   capital_protection_floor_pct: 'Plancher', knock_out_barrier_pct: 'Barrière désactivante', rebate_pct: 'Rebate',
   bonus_level_pct: 'Bonus', cap_pct: 'Cap', vol: 'Volatilité',
 }
 /** Mesure au pair d'une case, en clair (spec product-sensitivity, « Cases de la matrice »). */
-const MEASURE_WORDS = {
+export const MEASURE_WORDS = {
   coupon: { name: 'coupon au pair', unit: ' par an', none: 'aucun coupon positif ne ramène au pair' },
   participation: { name: 'participation au pair', unit: '', none: 'aucune participation positive ne ramène au pair' },
   price: { name: 'prix juste', unit: '', none: 'prix indisponible' },
@@ -23,7 +23,7 @@ const MAX_TINT = 28 // même plafond que la grille du Terminal
 
 const pct = (v: number | null, decimals = 2) => formatPercent(v, decimals) ?? ABSENT
 const signed = (v: number) => (v === 0 ? '0' : `${v > 0 ? '+' : '−'}${formatNumber(Math.abs(v), 0)} pts`)
-function heading(axis: SensitivityColumn, v: number): string {
+export function heading(axis: SensitivityColumn, v: number): string {
   if (axis === 'vol') return signed(v)
   if (axis === 'maturity_months') return v % 12 ? `${v} mois` : `${v / 12} an${v >= 24 ? 's' : ''}`
   if (axis === 'autocall_step_down_pct') return `${formatNumber(v, Number.isInteger(v) ? 0 : 1)} pts`

@@ -74,7 +74,7 @@ describe('routeur', () => {
     expect(parseRoute('/structuration/diagnostic')).toEqual({ name: 'structuring', sub: 'diagnosis' })
     expect(parseRoute('/structuration/monte-carlo/')).toEqual({ name: 'structuring', sub: 'monte-carlo' })
     expect(parseRoute('/structuration/comparaison')).toEqual({ name: 'structuring', sub: 'comparison' })
-    expect(STRUCTURING_TABS.map((t) => t.label)).toEqual(['Produit', 'Diagnostic', 'Monte Carlo', 'Comparaison'])
+    expect(STRUCTURING_TABS.map((t) => t.label)).toEqual(['Produit', 'Optimisation', 'Diagnostic', 'Monte Carlo', 'Backtest', 'Comparaison'])
     expect(isIndexTab({ name: 'structuring', sub: 'product' })).toBe(false)
     expect(TABS.at(-1)).toMatchObject({ route: 'structuring', path: '/structuration', label: 'Structuration' })
   })

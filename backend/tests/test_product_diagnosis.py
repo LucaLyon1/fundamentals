@@ -56,6 +56,15 @@ def test_une_seule_valeur():
     assert out.mean_upside_pct is None
 
 
+
+def test_panier_avec_un_indice():
+    # Scénario « Panier avec un indice » : l'indice ne compte pas dans les secteurs.
+    corr = CorrelationMatrix(tickers=["^STOXX50E", "ASML.AS"], matrix=[[1.0, 0.7], [0.7, 1.0]], method="daily",
+                             window="1 an", observations=250)
+    out = basket_summary([None, "Technology"], [3.1, 0.6], [None, 12.0], aggregates(0.7), corr, ["index", "stock"])
+    assert (out.sectors, out.index_count) == (["Technology"], 1)
+    assert out.mean_dividend_yield == pytest.approx(1.85) and (out.mean_upside_pct, out.upside_count) == (12.0, 1)
+
 # --- Risques du worst-of ---------------------------------------------------------------------
 
 def test_probabilites_d_etre_la_moins_performante():

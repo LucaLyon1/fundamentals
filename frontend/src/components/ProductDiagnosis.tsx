@@ -4,7 +4,9 @@ import type {
 } from '../api'
 import { pegTone, RISK_TONES, upsideTone, VOLATILITY_RISK_BANDS, volatilityRiskTone } from '../colorScale'
 import { ABSENT, formatDate, formatNumber, formatPercent } from '../format'
-import { formatLife, maturityTerms, measureOf, PRODUCT_DISCLAIMER, productGate, type ProductState } from '../product'
+import {
+  DIVIDEND_SOURCE_LABELS, formatLife, maturityTerms, measureOf, PRODUCT_DISCLAIMER, productGate, type ProductState,
+} from '../product'
 import type { ProductStats } from '../terminalTypes'
 import { useProductDiagnosis } from '../useProduct'
 import { Link } from './Link'
@@ -235,6 +237,12 @@ function BasketSection({ basket, underlyings, factors, finding }: {
   basket: BasketSummary; underlyings: ProductUnderlying[]; factors: FactorTones; finding: string | null
 }) {
   const n = basket.sectors.length
+  const indices = basket.indexCount
+  // Un indice ne compte pas dans les secteurs ; un panier d'indices seuls ne dit que leur nombre.
+  const composition = [
+    ...(n > 0 || indices === 0 ? [`${n} secteur${n > 1 ? 's' : ''}${n > 0 ? ` : ${basket.sectors.join(', ')}` : ''}`] : []),
+    ...(indices > 0 ? [`${indices} indice${indices > 1 ? 's' : ''}`] : []),
+  ].join(' · ')
   return (
     <section className="panel" aria-labelledby="diagnosis-basket">
       <h2 className="section-title" id="diagnosis-basket">Panier</h2>
@@ -248,9 +256,7 @@ function BasketSection({ basket, underlyings, factors, finding }: {
           className={upsideTone(basket.meanUpsidePct) ? `tone-${upsideTone(basket.meanUpsidePct)}` : ''}
           note={basket.upsideCount < basket.count ? `sur ${basket.upsideCount} valeur${basket.upsideCount > 1 ? 's' : ''}` : undefined} /></Card>
       </div>
-      <p className="product-sectors">
-        {n} secteur{n > 1 ? 's' : ''}{n > 0 ? ` : ${basket.sectors.join(', ')}` : ''}
-      </p>
+      <p className="product-sectors">{composition}</p>
       <div className="term-table-wrap">
         <table className="term-table product-table">
           <thead>
@@ -267,11 +273,18 @@ function BasketSection({ basket, underlyings, factors, finding }: {
             {underlyings.map((u) => (
               <tr key={u.ticker}>
                 <Company u={u} />
-                <td className="product-sector">{text(u.sector)}</td>
+                <td className="product-sector">{u.kind === 'index' ? 'Indice' : text(u.sector)}</td>
                 <td className={tone(volatilityRiskTone(u.vol252))}>{text(formatPercent(u.vol252, 1))}</td>
-                <td className={tone(pegTone(u.peg))}>{text(formatNumber(u.peg, 1))}</td>
-                <td className="num">{text(formatPercent(u.dividendYield ?? 0, 1))}</td>
-                <td className={tone(upsideTone(u.upsidePct))}>{text(formatPercent(u.upsidePct, 1, true))}</td>
+                <td className={u.kind === 'index' ? 'num' : tone(pegTone(u.peg))}>
+                  {u.kind === 'index' ? text(null) : text(formatNumber(u.peg, 1))}
+                </td>
+                <td className="num">
+                  {text(formatPercent(u.dividendYield ?? 0, 1))}
+                  {u.dividendSource && <p className="micro product-dividend-source">{DIVIDEND_SOURCE_LABELS[u.dividendSource]}</p>}
+                </td>
+                <td className={u.kind === 'index' ? 'num' : tone(upsideTone(u.upsidePct))}>
+                  {u.kind === 'index' ? text(null) : text(formatPercent(u.upsidePct, 1, true))}
+                </td>
               </tr>
             ))}
           </tbody>

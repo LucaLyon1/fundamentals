@@ -12,7 +12,8 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
 from app.product_service import ReportParts
-from app.report_charts import PATH_OUTCOMES, histogram_svg, path_outcome, paths_svg, payoff_svg, schedule_svg
+from app.report_charts import (PATH_OUTCOMES, backtest_svg, histogram_svg, path_outcome, paths_svg, payoff_svg,
+                               schedule_svg)
 from app.structurer import (
     ARCHETYPE_LABELS, FIELD_LABELS, MEASURES, final_autocall_level, observation_months, payoff, term_value,
 )
@@ -179,8 +180,11 @@ def warnings(parts: ReportParts, data_date: date | None) -> list[tuple[str, str]
     ]
 
 
+DIVIDEND_SOURCES = {"yahoo": "Yahoo", "constituents": "constituants", "override": "saisi", "unknown": "inconnu"}
+
+
 def _characteristics(parts: ReportParts) -> list[tuple[str, str]]:
-    """Tous les paramètres du produit, en clair, puis le coupon de référence."""
+    """Tous les paramètres du produit, en clair, les dividendes saisis ou inconnus, puis le coupon de référence."""
     terms, price = parts.price.terms, parts.price
     rows = [("Mécanisme", ARCHETYPE_LABELS[terms.archetype])]
     for name in TERM_FIELDS:
@@ -190,6 +194,8 @@ def _characteristics(parts: ReportParts) -> list[tuple[str, str]]:
         label = "barrière du bonus" if name == "protection_barrier_pct" and terms.archetype == "bonus_certificate" \
             else FIELD_LABELS[name]
         rows.append((label.capitalize(), term_value(name, value)))
+    rows += [(f"Dividende retenu · {u.ticker}", f"{pct(u.dividend_yield, 2)} ({DIVIDEND_SOURCES[u.dividend_source]})")
+             for u in parts.price.underlyings if u.dividend_source in ("override", "unknown")]
     measure = MEASURES[terms.archetype]
     if measure == "participation":
         return rows + [("Participation au pair", "aucune" if price.fair_participation_pct is None
@@ -274,21 +280,39 @@ def _average(closes: list[float], window: int) -> dict | None:
     return {"window": window, "value": value, "below": closes[-1] < value}
 
 
+def consensus(snap, last: float | None) -> dict | None:
+    """Consensus des analystes d'une action (spec product-report) ; None sans note, ni votes, ni objectif."""
+    score = snap.recommendation_score if snap else None
+    b = snap.recommendation_breakdown if snap else None
+    target = snap.target_price if snap else None
+    if score is None and b is None and target is None:
+        return None
+    votes = []
+    if b is not None:
+        counts = (("Achat", b.strong_buy + b.buy, "good"), ("Conserver", b.hold, "neutral"),
+                  ("Vente", b.sell + b.strong_sell, "bad"))
+        total = sum(n for _, n, _ in counts)
+        votes = [{"label": label, "n": n, "share": n / total * 100, "tone": tone}
+                 for label, n, tone in counts if n] if total else []
+    upside = (target / last - 1) * 100 if target and last else None
+    return {"opinion": analyst(score), "score": score, "count": snap.analyst_count, "votes": votes,
+            "target": target, "upside": upside, "upside_tone": upside_tone(upside)}
+
+
 def asset_details(parts: ReportParts) -> list[dict]:
     """Fiche de chaque sous-jacent, dans l'ordre du panier."""
     rows = {r.ticker: r for r in parts.analysis.rows} if parts.analysis else {}
     out = []
     for u in parts.price.underlyings:
         closes = [p.close for p in parts.series.get(u.ticker, [])]
-        row, stock = rows.get(u.ticker), parts.stocks.get(u.ticker)
+        row = rows.get(u.ticker)
         vol30 = row.vol30 if row else None
         out.append({
             "u": u, "range52": _range(closes, RANGE_52W), "range4": _range(closes, RANGE_4W),
             "averages": [a for a in (_average(closes, 20), _average(closes, 50)) if a is not None],
             "vol30": vol30, "vol30_tone": vol_tone(vol30), "vol252_tone": vol_tone(u.vol252),
-            "peg_tone": peg_tone(u.peg), "upside_tone": upside_tone(u.upside_pct),
-            "analyst_score": stock.recommendation_score if stock else None,
-            "analyst": analyst(stock.recommendation_score if stock else None),
+            "peg_tone": peg_tone(u.peg),
+            "consensus": consensus(parts.snapshots.get(u.ticker), u.initial_level) if u.kind != "index" else None,
         })
     return out
 
@@ -377,7 +401,9 @@ def basket_cards(parts: ReportParts) -> list[dict]:
         {"label": "Potentiel moyen", "value": pct(basket.mean_upside_pct, 1, True), "tone": upside_tone(basket.mean_upside_pct),
          "note": upside_note},
         peg_card([u.peg for u in parts.price.underlyings]),
-        {"label": "Secteurs", "value": str(len(basket.sectors)), "tone": None, "note": ", ".join(basket.sectors) or "inconnus"},
+        {"label": "Secteurs", "value": str(len(basket.sectors)), "tone": None, "note": " · ".join(
+            [", ".join(basket.sectors)] * bool(basket.sectors)
+            + [f"{basket.index_count} indice{'s' if basket.index_count > 1 else ''}"] * bool(basket.index_count)) or "inconnus"},
     ]
 
 
@@ -613,6 +639,22 @@ def _barriers(parts: ReportParts) -> list[tuple[str, float]]:
     return [(label, value) for label, value in out if value is not None]
 
 
+def backtest_view(parts: ReportParts) -> dict | None:
+    """Backtest roulé du rapport : chiffres et courbe de l'écran, ou la raison d'un refus."""
+    out = parts.backtest
+    if out is None:
+        return None
+    if out.result is None:
+        return {"error": out.error}
+    r = out.result
+    source = "saisi" if out.reference_source == "user" else "au pair"
+    reference = {"price": f"prix payé à chaque roll : {pct(r.reference_pct, 2)} du nominal (prix juste)",
+                 "participation": f"participation appliquée : {pct(r.reference_pct, 2)} ({source})",
+                 "coupon": f"coupon appliqué : {pct(r.reference_pct, 2)} par an ({source})"}[r.measure]
+    return {"r": r, "reference": reference,
+            "chart": Markup(backtest_svg(r.product_curve, r.basket_curve, r.rolls, r.crises))}
+
+
 def report_html(parts: ReportParts) -> str:
     """Page HTML du rapport ; `parts` doit décrire un produit calculable."""
     diagnosis, stats = parts.diagnosis, parts.diagnosis.stats
@@ -632,7 +674,7 @@ def report_html(parts: ReportParts) -> str:
         tickers=[u.ticker for u in parts.price.underlyings], measures=measures,
         score=risk_score(diagnosis.profile) if diagnosis.profile else None,
         alerts=alerts(diagnosis.profile, terms.basket_mode == "worst_of", stress),
-        recall_reading=recall_reading,
+        recall_reading=recall_reading, dividend_sources=DIVIDEND_SOURCES,
         characteristics=_characteristics(parts), underlyings=parts.price.underlyings, markets=MARKETS,
         assets=asset_details(parts), correlation=correlation_pairs(parts),
         basket=diagnosis.basket, method=METHODS[diagnosis.basket.correlation_method],
@@ -647,7 +689,7 @@ def report_html(parts: ReportParts) -> str:
         outcomes=path_outcomes(parts), sample_size=len(parts.sample),
         benchmark=benchmark_rows(parts),
         worst_of=terms.basket_mode == "worst_of" and len(parts.price.underlyings) > 1,
-        mc=mc if mc is not None and mc.stats is not None else None,
+        mc=mc if mc is not None and mc.stats is not None else None, backtest=backtest_view(parts),
         histogram_chart=Markup(histogram_svg(mc.figures.histogram)) if mc is not None and mc.figures else None,
         warnings=warnings(parts, data_date))
 

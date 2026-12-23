@@ -2,8 +2,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { freeLetter, loadVariants, saveVariants, VARIANTS_KEY, type Variant } from './product'
 import {
-  defaultDraft, draftErrors, EMPTY_VALUES, familyOf, loadProduct, STORAGE_KEY, switchArchetype, toParams, type ProductDraft,
-  type ProductState,
+  defaultDraft, dividendError, draftErrors, EMPTY_VALUES, familyOf, loadProduct, productRequest, STORAGE_KEY,
+  switchArchetype, toParams, type ProductDraft, type ProductState,
 } from './product'
 import { PRODUCT_CONFIG } from './test-utils'
 
@@ -97,5 +97,44 @@ describe('mécanismes et familles (spec product-mechanisms)', () => {
     expect(loaded.draft.values.protectionBarrierPct).toBe('60')
     expect(loaded.draft.values.capPct).toBe('')
     expect(draftErrors(loaded.draft, PRODUCT_CONFIG)).toEqual({})
+  })
+})
+
+describe('dividende saisi (spec product-builder)', () => {
+  const withIndex = (dividendPct?: string): ProductState => {
+    const s = state('60')
+    return { ...s, underlyings: [{ ticker: '^STOXX50E', name: 'EURO STOXX 50', exchange: 'Zurich', kind: 'index', dividendPct },
+      ...s.underlyings] }
+  }
+  const params = (s: ProductState) => JSON.parse(productRequest(s, PRODUCT_CONFIG)!).params
+
+  it('une saisie de 5 % entre dans la requête ; vide, l\'estimation reste', () => {
+    // Scénarios « Décrément saisi » et « Retour à l'estimation ».
+    expect(params(withIndex('5')).dividends).toEqual({ '^STOXX50E': 5 })
+    expect(params(withIndex('0')).dividends).toEqual({ '^STOXX50E': 0 })
+    expect(params(withIndex('')).dividends).toBeUndefined()
+    expect(params(withIndex()).dividends).toBeUndefined()
+  })
+
+  it('20 % : requête nulle et erreur « dividende : de 0 à 15 % »', () => {
+    // Scénario « Dividende saisi trop haut ».
+    expect(productRequest(withIndex('20'), PRODUCT_CONFIG)).toBeNull()
+    expect(dividendError('20')).toBe('dividende : de 0 à 15 %')
+    expect(dividendError('abc')).toBe('Nombre attendu')
+    expect(dividendError('2,5')).toBeNull()
+  })
+
+  it('un sous-jacent retiré emporte son dividende saisi', () => {
+    const s = withIndex('5')
+    const removed = { ...s, underlyings: s.underlyings.filter((u) => u.ticker !== '^STOXX50E') }
+    expect(params(removed).dividends).toBeUndefined()
+  })
+
+  it('produit stocké sans type ni dividende : relu ; avec un dividende saisi : gardé', () => {
+    // Scénario « Dividende saisi gardé ».
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state('60')))
+    expect(loadProduct()!.underlyings[0]).toEqual({ ticker: 'ASML.AS', name: 'ASML', exchange: 'Amsterdam' })
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(withIndex('5')))
+    expect(loadProduct()!.underlyings[0]).toMatchObject({ kind: 'index', dividendPct: '5' })
   })
 })

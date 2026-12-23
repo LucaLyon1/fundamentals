@@ -8,9 +8,10 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
-from app.ai_clients import AISettings, AnthropicLLMClient, load_env, system_one_client
+from app.ai_clients import AISettings, AnthropicLLMClient, LLMProvider, load_env, system_one_client
 
 # Avant tout module qui lit l'environnement : `backend/.env` (clés IA, modèles).
 load_env()
@@ -22,6 +23,7 @@ from app.macro import (
     ECONOMY_GROUPS, ECONOMY_SERIES, MARKET_GROUPS, MARKET_SERIES, VALUATION_GROUPS, VALUATION_SERIES, identity_economy,
     identity_market, identity_valuation,
 )
+from app.macro_view import MacroViewIn, MacroViewOut, compose as compose_macro_view
 from app.markets import MARKETS, Index, Universe, find_market, load_universe
 from app.models import (
     IndexCalendarOut, IndexOut, IndexSectorsOut, IndexStocksOut, MarketNewsItemOut, MarketNewsOut, MarketOut,
@@ -31,21 +33,26 @@ from app.models import (
 from app.basket_data import BasketData
 from app.news import NewsFetcher
 from app.product_diagnosis import MONTE_CARLO_PATHS
+from app.product_optimizer import check as check_objective, translate as translate_objective
 from app.product_service import (
-    FieldError, MonteCarloIn, MonteCarloOut, ProductConfigOut, ProductDiagnosisOut, ProductPriceIn, ProductPriceOut,
+    HORIZONS, BacktestCommentaryOut, BacktestIn, BacktestOut, ContributionOut, FieldError, OptimizeIn, OptimizeOut, backtest_commentary,
+    normalize_tickers, MonteCarloIn, MonteCarloOut, ProductConfigOut, ProductDiagnosisOut, ProductPriceIn, ProductPriceOut,
     SENSITIVITY_PARAMS, ProductService, ReportIn, SensitivityIn, SensitivityOut, SuggestionsIn, SuggestionsOut, field_errors,
     product_config,
 )
 from app import product_report
-from app.structurer import ARCHETYPE_LABELS, FIELD_LABELS
+from app.structurer import ARCHETYPE_LABELS, FIELD_LABELS, resolve_terms
 from app.revisions import month_score_change_pct, vote_changes
 from app.refresh import MacroRefresher, MarketNewsRefresher, Refresher, UniverseRefresher, utcnow
 from app.screener import screen, screener_rows, sort_rows
+from app.screener_agent import ScreenerAgentIn, ScreenerAgentOut, screen_indices, to_query, translate
 from app.sectors import sector_stats
 from app.snapshot import identity_snapshot
 from app.sorting import SortKey, SortOrder, sort_stocks
+from app.suggestions import INDEX_CANDIDATES
 from app.summary import index_summary
 from app.terminal_service import TerminalService, sse
+from app.theme_basket import ThemeIn, ThemeOut, pick_theme
 from app.terminal_tools import TerminalTools
 from app.ticker_search import SearchUnavailable, TickerSearch
 from app.terminal_ui import (
@@ -108,6 +115,7 @@ def create_app(
     terminal: TerminalService | None = None,
     ticker_search: TickerSearch | None = None,
     products: ProductService | None = None,
+    llm: LLMProvider | None = None,
 ) -> FastAPI:
     universe = universe or load_universe()
     cache = cache or Cache()
@@ -119,13 +127,10 @@ def create_app(
     ai_settings = ai_settings or AISettings.from_env()
     ticker_search = ticker_search or TickerSearch(cache, {c.ticker for _, c in universe_members(universe)})
     products = products or ProductService(BasketData(universe, cache, clock=clock))
+    llm = llm or AnthropicLLMClient(ai_settings.anthropic_api_key, ai_settings.fast_model, ai_settings.reasoning_model)
     if terminal is None:
-        terminal = TerminalService(
-            TerminalTools(universe, cache, refresher, clock=clock),
-            system_one_client(ai_settings),
-            AnthropicLLMClient(ai_settings.anthropic_api_key, ai_settings.fast_model, ai_settings.reasoning_model),
-            clock=clock,
-        )
+        terminal = TerminalService(TerminalTools(universe, cache, refresher, clock=clock), system_one_client(ai_settings),
+                                   llm, clock=clock)
     if trickle is None:
         enabled, interval = settings_from_env()
         trickle = DeepTrickle(universe, cache, refresher, interval=interval, enabled=enabled, clock=clock)
@@ -323,6 +328,26 @@ def create_app(
             points=points,
         )
 
+    @app.post("/api/screener/agent", response_model=ScreenerAgentOut)
+    async def screener_agent(request: ScreenerAgentIn) -> ScreenerAgentOut:
+        """Phrase traduite par l'IA en critères vérifiés (actions) ou filtre des grands indices (spec screener-agent)."""
+        out = await translate(llm, request.text)
+        if isinstance(out, str):
+            return ScreenerAgentOut(available=False, reason=out)
+        query, unsupported = to_query(out)
+        base = ScreenerAgentOut(available=True, universe=out.universe, understood=out.understood, unsupported=unsupported)
+        if out.universe == "stocks":
+            return base.model_copy(update={"query": query})
+        rows, missing = await run_in_threadpool(products.index_rows)
+        return base.model_copy(update={"indices": screen_indices(rows, query), "index_total": len(INDEX_CANDIDATES),
+                                       "index_missing": missing})
+
+    @app.post("/api/products/theme", response_model=ThemeOut)
+    async def products_theme(request: ThemeIn) -> ThemeOut:
+        """Valeurs de l'univers choisies par l'IA pour un thème, vérifiées contre l'univers (spec theme-basket)."""
+        rows = screener_rows(universe, cache.read_universe(), cache.read_all_snapshots(), cache.read_all_details())
+        return await pick_theme(llm, request.text, rows)
+
     @app.get("/api/search", response_model=list[SearchResultOut])
     def search(q: str = Query("", max_length=100)) -> list[SearchResultOut]:
         """Actions trouvées par Yahoo Finance (spec ticker-search) ; 503 si Yahoo ne répond pas."""
@@ -339,15 +364,23 @@ def create_app(
     @app.post("/api/products/price", response_model=ProductPriceOut)
     def products_price(request: ProductPriceIn) -> ProductPriceOut:
         """Coupon au pair, valeur au coupon saisi et échéancier d'un produit ; 422 qui nomme les champs en cause."""
-        errors = field_errors(request.params)
+        errors = field_errors(request.params, request.tickers)
         if errors:
             raise HTTPException(status_code=422, detail=[e.model_dump(by_alias=True) for e in errors])
         return products.price(request)
 
+    @app.post("/api/products/contribution", response_model=ContributionOut)
+    def products_contribution(request: ProductPriceIn) -> ContributionOut:
+        """Apport de chaque valeur au produit (spec basket-contribution) ; mêmes erreurs que le calcul."""
+        errors = field_errors(request.params, request.tickers)
+        if errors:
+            raise HTTPException(status_code=422, detail=[e.model_dump(by_alias=True) for e in errors])
+        return products.contribution(request)
+
     @app.post("/api/products/diagnosis", response_model=ProductDiagnosisOut)
     def products_diagnosis(request: ProductPriceIn) -> ProductDiagnosisOut:
         """Diagnostic du produit sur la simulation de référence (spec product-diagnosis) ; mêmes erreurs que le calcul."""
-        errors = field_errors(request.params)
+        errors = field_errors(request.params, request.tickers)
         if errors:
             raise HTTPException(status_code=422, detail=[e.model_dump(by_alias=True) for e in errors])
         return products.diagnosis(request)
@@ -355,7 +388,7 @@ def create_app(
     @app.post("/api/products/monte-carlo", response_model=MonteCarloOut)
     def products_monte_carlo(request: MonteCarloIn) -> MonteCarloOut:
         """Monte Carlo à la demande, par blocs de 5 000 trajectoires (spec product-monte-carlo)."""
-        errors = field_errors(request.params)
+        errors = field_errors(request.params, request.tickers)
         if request.paths not in MONTE_CARLO_PATHS:
             errors.append(FieldError(field="paths", message="trajectoires : 5 000, 20 000 ou 50 000"))
         if errors:
@@ -365,7 +398,7 @@ def create_app(
     @app.post("/api/products/sensitivity", response_model=SensitivityOut)
     def products_sensitivity(request: SensitivityIn) -> SensitivityOut:
         """Matrice de sensibilité du coupon au pair (spec product-sensitivity) ; 422 par champ."""
-        errors = field_errors(request.params)
+        errors = field_errors(request.params, request.tickers)
         if request.column == request.row:
             errors.append(FieldError(field="column", message="axe des colonnes : pas le paramètre des lignes"))
         archetype = request.params.archetype or "autocall_phoenix"
@@ -377,6 +410,42 @@ def create_app(
             raise HTTPException(status_code=422, detail=[e.model_dump(by_alias=True) for e in errors])
         return products.sensitivity(request)
 
+    def backtest_request(request: BacktestIn) -> None:
+        errors = field_errors(request.params, request.tickers)
+        if request.horizon not in HORIZONS:
+            errors.append(FieldError(field="horizon", message="horizon : 5, 10 ou 20 ans, ou max"))
+        if errors:
+            raise HTTPException(status_code=422, detail=[e.model_dump(by_alias=True) for e in errors])
+
+    @app.post("/api/products/backtest", response_model=BacktestOut)
+    def products_backtest(request: BacktestIn) -> BacktestOut:
+        """Backtest roulé du produit (spec product-backtest) ; 422 par champ."""
+        backtest_request(request)
+        return products.backtest(request)
+
+    @app.post("/api/products/backtest/commentary", response_model=BacktestCommentaryOut)
+    async def products_backtest_commentary(request: BacktestIn) -> BacktestCommentaryOut:
+        """Commentaire IA du backtest, recalculé par le serveur : jamais sur des chiffres envoyés par le client."""
+        backtest_request(request)
+        return await backtest_commentary(llm, await run_in_threadpool(products.backtest, request))
+
+    @app.post("/api/products/optimize", response_model=OptimizeOut)
+    async def products_optimize(request: OptimizeIn) -> OptimizeOut:
+        """Objectif traduit par l'IA, vérifié, puis recherche sur grille (spec product-optimizer) ; 422 par champ."""
+        errors = field_errors(request.params, request.tickers)
+        if errors:
+            raise HTTPException(status_code=422, detail=[e.model_dump(by_alias=True) for e in errors])
+        terms, _ = resolve_terms(request.params, max(1, len(normalize_tickers(request.tickers))))
+        allowed = SENSITIVITY_PARAMS.get(terms.archetype, ())
+        spec = await translate_objective(llm, request.objective, terms, allowed)
+        if isinstance(spec, str):
+            return OptimizeOut(available=False, reason=spec)
+        base = OptimizeOut(available=True, understood=spec.understood)
+        checked = check_objective(spec, terms, allowed)
+        if isinstance(checked, tuple):
+            return base.model_copy(update={"error": checked[0], "unsupported": checked[1]})
+        return await run_in_threadpool(products.optimize, request, checked, base)
+
     @app.post("/api/products/suggestions", response_model=SuggestionsOut)
     def products_suggestions(request: SuggestionsIn) -> SuggestionsOut:
         """Suggestions de sous-jacents à ajouter au panier (spec underlying-suggestions) ; 422 par la validation."""
@@ -386,12 +455,14 @@ def create_app(
               responses={200: {"content": {"application/pdf": {}}}})
     def products_report(request: ReportIn) -> Response:
         """Rapport PDF du produit (spec product-report) : 422 pour un produit invalide, 503 sans navigateur de rendu."""
-        errors = field_errors(request.params)
+        errors = field_errors(request.params, request.tickers)
         if request.paths is not None and request.paths not in MONTE_CARLO_PATHS:
             errors.append(FieldError(field="paths", message="trajectoires : 5 000, 20 000 ou 50 000"))
+        if request.horizon not in HORIZONS:
+            errors.append(FieldError(field="horizon", message="horizon : 5, 10 ou 20 ans, ou max"))
         if errors:
             raise HTTPException(status_code=422, detail=[e.model_dump(by_alias=True) for e in errors])
-        parts = products.report_parts(request, request.paths)
+        parts = products.report_parts(request, request.paths, request.horizon)
         if parts.price.error:
             raise HTTPException(status_code=422, detail=f"Produit impossible à calculer : {parts.price.error}")
         try:
@@ -400,6 +471,11 @@ def create_app(
             raise HTTPException(status_code=503, detail=f"Génération du PDF indisponible : {e}")
         return Response(content=pdf, media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.post("/api/macro/view", response_model=MacroViewOut)
+    async def macro_view(request: MacroViewIn) -> MacroViewOut:
+        """Phrase traduite par l'IA en cartes du catalogue de l'onglet Macro (spec macro-composer)."""
+        return await compose_macro_view(llm, request.text)
 
     @app.get("/api/macro", response_model=MacroOut)
     def macro() -> MacroOut:

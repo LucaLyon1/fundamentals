@@ -7,7 +7,7 @@ import pytest
 from yfinance.exceptions import YFRateLimitError
 
 from app.cache import MACRO_KEY, Cache
-from app.macro import ECONOMY_SERIES, MARKET_SERIES, VALUATION_SERIES
+from app.macro import ECONOMY_SERIES, MARKET_SERIES, RATE_SERIES, VALUATION_SERIES
 from app.refresh import MacroRefresher
 from app.source_fred import FredTransientError
 from app.source_shiller import ShillerTransientError
@@ -22,13 +22,15 @@ YAHOO = [d.symbol for d in MARKET_SERIES if d.source == "yahoo"]
 # Identifiants FRED distincts, dans l'ordre du catalogue.
 FRED = list(dict.fromkeys([d.symbol for d in MARKET_SERIES if d.source == "fred"]
                           + [i for d in ECONOMY_SERIES for i in d.fred_ids]
+                          + [i for d in RATE_SERIES for i in d.fred_ids]
                           + [i for d in VALUATION_SERIES for i in d.fred_ids]))
 DAILY_FRED = {"T10Y2Y", "T10Y3M", "DFII10", "T10YIE", "BAMLH0A0HYM2", "BAMLC0A0CM", "ECBDFR", "RRPONTSYD"}
 WEEKLY_FRED = {"WALCL": 2, "WTREGEN": 2, "NFCI": 4}  # jour de la semaine : mercredi, vendredi
-TOTAL = len(MARKET_SERIES) + len(ECONOMY_SERIES) + len(VALUATION_SERIES)
+TOTAL = len(MARKET_SERIES) + len(ECONOMY_SERIES) + len(RATE_SERIES) + len(VALUATION_SERIES)
 SHILLER_SERIES = {"cape", "excess-cape-yield", "sp500-m2"}
 # Séries écrites sans Yahoo : FRED et valorisation (S&P 500 absent : pas d'estimation, mais les valeurs officielles).
-FRED_SERIES = sum(d.source == "fred" for d in MARKET_SERIES) + len(ECONOMY_SERIES) + len(VALUATION_SERIES)
+FRED_SERIES = (sum(d.source == "fred" for d in MARKET_SERIES) + len(ECONOMY_SERIES) + len(RATE_SERIES)
+               + len(VALUATION_SERIES))
 
 
 def weekdays(start: date, end: date) -> list[date]:
@@ -124,7 +126,7 @@ def test_full_refresh(tmp_path):
     src = FakeSources()
     cache, refresher = make(tmp_path, src, sleeps=sleeps)
     result = refresher.refresh_now()
-    assert (result.ok, result.failed) == (TOTAL, 0) and TOTAL == 49
+    assert (result.ok, result.failed) == (TOTAL, 0) and TOTAL == 60  # dont 11 taux sans risque, hors onglet Macro
     assert len(statuses(cache)) == TOTAL and set(statuses(cache).values()) == {"ok"}
     assert cache.last_refreshed_at(MACRO_KEY) == T0
     # Scénario « Nombre de requêtes Yahoo » : au plus 3.
@@ -132,8 +134,8 @@ def test_full_refresh(tmp_path):
     assert sorted(sum(src.spark_calls, [])) == sorted(YAHOO)
     # Scénario « Requêtes FRED espacées » : une requête par identifiant distinct, dans l'ordre du catalogue,
     # une seconde entre deux.
-    assert src.fred_calls == FRED and len(FRED) == 26
-    assert sleeps == [1.0] * 25
+    assert src.fred_calls == FRED and len(FRED) == 37
+    assert sleeps == [1.0] * 36
     # Scénario « Série partagée » : M2 sert à deux indicateurs, il n'est demandé qu'une fois.
     assert src.fred_calls.count("M2SL") == 1
     # Shiller après FRED : la page, puis le fichier dont elle donne l'adresse.
@@ -223,7 +225,7 @@ def test_quote_failure_still_writes_fred(tmp_path):
     src = FakeSources(quote_errors=[YFRateLimitError()] * 3)
     cache, refresher = make(tmp_path, src)
     assert refresher.refresh_now().ok == FRED_SERIES
-    assert len(statuses(cache)) == FRED_SERIES == 26
+    assert len(statuses(cache)) == FRED_SERIES == 37
     assert cache.last_refreshed_at(MACRO_KEY) == T0
 
 
@@ -241,3 +243,15 @@ def test_single_refresh_at_a_time(tmp_path):
         threading.Event().wait(0.05)
     assert refresher.is_refreshing() is False
     assert len(src.quote_calls) == 1
+
+
+def test_taux_sans_risque_recuperes_avec_fred(tmp_path):
+    # Change add-currency-risk-free-rates : taux en cache ; un échec garde la version précédente.
+    src = FakeSources()
+    cache, refresher = make(tmp_path, src)
+    refresher.refresh_now()
+    krw = cache.read_macro()[1]["rate-krw"]
+    assert (krw.zone, krw.last, krw.period, krw.data_status) == ("intl", 145.0, date(2026, 10, 1), "ok")
+    src.fred_errors = {"IR3TIB01KRM156N": [FredTransientError("reset")] * 3}
+    refresher.refresh_now()
+    assert cache.read_macro()[1]["rate-krw"].last == 145.0

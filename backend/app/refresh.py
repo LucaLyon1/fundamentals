@@ -11,7 +11,7 @@ from typing import Literal
 
 from app.cache import MACRO_KEY, MARKET_NEWS_KEY, UNIVERSE_KEY, Cache
 from app.macro import (
-    ECONOMY_SERIES, MARKET_SERIES, VALUATION_SERIES, EconomyDef, MarketDef, closed_observations,
+    ECONOMY_SERIES, MARKET_SERIES, RATE_SERIES, VALUATION_SERIES, EconomyDef, MarketDef, closed_observations,
     economy_observations, economy_series, market_series, valuation_observations, valuation_series,
 )
 from app.market_news import (
@@ -327,7 +327,7 @@ class MacroRefresher:
         fred_ok, terms = self._refresh_fred(now)
         terms.update(self._refresh_shiller())
         ok += fred_ok + self._refresh_valuation(now, terms)
-        total = len(MARKET_SERIES) + len(ECONOMY_SERIES) + len(VALUATION_SERIES)
+        total = len(MARKET_SERIES) + len(ECONOMY_SERIES) + len(RATE_SERIES) + len(VALUATION_SERIES)
         # Réseau coupé : la date de fraîcheur ne bouge pas, la requête suivante relance un rafraîchissement.
         if ok:
             self.cache.set_last_refreshed_at(MACRO_KEY, now)
@@ -378,7 +378,7 @@ class MacroRefresher:
         identifiants ont tous été demandés ; si l'un a échoué, il garde sa version précédente.
         Renvoie aussi les observations obtenues, en termes `fred:<id>`, pour la valorisation."""
         pending: list[MarketDef | EconomyDef] = [d for d in MARKET_SERIES if d.source == "fred"]
-        pending += list(ECONOMY_SERIES)
+        pending += list(ECONOMY_SERIES) + list(RATE_SERIES)
         ids = list(dict.fromkeys([i for d in pending for i in _fred_ids(d)]
                                  + [i for d in VALUATION_SERIES for i in d.fred_ids]))
         fetched: dict[str, list] = {}

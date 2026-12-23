@@ -24,6 +24,17 @@ Une action sans note, ni votes, ni objectif SHALL afficher « Pas de couverture 
 
 ## MODIFIED Requirements
 
+### Requirement: Sections du rapport
+Le PDF SHALL suivre la structure du rapport de référence du structureur, en six parties : page de garde ; détails par actif et corrélation ; paramètres et diagnostic ; simulation ; backtest historique ; avertissement. Les chiffres propres à l'application (coupon au pair, tableau du risque worst-of, résultats simulés, échéancier, profil de remboursement, distribution du Monte Carlo) complètent la partie où ils se rattachent.
+
+#### Scenario: Ordre d'un Phoenix worst-of
+- **WHEN** le rapport d'un Phoenix worst-of de trois valeurs est généré après un Monte Carlo
+- **THEN** le PDF donne, dans l'ordre : page de garde ; détails par actif, corrélation ; paramètres, profil de risque, indicateurs clés, risque worst-of ; simulation Monte Carlo, résultats simulés, échéancier, profil de remboursement, distribution ; backtest historique ; avertissement
+
+#### Scenario: Panier équipondéré sans Monte Carlo
+- **WHEN** le rapport d'une Athena équipondérée est généré sans simulation de Monte Carlo
+- **THEN** le PDF ne contient ni le bloc Risque worst-of ni la distribution du Monte Carlo ; le bloc Simulation reprend la simulation de référence
+
 ### Requirement: Détails par actif
 Chaque sous-jacent SHALL avoir sa fiche : nom, ticker, dernier cours, secteur, place, devise ; fourchettes 52 semaines et 4 semaines (plus bas, cours, plus haut) ; moyennes mobiles 20 et 50 séances, marquées quand le cours est dessous ; volatilité 30 jours et 1 an, PEG, dividende retenu avec sa source ; puis le bloc « Consensus des analystes du rapport ». La fiche d'un indice dit « Indice » à la place du secteur, et n'affiche ni PEG ni bloc de consensus.
 

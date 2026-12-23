@@ -58,6 +58,9 @@ class ProductParams(TerminalProductParams):
     bonus_level_pct: float | None = None
     knock_out_barrier_pct: float | None = None
     rebate_pct: float | None = None
+    # Dividende saisi par sous-jacent (ticker → % par an), qui remplace l'estimation (spec product-builder) ; hors des
+    # `ProductTerms`, il entre dans les données de marché.
+    dividends: dict[str, float] | None = None
 
 
 class ProductTerms(ApiModel):
@@ -237,7 +240,8 @@ def term_changes(old: ProductTerms, new: ProductTerms) -> list[str]:
 def explicit_params(terms: ProductTerms) -> ProductParams:
     """Paramètres d'un produit affiché, sans ceux pris par défaut : un ajustement les laisse suivre le mécanisme."""
     return ProductParams(**{name: getattr(terms, name) for name in ProductParams.model_fields
-                            if name not in terms.defaults and getattr(terms, name) is not None})
+                            if name in ProductTerms.model_fields and name not in terms.defaults
+                            and getattr(terms, name) is not None})
 
 
 # --- Échéancier --------------------------------------------------------------------------
@@ -351,10 +355,11 @@ def _basket_level(log_perf: np.ndarray, mode: BasketMode) -> np.ndarray:
 
 def simulate_paths(terms: ProductTerms, market: MarketInputs, *, seed: int = SEED, paths: int = PATHS,
                    vol_mult: float = 1.0, corr_shift: float = 0.0, rate_shift: float = 0.0,
-                   shock: float = 0.0, keep_assets: bool = False) -> Paths:
+                   shock: float = 0.0, keep_assets: bool = False, drop: int | None = None) -> Paths:
     """Trajectoires neutres au risque, pas à pas : aux observations, avec des sous-pas hebdomadaires pour une
     barrière américaine. Le tirage aléatoire ne dépend que de la graine et de la grille : les scénarios de stress
-    partagent les mêmes chocs que le central."""
+    partagent les mêmes chocs que le central. `drop` : le panier sans cette valeur, sur les mêmes tirages (apport
+    d'une valeur, spec basket-contribution)."""
     months = observation_months(terms)
     n = len(market.tickers)
     vols = np.array(market.vols) * vol_mult
@@ -371,7 +376,11 @@ def simulate_paths(terms: ProductTerms, market: MarketInputs, *, seed: int = SEE
     rng = np.random.default_rng(seed)
     log_perf = np.full((paths, n), math.log(1 + shock))
     barrier = (terms.protection_barrier_pct or 0) / 100
-    running_min = _basket_level(log_perf, terms.basket_mode)
+    kept = [i for i in range(n) if i != drop]
+
+    def basket(lp: np.ndarray) -> np.ndarray:
+        return _basket_level(lp if drop is None else lp[:, kept], terms.basket_mode)
+    running_min = basket(log_perf)
     running_max = running_min.copy()
     levels = np.empty((paths, len(months)))
     min_levels = np.empty((paths, len(months))) if american else None
@@ -385,11 +394,11 @@ def simulate_paths(terms: ProductTerms, market: MarketInputs, *, seed: int = SEE
             shocks = rng.standard_normal((paths, n)) @ chol.T
             log_perf += drift_rate * dt + vols * math.sqrt(dt) * shocks
             if american:
-                level = _basket_level(log_perf, terms.basket_mode)
+                level = basket(log_perf)
                 running_min = np.minimum(running_min, level)
                 if knock_out:
                     running_max = np.maximum(running_max, level)
-        levels[:, k] = _basket_level(log_perf, terms.basket_mode)
+        levels[:, k] = basket(log_perf)
         if american:
             min_levels[:, k] = running_min
         if knock_out:
@@ -414,6 +423,9 @@ class Cashflows:
     lived: np.ndarray  # nombre d'observations vécues
     breached: np.ndarray  # protection perdue à maturité (sans rappel) ; barrière du bonus touchée
     knocked_out: np.ndarray | None = None  # shark fin : barrière désactivante touchée ; None pour les autres
+    # Coupons unitaires versés à chaque observation (trajectoires × observations) ; None quand tout est payé à
+    # l'échéance. Le backtest roulé (spec product-backtest) en date les paiements.
+    unit_at: np.ndarray | None = None
 
 
 def cashflows(terms: ProductTerms, sim: Paths, rate: float) -> Cashflows:
@@ -461,6 +473,7 @@ def cashflows(terms: ProductTerms, sim: Paths, rate: float) -> Cashflows:
         return at_maturity(100 * np.minimum(level, cap), np.zeros(count), breached=touched)
 
     missed = np.zeros(count)
+    unit_at = np.zeros((count, obs))
     for k in range(obs):
         level = levels[:, k]
         call = alive & (level >= barriers[k] / 100) if barriers[k] is not None else np.zeros(count, dtype=bool)
@@ -477,6 +490,7 @@ def cashflows(terms: ProductTerms, sim: Paths, rate: float) -> Cashflows:
             paid = alive.copy()
             coupons = paid.astype(float)
         coupon_paid[:, k] = paid
+        unit_at[:, k] = coupons * period
         unit += coupons * period
         unit_pv += coupons * period * discount[k]
         called_at = np.where(call, k, called_at)
@@ -489,7 +503,7 @@ def cashflows(terms: ProductTerms, sim: Paths, rate: float) -> Cashflows:
     index = np.where(called, called_at, obs - 1)
     return Cashflows(redemption_pv=redemption * discount[index], unit_pv=unit_pv, redemption=redemption, unit=unit,
                      life=times[index], called_at=called_at, coupon_paid=coupon_paid, lived=index + 1,
-                     breached=breached)
+                     breached=breached, unit_at=unit_at)
 
 
 # --- Résultats ---------------------------------------------------------------------------------

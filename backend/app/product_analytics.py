@@ -5,6 +5,8 @@ panier ; il ne lit aucun cache. Il réutilise le moteur de `structurer.py` (traj
 mêmes graine, trajectoires et paiements que la term sheet, donc la case du produit dans la grille, le central des
 sensibilités et le coupon trouvé par le solveur égalent exactement ceux de la term sheet.
 """
+import bisect
+import itertools
 import math
 from calendar import monthrange
 from datetime import date
@@ -432,20 +434,11 @@ def launch_schedule(dates: list[date], months: list[int]) -> tuple[list[int], li
     return launches, schedule
 
 
-def backtest(terms: ProductTerms, dates: list[date], closes: np.ndarray, reference: float,
-             simulated: ProductStats) -> Backtest | str:
-    """Le produit relancé à la première séance commune de chaque semaine, sur les clôtures réelles (séances ×
-    sous-jacents, séances communes seulement). Rend le motif d'un refus sous `MIN_LAUNCHES` lancements."""
-    months = observation_months(terms)
-    launches, schedule = launch_schedule(dates, months)
-    if len(launches) < MIN_LAUNCHES:
-        return (f"historique commun trop court pour le backtest : {len(launches)} lancement"
-                f"{'s' if len(launches) > 1 else ''} pour une maturité de {maturity_label(terms.maturity_months)}, "
-                f"{MIN_LAUNCHES} au moins")
-    idx = np.array(launches)
-    obs = np.array(schedule)  # lancements × observations
+def launch_paths(terms: ProductTerms, closes: np.ndarray, idx: np.ndarray, obs: np.ndarray) -> Paths:
+    """Trajectoires réelles de lancements : départ à la séance `idx[n]`, observations aux séances `obs[n]`
+    (lancements × observations). Barrière américaine et désactivante testées sur chaque séance du lancement."""
     initial = closes[idx]  # lancements × sous-jacents
-    levels = np.stack([_aggregate(closes[obs[:, k]] / initial, terms.basket_mode) for k in range(len(months))], axis=1)
+    levels = np.stack([_aggregate(closes[obs[:, k]] / initial, terms.basket_mode) for k in range(obs.shape[1])], axis=1)
     touched = np.zeros(len(idx), dtype=bool)
     if terms.barrier_observation == "american" and terms.protection_barrier_pct is not None:
         barrier = terms.protection_barrier_pct / 100
@@ -458,7 +451,20 @@ def backtest(terms: ProductTerms, dates: list[date], closes: np.ndarray, referen
              for start, end in zip(idx, obs[:, -1])],
             dtype=float,
         )
-    flows = cashflows(terms, Paths(levels=levels, touched=touched, max_levels=max_levels), 0.0)
+    return Paths(levels=levels, touched=touched, max_levels=max_levels)
+
+
+def backtest(terms: ProductTerms, dates: list[date], closes: np.ndarray, reference: float,
+             simulated: ProductStats) -> Backtest | str:
+    """Le produit relancé à la première séance commune de chaque semaine, sur les clôtures réelles (séances ×
+    sous-jacents, séances communes seulement). Rend le motif d'un refus sous `MIN_LAUNCHES` lancements."""
+    months = observation_months(terms)
+    launches, schedule = launch_schedule(dates, months)
+    if len(launches) < MIN_LAUNCHES:
+        return (f"historique commun trop court pour le backtest : {len(launches)} lancement"
+                f"{'s' if len(launches) > 1 else ''} pour une maturité de {maturity_label(terms.maturity_months)}, "
+                f"{MIN_LAUNCHES} au moins")
+    flows = cashflows(terms, launch_paths(terms, closes, np.array(launches), np.array(schedule)), 0.0)
     price = reference if MEASURES[terms.archetype] == "price" else None
     total = flows.redemption * 100 / price if price and price > 0 else flows.redemption + reference * flows.unit
     capital = capital_repayment(terms, flows, reference, price)
@@ -488,3 +494,275 @@ def backtest(terms: ProductTerms, dates: list[date], closes: np.ndarray, referen
             life_simulated=simulated.expected_life_years, life_historical=float(flows.life.mean())),
         points=[BacktestPoint(launch=d, total_pct=float(t), outcome=o) for d, t, o in zip(launch_dates, total, outcomes)],
     )
+
+
+# --- Backtest roulé (spec product-backtest) ------------------------------------------------------
+
+Horizon = Literal[5, 10, 20, "max"]
+RollOutcome = Literal["called", "matured", "loss", "running"]
+
+
+class Roll(ApiModel):
+    launch: date
+    outcome: RollOutcome
+    observation: int | None = None  # rappel : numéro de l'observation (à partir de 1)
+    end: date | None = None
+    life_years: float | None = None
+    total_pct: float | None = None  # total remboursé, coupons compris, en % du nominal (ou du prix payé)
+    value: float | None = None  # valeur du produit roulé à la fin du roll, base 100
+    basket_level_pct: float | None = None  # roll en cours : niveau du panier à la dernière séance
+
+
+class CurvePoint(ApiModel):
+    date: date
+    value: float
+
+
+class SideStats(ApiModel):
+    final_value: float
+    annual_return_pct: float
+    max_drawdown_pct: float  # pire baisse depuis un plus haut, négative ou nulle
+
+
+# Crises marquées sur le backtest : du plus haut au plus bas du S&P 500, repère commun à tous les paniers.
+CRISES = [
+    ("Bulle internet", date(2000, 3, 24), date(2002, 10, 9)),
+    ("Crise financière", date(2007, 10, 9), date(2009, 3, 9)),
+    ("Crise de la dette européenne", date(2011, 4, 29), date(2011, 10, 3)),
+    ("Covid-19", date(2020, 2, 19), date(2020, 3, 23)),
+    ("Inflation et hausse des taux", date(2022, 1, 3), date(2022, 10, 12)),
+]
+
+
+class Crisis(ApiModel):
+    name: str
+    start: date  # bornée à la fenêtre du backtest
+    end: date
+    basket_change_pct: float  # panier détenu, du début à la fin de la crise
+    rolls: int  # rolls en vie pendant la crise
+    losses: int
+    worst_total_pct: float | None = None  # pire total remboursé parmi ces rolls terminés
+    # Du début de la crise à la fin du dernier de ces rolls : produit roulé et panier détenu ; None si un roll court encore.
+    product_through_pct: float | None = None
+    basket_through_pct: float | None = None
+
+
+class RolledBacktest(ApiModel):
+    reference_pct: float
+    measure: Measure
+    start: date
+    end: date  # fin du dernier roll terminé
+    history_start: date | None = None  # historique plus court que l'horizon : première séance commune
+    product: SideStats
+    basket: SideStats
+    rolls_done: int
+    called: int
+    matured: int
+    losses: int
+    worst_launch: date
+    worst_total_pct: float
+    average_life_years: float  # durée de vie moyenne des rolls terminés
+    crisis_rolls: int  # rolls terminés en vie pendant au moins une crise
+    crisis_losses: int
+    crises: list[Crisis]
+    product_curve: list[CurvePoint]
+    basket_curve: list[CurvePoint]
+    rolls: list[Roll]
+
+
+def _side(values: np.ndarray, days: int) -> SideStats:
+    peak = np.maximum.accumulate(values)
+    return SideStats(final_value=float(values[-1]),
+                     annual_return_pct=float(((values[-1] / 100) ** (365.25 / days) - 1) * 100),
+                     max_drawdown_pct=float(min((values / peak - 1).min(), 0.0) * 100))
+
+
+def rolled_backtest(terms: ProductTerms, dates: list[date], closes: np.ndarray, reference: float,
+                    horizon: Horizon) -> RolledBacktest | str:
+    """Un investissement de 100 relancé, mêmes termes, à chaque rappel ou échéance, sur les clôtures réelles
+    (séances × sous-jacents, séances communes seulement). Rend le motif d'un refus."""
+    months = observation_months(terms)
+    days = np.array(dates, dtype="datetime64[D]")
+    target = None if horizon == "max" else add_months(dates[-1], -12 * horizon)
+    i = 0 if target is None else int(np.searchsorted(days, np.datetime64(target), side="left"))
+    start = i
+    price = reference if MEASURES[terms.archetype] == "price" else None
+    value = 100.0
+    curve, rolls = [CurvePoint(date=dates[i], value=value)], []
+    while True:
+        targets = np.array([add_months(dates[i], m) for m in months], dtype="datetime64[D]")
+        known = int((targets <= days[-1]).sum())
+        # Observations après la dernière séance : remplies par la dernière clôture (design, décision 2).
+        obs = np.minimum(np.searchsorted(days, targets, side="left"), len(dates) - 1)
+        flows = cashflows(terms, launch_paths(terms, closes, np.array([i]), obs[None, :]), 0.0)
+        called = int(flows.called_at[0])
+        last = called if called >= 0 else len(months) - 1
+        if last >= known:
+            level = _aggregate(closes[-1:] / closes[i], terms.basket_mode)[0] * 100
+            rolls.append(Roll(launch=dates[i], outcome="running", basket_level_pct=float(level)))
+            break
+        invested = value
+        if flows.unit_at is not None:  # coupons datés, gardés en cash à 0 % jusqu'à la fin du roll
+            cash = 0.0
+            for k in range(last):
+                if flows.unit_at[0, k] > 0:
+                    cash += invested * reference * flows.unit_at[0, k] / 100
+                    curve.append(CurvePoint(date=dates[obs[k]], value=invested + cash))
+        redemption = float(flows.redemption[0])
+        total = redemption * 100 / price if price else redemption + reference * float(flows.unit[0])
+        value = invested * total / 100
+        capital = capital_repayment(terms, flows, reference, price)[0]
+        outcome: RollOutcome = "called" if called >= 0 else ("loss" if capital < 100 - 1e-9 else "matured")
+        end = dates[obs[last]]
+        curve.append(CurvePoint(date=end, value=value))
+        rolls.append(Roll(launch=dates[i], outcome=outcome, observation=called + 1 if called >= 0 else None, end=end,
+                          life_years=float(flows.life[0]), total_pct=total, value=value))
+        i = int(obs[last])
+    done = [r for r in rolls if r.outcome != "running"]
+    if not done:
+        return (f"historique commun trop court pour le backtest : depuis le {dates[start]:%d/%m/%Y}, aucun produit "
+                f"de {maturity_label(terms.maturity_months)} n'arrive à son terme")
+    stop = dates.index(done[-1].end)
+    held = closes[start:stop + 1] / closes[start] * 100
+    basket = held.mean(axis=1)  # panier équipondéré acheté au départ et conservé
+    span = (dates[stop] - dates[start]).days
+    worst = min(done, key=lambda r: r.total_pct)
+    crises, exposed = _crises(dates, closes, start, curve, rolls)
+    return RolledBacktest(
+        reference_pct=reference, measure=_measure(terms), start=dates[start], end=dates[stop],
+        history_start=dates[0] if target is not None and target < dates[0] else None,
+        product=_side(np.array([p.value for p in curve]), span), basket=_side(basket, span),
+        rolls_done=len(done), called=sum(r.outcome == "called" for r in done),
+        matured=sum(r.outcome == "matured" for r in done), losses=sum(r.outcome == "loss" for r in done),
+        worst_launch=worst.launch, worst_total_pct=worst.total_pct,
+        average_life_years=float(np.mean([r.life_years for r in done])),
+        crisis_rolls=sum(r.outcome != "running" for r in exposed),
+        crisis_losses=sum(r.outcome == "loss" for r in exposed), crises=crises,
+        product_curve=curve,
+        basket_curve=[CurvePoint(date=d, value=float(v)) for d, v in zip(dates[start:stop + 1], basket)],
+        rolls=rolls,
+    )
+
+
+def _crises(dates: list[date], closes: np.ndarray, start: int, curve: list[CurvePoint],
+            rolls: list[Roll]) -> tuple[list[Crisis], list[Roll]]:
+    """Crises qui recoupent la fenêtre, et rolls en vie pendant au moins l'une d'elles."""
+    window = dates[start:]
+    held = (closes[start:] / closes[start]).mean(axis=1)
+    at = {d: k for k, d in enumerate(window)}
+    out, exposed = [], {}
+    for name, lo, hi in CRISES:
+        if hi < window[0] or lo > window[-1]:
+            continue
+        a = bisect.bisect_left(window, lo)
+        b = bisect.bisect_right(window, hi) - 1
+        if a > b:
+            continue  # aucune séance pendant la crise
+        hit = [r for r in rolls if r.launch <= window[b] and (r.end is None or r.end > window[a])]
+        exposed.update((r.launch, r) for r in hit)
+        finished = [r for r in hit if r.outcome != "running"]
+        through = product = basket = None
+        if len(finished) == len(hit):
+            through = finished[-1]
+            before = [p.value for p in curve if p.date <= window[a]]
+            product = (through.value / before[-1] - 1) * 100
+            basket = float(held[at[through.end]] / held[a] - 1) * 100
+        out.append(Crisis(
+            name=name, start=window[a], end=window[b], basket_change_pct=float(held[b] / held[a] - 1) * 100,
+            rolls=len(hit), losses=sum(r.outcome == "loss" for r in hit),
+            worst_total_pct=min((r.total_pct for r in finished), default=None),
+            product_through_pct=product, basket_through_pct=basket))
+    return out, list(exposed.values())
+
+
+# --- Optimisation (spec product-optimizer) -------------------------------------------------------
+
+OptMetric = Literal["fair", "loss_probability", "early_recall_probability", "expected_life_years"]
+OPT_MAX_VALUES = 9  # valeurs au plus par paramètre libre
+OPT_ALTERNATIVES = 4
+
+
+class OptConstraint(ApiModel):
+    metric: OptMetric
+    op: Literal["min", "max"]  # au moins, au plus
+    value: float
+
+
+class OptPoint(ApiModel):
+    params: dict[str, float]  # paramètre libre → valeur
+    fair_pct: float | None = None
+    loss_probability: float
+    early_recall_probability: float | None = None
+    expected_life_years: float
+    violation: float = 0.0  # dépassement total des contraintes, en unités des indicateurs
+
+
+class OptResult(ApiModel):
+    current: OptPoint  # le produit actuel : les chiffres du Diagnostic
+    best: OptPoint
+    met: bool  # la meilleure combinaison respecte toutes les contraintes
+    alternatives: list[OptPoint]
+    tried: int
+    feasible: int
+
+
+def optimizer_axis(param: str, lo: float, hi: float) -> list[float]:
+    """De `lo` à `hi` au pas de la matrice de sensibilité, multiplié jusqu'à tenir en `OPT_MAX_VALUES` valeurs."""
+    step = AXIS_STEPS[param]
+    count = int(math.floor((hi - lo) / step + 1e-9)) + 1
+    step *= math.ceil(count / OPT_MAX_VALUES)
+    return [lo + k * step for k in range(int(math.floor((hi - lo) / step + 1e-9)) + 1)]
+
+
+def _opt_point(terms: ProductTerms, flows: Cashflows, params: dict[str, float]) -> OptPoint:
+    return OptPoint(params=params, fair_pct=measure_value(terms, flows), loss_probability=_loss(flows, terms),
+                    early_recall_probability=_pct(flows.called_at >= 0) if terms.autocall_barrier_pct else None,
+                    expected_life_years=float(flows.life.mean()))
+
+
+def _metric(p: OptPoint, metric: OptMetric) -> float | None:
+    return p.fair_pct if metric == "fair" else getattr(p, metric)
+
+
+def optimize(terms: ProductTerms, market: MarketInputs, rates: dict[int, float], axes: dict[str, list[float]],
+             metric: OptMetric, direction: Literal["max", "min"], constraints: list[OptConstraint],
+             paths: int = PATHS) -> OptResult:
+    """Toutes les combinaisons des axes, sur les tirages de la simulation de référence (partagés par maturité, comme
+    la matrice de sensibilité) ; la meilleure qui respecte les contraintes, sinon la plus proche de les respecter."""
+    base = simulate_paths(terms, market, paths=paths)
+    current = _opt_point(terms, _flows(terms, base, market.rate), {p: _axis_value(terms, p) for p in axes})
+    by_maturity = "maturity_months" in axes
+    sims = paths_by_maturity(terms, market, rates, sorted({int(m) for m in axes["maturity_months"]}), paths) \
+        if by_maturity else {terms.maturity_months: base}
+    points = []
+    for combo in itertools.product(*axes.values()):
+        params = dict(zip(axes, combo))
+        t = terms.model_copy(update={p: int(v) if p == "maturity_months" else v for p, v in params.items()})
+        if (t.coupon_barrier_pct is not None and t.autocall_barrier_pct is not None
+                and t.coupon_barrier_pct > t.autocall_barrier_pct) or \
+                (t.bonus_level_pct is not None and t.cap_pct < t.bonus_level_pct):
+            continue  # combinaison impossible
+        rate = rates[t.maturity_months] if by_maturity else market.rate
+        points.append(_opt_point(t, _flows(t, sims[t.maturity_months], rate), params))
+
+    def violation(p: OptPoint) -> float:
+        total = 0.0
+        for c in constraints:
+            v = _metric(p, c.metric)
+            if v is None:
+                return math.inf
+            total += max(c.value - v, 0.0) if c.op == "min" else max(v - c.value, 0.0)
+        return total
+
+    def distance(p: OptPoint) -> float:  # à égalité, le plus proche du produit actuel, en pas de la grille
+        return sum(abs(v - current.params[k]) / AXIS_STEPS[k] for k, v in p.params.items())
+
+    sign = -1 if direction == "max" else 1
+    ranked = [p.model_copy(update={"violation": violation(p)}) for p in points if _metric(p, metric) is not None]
+    ranked = [p for p in ranked if math.isfinite(p.violation)]
+    feasible = sorted((p for p in ranked if p.violation == 0), key=lambda p: (sign * _metric(p, metric), distance(p)))
+    pool = feasible or sorted(ranked, key=lambda p: (p.violation, sign * _metric(p, metric), distance(p)))
+    if not pool:
+        pool = [current]
+    return OptResult(current=current, best=pool[0], met=bool(feasible), alternatives=pool[1:1 + OPT_ALTERNATIVES],
+                     tried=len(points), feasible=len(feasible))

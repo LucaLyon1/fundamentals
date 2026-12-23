@@ -24,7 +24,9 @@ const OPEN_KEY = 'fundamentals.suggestions.open'
 function savedOpen(): boolean {
   try { return localStorage.getItem(OPEN_KEY) === 'true' } catch { return false }
 }
-const pick = (s: Suggestion): UnderlyingPick => ({ ticker: s.ticker, name: s.name, exchange: null })
+const pick = (s: Suggestion): UnderlyingPick => ({ ticker: s.ticker, name: s.name, exchange: null, kind: s.kind })
+/** Tris d'un panier d'indices : PEG et potentiel n'existent pas pour un indice. */
+const INDEX_SORTS: SuggestionSort[] = ['correlation', 'correlation_high']
 
 type Coupon = { loading: true } | { loading: false; coupon: number | null; error: string | null }
 interface Answer { key: string; suggestions: Suggestion[] | null; error: string | null }
@@ -52,10 +54,13 @@ export function ProductSuggestions({ config, state, fair, onAdd }: {
     try { localStorage.setItem(OPEN_KEY, String(!open)) } catch { /* stockage indisponible : choix pour la session */ }
   }
   const count = state.underlyings.length
+  // Panier fait uniquement d'indices : le serveur propose d'autres indices, sans filtre de fondamentaux ni de taille.
+  const indices = count > 0 && state.underlyings.every((u) => u.kind === 'index')
+  const shownSort = indices && !INDEX_SORTS.includes(sort) ? 'correlation' : sort
   const request = productRequest(state, config)
   const maturity: number | null = request ? JSON.parse(request).params.maturityMonths : null
   const key = count > 0 && count < MAX_UNDERLYINGS && maturity != null
-    ? JSON.stringify({ tickers: state.underlyings.map((u) => u.ticker), maturity, sort, solid, large }) : null
+    ? JSON.stringify({ tickers: state.underlyings.map((u) => u.ticker), maturity, sort: shownSort, solid, large }) : null
   const sent = useDebounced(open ? key : null, PRICE_DEBOUNCE_MS)
   useEffect(() => {
     if (sent == null) return
@@ -102,13 +107,13 @@ export function ProductSuggestions({ config, state, fair, onAdd }: {
           <thead>
             <tr>
               <th scope="col"><span className="visually-hidden">Ajouter</span></th>
-              <th scope="col">Société</th>
+              <th scope="col">{indices ? 'Indice' : 'Société'}</th>
               <th scope="col">Devise</th>
-              <th scope="col">Secteur</th>
+              {!indices && <th scope="col">Secteur</th>}
               <th scope="col" className="num">Corrélation</th>
               <th scope="col" className="num">Vol. {duration(maturity!)}</th>
-              <th scope="col" className="num">PEG</th>
-              <th scope="col" className="num">Potentiel</th>
+              {!indices && <th scope="col" className="num">PEG</th>}
+              {!indices && <th scope="col" className="num">Potentiel</th>}
               <th scope="col" className="num">{word} si ajoutée</th>
             </tr>
           </thead>
@@ -126,11 +131,11 @@ export function ProductSuggestions({ config, state, fair, onAdd }: {
                   </span>
                 </th>
                 <td>{s.currency ?? absent}</td>
-                <td className="product-sector">{s.sector ?? absent}</td>
+                {!indices && <td className="product-sector">{s.sector ?? absent}</td>}
                 <td className="num">{formatNumber(s.correlation, 2)}</td>
                 <td className="num">{formatPercent(s.volPct, 1) ?? absent}</td>
-                <td className={tone(pegTone(s.peg))}>{formatNumber(s.peg, 1) ?? absent}</td>
-                <td className={tone(upsideTone(s.upsidePct))}>{formatPercent(s.upsidePct, 1, true) ?? absent}</td>
+                {!indices && <td className={tone(pegTone(s.peg))}>{formatNumber(s.peg, 1) ?? absent}</td>}
+                {!indices && <td className={tone(upsideTone(s.upsidePct))}>{formatPercent(s.upsidePct, 1, true) ?? absent}</td>}
                 <td className="num">
                   <CouponCell result={coupons[`${request}|${s.ticker}`]} fair={fair} ticker={s.ticker} word={word}
                     onTry={() => tryCoupon(s)} />
@@ -159,10 +164,11 @@ export function ProductSuggestions({ config, state, fair, onAdd }: {
         </button>
         {open && key != null && (
           <div className="product-suggestions-controls">
-            <select className="criterion-select product-select" aria-label="Tri des suggestions" value={sort}
+            <select className="criterion-select product-select" aria-label="Tri des suggestions" value={shownSort}
               onChange={(e) => setSort(e.target.value as SuggestionSort)}>
-              {(Object.keys(SORTS) as SuggestionSort[]).map((s) => <option key={s} value={s}>{SORTS[s]}</option>)}
+              {(indices ? INDEX_SORTS : Object.keys(SORTS) as SuggestionSort[]).map((s) => <option key={s} value={s}>{SORTS[s]}</option>)}
             </select>
+            {!indices && <>
             <label className="filter-option product-suggestions-solid">
               <input type="checkbox" checked={solid} onChange={(e) => setSolid(e.target.checked)} />
               <span className="filter-option-label">Fondamentaux solides</span>
@@ -171,6 +177,7 @@ export function ProductSuggestions({ config, state, fair, onAdd }: {
               <input type="checkbox" checked={large} onChange={(e) => setLarge(e.target.checked)} />
               <span className="filter-option-label">Grandes capitalisations</span>
             </label>
+            </>}
           </div>
         )}
       </div>
@@ -178,9 +185,10 @@ export function ProductSuggestions({ config, state, fair, onAdd }: {
       {open && key != null && (
         <p className="micro product-suggestions-note">
           Corrélation moyenne avec le panier calculée comme le Diagnostic : 1 an de rendements quotidiens, 2 ans de
-          rendements hebdomadaires si le panier mêle l’Asie à l’Europe ou aux États-Unis. Valeurs présélectionnées sur
-          6 mois. Volatilité historique sur la durée du produit. Fondamentaux solides : PEG
-          entre 0 et 2, potentiel positif. Grandes capitalisations : plus de 100 milliards de dollars.
+          rendements hebdomadaires si le panier mêle l’Asie à l’Europe ou aux États-Unis. Volatilité historique sur la
+          durée du produit. {indices
+            ? 'Panier d’indices : 17 grands indices des États-Unis, d’Europe et d’Asie-Pacifique.'
+            : 'Valeurs présélectionnées sur 6 mois. Fondamentaux solides : PEG entre 0 et 2, potentiel positif. Grandes capitalisations : plus de 100 milliards de dollars.'}
         </p>
       )}
     </section>

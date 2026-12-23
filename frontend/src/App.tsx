@@ -30,7 +30,7 @@ import { useIndexStocks } from './useIndexStocks'
 import { useMacro } from './useMacro'
 import { useMarketNews } from './useMarketNews'
 import { useNavigation } from './useNavigation'
-import { useMonteCarlo, useProduct } from './useProduct'
+import { useBacktest, useMonteCarlo, useOptimizer, useProduct } from './useProduct'
 import { SelectionBar, useSelection } from './components/Selection'
 import { MAX_UNDERLYINGS, type UnderlyingPick } from './product'
 
@@ -99,6 +99,8 @@ export default function App() {
   }
   // Dernière simulation de Monte Carlo : gardée au changement de sous-onglet et d'onglet (spec product-monte-carlo).
   const monteCarlo = useMonteCarlo(product.state, product.config)
+  const optimizer = useOptimizer(product.state, product.config)  // dernière optimisation, gardée au changement d'onglet
+  const backtest = useBacktest(product.state, product.config)  // dernier backtest roulé, gardé de même (spec product-backtest)
   const macro = useMacro(onMacro)
   const [newsCategories, setNewsCategories] = useState<NewsCategory[]>([])
   const [newsMinImportance, setNewsMinImportance] = useState(3)
@@ -242,6 +244,13 @@ export default function App() {
               onReset={() => { setDrafts([]); setMatch('all'); setCurrentScreen(null); setIgnoredCriteria(0) }}
               onSort={toggleScreenerSort}
               onLoadMore={screener.loadMore}
+              onAgentQuery={(q) => {
+                setDrafts(fromCriteria(q.criteria))
+                setMatch(q.match)
+                setScreenerSort({ sort: q.sort, order: q.order })
+                setCurrentScreen(null)
+                setIgnoredCriteria(0)
+              }}
               view={screenerView}
               onViewChange={setScreenerView}
               selection={screenerSelection}
@@ -297,10 +306,13 @@ export default function App() {
               state={product.state}
               onAdd={product.add}
               onRemove={product.remove}
+              onDividendChange={product.setDividend}
               onDraftChange={product.setDraft}
               onReset={product.reset}
               onReplace={product.replace}
               monteCarlo={monteCarlo}
+              backtest={backtest}
+              optimizer={optimizer}
             />
           </main>
         )}

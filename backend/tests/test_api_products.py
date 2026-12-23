@@ -10,8 +10,11 @@ from app.basket_data import BasketData
 from app.cache import Cache
 from app.main import create_app
 from app.markets import load_universe
-from app.models import PricePoint, StockDetails, StockDetailsRecord, StockSnapshot, TargetRange
-from app.product_service import ProductService
+from app.models import (
+    FxOut, PricePoint, ScreenerStock, StockDetails, StockDetailsRecord, StockSnapshot, TargetRange, UniverseQuote,
+)
+from app.suggestions import INDEX_CANDIDATES
+from app.product_service import ProductService, index_dividend
 from app.universe import members
 from tests.conftest import FIXTURES
 
@@ -52,6 +55,9 @@ class FakeProfile:
             raise ConnectionError("Yahoo ne répond pas")
         info = {**PROFILE["info"], "longName": "Thales S.A.", "currency": "EUR", "sector": "Industrials",
                 "exchangeTimezoneName": "Europe/Paris", "dividendYield": 1.2}
+        if ticker.startswith("^"):  # fiche d'un indice : ni secteur, ni dividende, ni analystes
+            info = {**info, "longName": f"Indice {ticker}", "quoteType": "INDEX", "sector": None, "dividendYield": None,
+                    "trailingPegRatio": None, "pegRatio": None, "targetMeanPrice": None}
         return {**PROFILE, "ticker": ticker, "info": info}
 
 
@@ -61,7 +67,7 @@ def make_client(tmp_path, history: FakeHistory | None = None, profile: FakeProfi
     data = BasketData(UNIVERSE, cache, fetch_history=history, sleep=lambda s: None, clock=lambda: NOW)
     service = ProductService(data, fetch_profile=profile)
     client = TestClient(create_app(UNIVERSE, cache, clock=lambda: NOW, products=service))
-    client.cache = cache
+    client.cache, client.products = cache, service
     return client, history, profile
 
 
@@ -397,3 +403,108 @@ def test_suggestions(tmp_path):
     for body, field in (({"tickers": []}, "tickers"), ({"tickers": [f"T{i}" for i in range(10)]}, "tickers"),
                         ({"sort": "vol"}, "sort"), ({"maturityMonths": 200}, "maturityMonths")):
         assert suggest(422, **body)["detail"][0]["loc"][-1] == field
+
+
+# --- Indices comme sous-jacents (change add-index-underlyings) ----------------------------------------
+
+def row(cap: float | None, dividend: float | None) -> ScreenerStock:
+    return ScreenerStock(ticker="X", name="X", market="europe", indices=[], market_cap_eur=cap, dividend_yield=dividend)
+
+
+def test_dividende_estime_par_les_constituants():
+    # Scénario « Constituant sans capitalisation » : écarté, les autres gardent leur poids relatif.
+    assert index_dividend([row(300.0, 2.0), row(100.0, None)]) == pytest.approx(1.5)  # sans dividende : 0 %
+    assert index_dividend([row(300.0, 2.0), row(None, 9.0), row(100.0, 6.0)]) == pytest.approx(3.0)
+    assert index_dividend([row(None, 2.0)]) is None and index_dividend([]) is None
+
+
+def seed_euro_stoxx(client, dividend: float = 3.0):
+    """Constituants de l'Euro Stoxx 50 en cache, à capitalisation égale et dividende donné."""
+    quotes = [UniverseQuote(ticker=c.ticker, name=c.name, market=m, indices=list(c.indices), market_cap_eur=1e11,
+                            dividend_yield=dividend, data_status="ok", as_of=NOW)
+              for m, c in members(UNIVERSE) if "eurostoxx50" in c.indices]
+    client.cache.write_universe(quotes, FxOut(date=NOW.date(), rates={"EUR": 1.0}))
+
+
+def test_indice_comme_sous_jacent(tmp_path):
+    # Scénarios « Phoenix sur l'Euro Stoxx 50 », « Panier mêlant indice et action » et « Dividende retenu ».
+    client, _, profile = make_client(tmp_path)
+    seed_euro_stoxx(client)
+    out = price(client, ["^STOXX50E", "^FCHI", OUTSIDE])
+    assert out["error"] is None and out["fairCouponPct"] > 0
+    stoxx, cac, thales = out["underlyings"]
+    assert (stoxx["kind"], stoxx["name"], stoxx["sector"], stoxx["peg"], stoxx["upsidePct"]) == (
+        "index", "Euro Stoxx 50", None, None, None)  # libellé de l'application, pas celui de Yahoo
+    assert (stoxx["dividendYield"], stoxx["dividendSource"]) == (pytest.approx(3.0), "constituents")
+    assert (cac["kind"], cac["name"], cac["dividendYield"], cac["dividendSource"]) == (
+        "index", "Indice ^FCHI", 0.0, "unknown")
+    assert (thales["kind"], thales["dividendYield"], thales["dividendSource"]) == ("stock", 1.2, "yahoo")
+    universe = price(client, ["ASML.AS"])["underlyings"][0]
+    assert (universe["kind"], universe["dividendSource"]) == ("stock", "yahoo")
+    calls = len(profile.calls)
+    assert price(client, ["^STOXX50E", "^FCHI", OUTSIDE]) == out  # type gardé avec la fiche : pas de nouvel appel
+    assert len(profile.calls) == calls == 3
+
+
+def test_dividende_saisi(tmp_path):
+    # Scénarios « Décrément saisi », « Dividende saisi d'un indice », « Même produit, même résultat ».
+    client, _, _ = make_client(tmp_path)
+    seed_euro_stoxx(client)
+    estimated = price(client, ["^STOXX50E", "ASML.AS"])
+    saisi = price(client, ["^STOXX50E", "ASML.AS"], dividends={" ^stoxx50e ": 5})
+    assert (saisi["underlyings"][0]["dividendYield"], saisi["underlyings"][0]["dividendSource"]) == (5.0, "override")
+    assert saisi["fairCouponPct"] != estimated["fairCouponPct"]
+    assert price(client, ["^STOXX50E", "ASML.AS"], dividends={"^STOXX50E": 5}) == saisi
+    assert "dividends" not in saisi["terms"]
+
+
+def test_dividende_saisi_hors_bornes_ou_ticker_absent(tmp_path):
+    # Scénarios « Dividende saisi hors bornes » et « Ticker retiré ».
+    client, history, _ = make_client(tmp_path)
+    detail = price(client, ["^STOXX50E"], status=422, dividends={"^STOXX50E": 20})["detail"]
+    assert detail == [{"field": "dividends.^STOXX50E", "message": "dividende : de 0 à 15 %"}]
+    assert history.calls == []
+    out = price(client, ["ASML.AS"], dividends={"^STOXX50E": 20})
+    assert out["error"] is None and out["underlyings"][0]["dividendSource"] == "yahoo"
+
+
+def test_diagnostic_d_un_panier_avec_indice(tmp_path):
+    # Scénario « Panier avec un indice » : 1 secteur et 1 indice ; dividende moyen sur les dividendes retenus.
+    client, _, _ = make_client(tmp_path)
+    seed_euro_stoxx(client)
+    basket = diagnosis(client, ["^STOXX50E", OUTSIDE], dividends={"^STOXX50E": 5})["basket"]
+    assert (basket["sectors"], basket["indexCount"]) == (["Industrials"], 1)
+    assert basket["meanDividendYield"] == pytest.approx((5.0 + 1.2) / 2)
+
+
+# --- Suggestions d'indices (change suggest-index-underlyings) ----------------------------------------
+
+def test_suggestions_d_indices(tmp_path):
+    # Scénarios « Panier d'indices » et « Panier mêlé ».
+    client, _, _ = make_client(tmp_path)
+    for i, (market, c) in enumerate(list(members(UNIVERSE))[:12]):  # actions de l'univers en cache
+        client.cache.upsert(market, StockSnapshot(ticker=c.ticker, name=c.name, indices=list(c.indices), data_status="ok",
+                                                  as_of=NOW),
+                            StockDetailsRecord(history=[PricePoint(date=d, close=v) for d, v in closes(i, years=0.5)],
+                                               details=StockDetails(), consensus_trend=[], target_range=TargetRange()))
+
+    def suggest(tickers, **body):
+        response = client.post("/api/products/suggestions", json={"tickers": tickers, "maturityMonths": 36} | body)
+        assert response.status_code == 200, response.text
+        return response.json()["suggestions"]
+
+    candidates = {t for t, *_ in INDEX_CANDIDATES}
+    price(client, ["^STOXX50E", "^GSPC"])  # le panier a été calculé : son historique complet est en cache
+    price(client, ["^STOXX50E", "ASML.AS"])
+    out = suggest(["^STOXX50E", "^GSPC"])  # filtres « solides » et « grandes » demandés : sans objet pour un indice
+    assert len(out) == 9 and {s["kind"] for s in out} == {"index"}
+    assert {s["ticker"] for s in out} <= candidates - {"^STOXX50E", "^GSPC"}
+    assert [s["correlation"] for s in out] == sorted(s["correlation"] for s in out)
+    assert all(s["volPct"] > 0 and s["peg"] is None and s["sector"] is None for s in out)
+    assert out[0]["name"] in {name for _, name, *_ in INDEX_CANDIDATES}
+    assert suggest(["^STOXX50E", "^GSPC"], sort="peg") == out  # tri sans objet : celui de la corrélation
+    high = suggest(["^STOXX50E", "^GSPC"], sort="correlation_high")
+    assert [s["correlation"] for s in high] == sorted((s["correlation"] for s in high), reverse=True)
+
+    mixed = suggest(["^STOXX50E", "ASML.AS"], solid=False, large=False)
+    assert mixed and {s["kind"] for s in mixed} == {"stock"} and not {s["ticker"] for s in mixed} & candidates

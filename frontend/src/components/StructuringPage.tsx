@@ -1,24 +1,27 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import type {
-  BarrierObservation, BuilderArchetype, ProductAxis, ProductConfig, ProductFrequency, ProductPrice, ProductUnderlying,
+  BacktestHorizon, BarrierObservation, BuilderArchetype, ContributionResult, ProductAxis, ProductConfig, ProductFrequency, ProductPrice, ProductUnderlying,
   StepDownFrequency,
 } from '../api'
 import { pegTone, upsideTone } from '../colorScale'
 import { ABSENT, formatDate, formatNumber, formatPercent } from '../format'
 import {
   BUILDER_LABELS, FAMILIES, familyOf, fieldsOf, freeLetter, FREQUENCY_LABELS, hasFrequency, hasObservation, hasStepDown,
-  maturityTerms, MAX_UNDERLYINGS, measureOf, PER_YEAR, PERIOD_NOUNS, PRODUCT_DISCLAIMER, productRequest, SENSITIVITY_FIELDS,
+  maturityTerms, MAX_UNDERLYINGS, measureOf, DIVIDEND_SOURCE_LABELS, dividendError, PER_YEAR, PERIOD_NOUNS, PRODUCT_DISCLAIMER, productRequest, SENSITIVITY_FIELDS,
   switchArchetype, type NumericField, type ProductDraft, type ProductState, type UnderlyingPick, type VariantLetter,
 } from '../product'
 import { navigate, STRUCTURING_TABS, type StructuringTab } from '../router'
 import type { ObservationRow } from '../terminalTypes'
-import type { AddOutcome, MonteCarloState } from '../useProduct'
-import { useProductDiagnosis, useProductPrice, useVariants } from '../useProduct'
+import type { AddOutcome, BacktestState, MonteCarloState, OptimizerState } from '../useProduct'
+import { useContribution, useProductDiagnosis, useProductPrice, useVariants } from '../useProduct'
+import { BacktestPanel } from './BacktestPanel'
 import { Link } from './Link'
 import { MonteCarloPanel } from './MonteCarloPanel'
+import { OptimizerPanel } from './OptimizerPanel'
 import { ScheduleChart } from './ProductCharts'
 import { ProductComparison } from './ProductComparison'
 import { ProductSuggestions } from './ProductSuggestions'
+import { ThemeBasket } from './ThemeBasket'
 import { ProductDiagnosis } from './ProductDiagnosis'
 import { ReportButton } from './ProductReport'
 import { SensitivityDialog } from './SensitivityDialog'
@@ -33,15 +36,20 @@ interface Props {
   state: ProductState | null
   onAdd: (pick: UnderlyingPick) => AddOutcome
   onRemove: (ticker: string) => void
+  /** Dividende saisi d'un sous-jacent, en texte. */
+  onDividendChange: (ticker: string, text: string) => void
   onDraftChange: (draft: ProductDraft) => void
   onReset: () => void
   onReplace: (state: ProductState) => void
   monteCarlo: MonteCarloState
+  backtest: BacktestState
+  optimizer: OptimizerState
 }
 
 /** Onglet Structuration (specs product-builder, product-diagnosis, product-monte-carlo, product-report) : sous-onglets, puis le produit. */
 export function StructuringPage({
-  sub, config, configError, onRetryConfig, state, onAdd, onRemove, onDraftChange, onReset, onReplace, monteCarlo,
+  sub, config, configError, onRetryConfig, state, onAdd, onRemove, onDividendChange, onDraftChange, onReset, onReplace,
+  monteCarlo, backtest, optimizer,
 }: Props) {
   const variants = useVariants()
   return (
@@ -61,10 +69,13 @@ export function StructuringPage({
       )}
       {config && state
         ? {
-          product: <ProductBuilder config={config} state={state} onAdd={onAdd} onRemove={onRemove} onDraftChange={onDraftChange}
-            monteCarlo={monteCarlo} variants={variants} />,
+          product: <ProductBuilder config={config} state={state} onAdd={onAdd} onRemove={onRemove}
+            onDividendChange={onDividendChange} onDraftChange={onDraftChange} monteCarlo={monteCarlo} variants={variants}
+            backtestHorizon={backtest.horizon} />,
+          optimisation: <OptimizerPanel config={config} state={state} opt={optimizer} onApply={onReplace} />,
           diagnosis: <ProductDiagnosis config={config} state={state} />,
           'monte-carlo': <MonteCarloPanel config={config} state={state} mc={monteCarlo} />,
+          backtest: <BacktestPanel config={config} state={state} bt={backtest} />,
           comparison: <ProductComparison config={config} state={state} variants={variants.variants} onRemove={variants.remove}
             onResume={(v) => { onReplace(v.state); navigate('/structuration') }} />,
         }[sub]
@@ -73,11 +84,13 @@ export function StructuringPage({
   )
 }
 
-function ProductBuilder({ config, state, onAdd, onRemove, onDraftChange, monteCarlo, variants }: {
-  config: ProductConfig; state: ProductState; onAdd: Props['onAdd']; onRemove: Props['onRemove']
+function ProductBuilder({ config, state, onAdd, onRemove, onDividendChange, onDraftChange, monteCarlo, variants, backtestHorizon }: {
+  config: ProductConfig; state: ProductState; onAdd: Props['onAdd']; onRemove: Props['onRemove']; backtestHorizon: BacktestHorizon
+  onDividendChange: Props['onDividendChange']
   onDraftChange: Props['onDraftChange']; monteCarlo: MonteCarloState; variants: ReturnType<typeof useVariants>
 }) {
   const priced = useProductPrice(state, config)
+  const contribution = useContribution(state, config)
   // Probabilités de l'échéancier : celles du Diagnostic, sur la même simulation de référence gardée par le backend.
   const { diagnosis } = useProductDiagnosis(state, config)
   // Valeur ajoutée depuis les suggestions : sa ligne est mise en évidence 2 s (spec underlying-suggestions).
@@ -90,7 +103,8 @@ function ProductBuilder({ config, state, onAdd, onRemove, onDraftChange, monteCa
   return (
     <div className="product-builder">
       <Underlyings state={state} price={priced.price} loading={priced.loading} onAdd={onAdd} onRemove={onRemove}
-        onRetry={priced.retry} added={added}>
+        onDividendChange={onDividendChange} onRetry={priced.retry} added={added} contribution={contribution}>
+        <ThemeBasket state={state} onAdd={(p) => { if (onAdd(p) === 'added') setAdded(p.ticker) }} />
         <ProductSuggestions config={config} state={state}
           onAdd={(p) => { if (onAdd(p) === 'added') setAdded(p.ticker) }}
           fair={priced.price ? priced.price.fairCouponPct ?? priced.price.fairParticipationPct ?? priced.price.fairPricePct : null} />
@@ -102,7 +116,7 @@ function ProductBuilder({ config, state, onAdd, onRemove, onDraftChange, monteCa
           onRetry={priced.retry} observations={diagnosis?.stats?.observations ?? null} />
       </div>
       <KeepVariant request={priced.price?.error ? null : productRequest(state, config)} state={state} variants={variants} />
-      <ReportButton config={config} state={state} mc={monteCarlo} />
+      <ReportButton config={config} state={state} mc={monteCarlo} horizon={backtestHorizon} />
     </div>
   )
 }
@@ -114,9 +128,10 @@ const text = (value: string | null) => value ?? absent
 
 const ADDED_MS = 2000
 
-function Underlyings({ state, price, loading, onAdd, onRemove, onRetry, added, children }: {
+function Underlyings({ state, price, loading, onAdd, onRemove, onDividendChange, onRetry, added, contribution, children }: {
   state: ProductState; price: ProductPrice | null; loading: boolean; onAdd: Props['onAdd']
-  onRemove: Props['onRemove']; onRetry: () => void; added: string | null; children: ReactNode
+  onRemove: Props['onRemove']; onDividendChange: Props['onDividendChange']; onRetry: () => void; added: string | null
+  contribution: ContributionResult | null; children: ReactNode
 }) {
   const [notice, setNotice] = useState<string | null>(null)
   const full = state.underlyings.length >= MAX_UNDERLYINGS
@@ -133,7 +148,7 @@ function Underlyings({ state, price, loading, onAdd, onRemove, onRetry, added, c
         disabledReason={full ? `${MAX_UNDERLYINGS} sous-jacents au plus` : null}
         notice={notice}
         onPick={(r) => {
-          const outcome = onAdd({ ticker: r.ticker, name: r.name, exchange: r.exchange })
+          const outcome = onAdd({ ticker: r.ticker, name: r.name, exchange: r.exchange, kind: r.kind })
           setNotice(outcome === 'duplicate' ? `${r.ticker} est déjà dans la liste` : null)
         }}
       />
@@ -158,21 +173,50 @@ function Underlyings({ state, price, loading, onAdd, onRemove, onRetry, added, c
               <tbody>
                 {state.underlyings.map((u) => (
                   <UnderlyingRow key={u.ticker} pick={u} data={data.get(u.ticker) ?? null} loading={loading}
-                    added={u.ticker === added}
+                    added={u.ticker === added} onDividendChange={(t) => onDividendChange(u.ticker, t)}
                     onRemove={() => { onRemove(u.ticker); setNotice(null) }} onRetry={onRetry} />
                 ))}
               </tbody>
             </table>
           </div>
         )}
+      {contribution && <ContributionNote result={contribution} state={state} onRemove={onRemove} />}
       {children}
     </section>
   )
 }
 
-function UnderlyingRow({ pick, data, loading, added, onRemove, onRetry }: {
-  pick: UnderlyingPick; data: ProductUnderlying | null; loading: boolean; added: boolean; onRemove: () => void
-  onRetry: () => void
+const CONTRIBUTION_WORDS = { coupon: 'coupon au pair', participation: 'participation au pair', price: 'prix juste' } as const
+
+/** Valeurs qui n'apportent presque rien au produit (spec basket-contribution) : chiffres sans elles, et « Retirer ». */
+function ContributionNote({ result, state, onRemove }: {
+  result: ContributionResult; state: ProductState; onRemove: Props['onRemove']
+}) {
+  const idle = result.rows.filter((r) => r.negligible)
+  if (!idle.length || result.measure == null) return null
+  const word = CONTRIBUTION_WORDS[result.measure]
+  const name = (t: string) => state.underlyings.find((u) => u.ticker === t)?.name ?? t
+  const pct = (v: number | null) => formatPercent(v, 2) ?? ABSENT
+  return (
+    <div className="contribution-note" role="status" aria-label="Apport des valeurs">
+      {idle.map((r) => {
+        const gap = r.fairPct != null && result.fairPct != null ? r.fairPct - result.fairPct : null
+        return (
+          <p key={r.ticker}>
+            <strong>{name(r.ticker)}</strong> n’apporte presque rien au produit : sans cette valeur, {word} {pct(r.fairPct)}
+            {' '}au lieu de {pct(result.fairPct)}{gap != null && ` (${formatNumber(gap, 2, true)} ${Math.abs(gap) >= 2 ? 'pts' : 'pt'})`}, perte en capital
+            {' '}{formatPercent(r.lossProbability, 1)} au lieu de {formatPercent(result.lossProbability, 1)}.
+            {' '}<button type="button" className="filter-trigger" onClick={() => onRemove(r.ticker)}>Retirer {name(r.ticker)}</button>
+          </p>
+        )
+      })}
+    </div>
+  )
+}
+
+function UnderlyingRow({ pick, data, loading, added, onDividendChange, onRemove, onRetry }: {
+  pick: UnderlyingPick; data: ProductUnderlying | null; loading: boolean; added: boolean
+  onDividendChange: (text: string) => void; onRemove: () => void; onRetry: () => void
 }) {
   const rowClass = added ? 'is-added' : undefined
   const identity = (
@@ -212,18 +256,46 @@ function UnderlyingRow({ pick, data, loading, added, onRemove, onRetry }: {
     )
   }
   const tone = (t: string | null) => (t ? `num tone-${t}` : 'num')
+  const index = data.kind === 'index'
   return (
     <tr className={rowClass}>
       {identity}
       <td>{text(data.currency)}</td>
-      <td className="product-sector">{text(data.sector)}</td>
+      <td className="product-sector">{index ? 'Indice' : text(data.sector)}</td>
       <td className="num">{text(formatNumber(data.initialLevel, 2))}</td>
-      <td className={tone(pegTone(data.peg))}>{text(formatNumber(data.peg, 1))}</td>
+      <td className={index ? 'num' : tone(pegTone(data.peg))}>{index ? absent : text(formatNumber(data.peg, 1))}</td>
       <td className="num">{text(formatPercent(data.vol252, 1))}</td>
-      <td className="num">{text(formatPercent(data.dividendYield ?? 0, 1))}</td>
-      <td className={tone(upsideTone(data.upsidePct))}>{text(formatPercent(data.upsidePct, 1, true))}</td>
+      <DividendCell pick={pick} data={data} onChange={onDividendChange} />
+      <td className={index ? 'num' : tone(upsideTone(data.upsidePct))}>
+        {index ? absent : text(formatPercent(data.upsidePct, 1, true))}
+      </td>
       {remove}
     </tr>
+  )
+}
+
+/**
+ * Dividende retenu (spec product-builder) : champ compact, l'estimation en grisé tant que rien n'est saisi, et sa source
+ * dessous ; une saisie hors bornes s'affiche sous la cellule et suspend le calcul.
+ */
+function DividendCell({ pick, data, onChange }: {
+  pick: UnderlyingPick; data: ProductUnderlying; onChange: (text: string) => void
+}) {
+  const id = `product-dividend-${pick.ticker}`
+  const error = dividendError(pick.dividendPct)
+  const typed = (pick.dividendPct ?? '').trim() !== ''
+  const estimate = data.dividendSource !== 'override' ? formatNumber(data.dividendYield ?? 0, 2) : null
+  const source = typed && !error ? 'override' : data.dividendSource
+  return (
+    <td className="num product-dividend">
+      <input id={id} className="bound-input product-dividend-input" inputMode="decimal" value={pick.dividendPct ?? ''}
+        placeholder={estimate ?? ''} aria-label={`Dividende de ${pick.ticker}, en %`}
+        aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : `${id}-source`}
+        onChange={(e) => onChange(e.target.value)} />
+      {error
+        ? <p className="criterion-error micro" id={`${id}-error`}>{error}</p>
+        : source && <p className="micro product-dividend-source" id={`${id}-source`}>{DIVIDEND_SOURCE_LABELS[source]}</p>}
+    </td>
   )
 }
 
@@ -457,6 +529,11 @@ function ProductResult({ state, price, stale, error, onRetry, observations }: {
         <p className="topbar-error" role="alert">Calcul indisponible : {error} <button type="button" onClick={onRetry}>Réessayer</button></p>
       )}
       {!price && !error && <p className="empty" role="status">Calcul…</p>}
+      {price?.underlyings.filter((u) => u.dividendSource === 'unknown').map((u) => (
+        <p key={u.ticker} className="product-dividend-alert" role="status">
+          Dividende de {u.ticker} inconnu : 0 % retenu, saisissez-le
+        </p>
+      ))}
       {price && terms && (
         <>
           {price.error

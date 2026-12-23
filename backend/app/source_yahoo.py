@@ -21,7 +21,7 @@ RETRYABLE_ERRORS = (YFRateLimitError, RequestException, ConnectionError, Timeout
 RATE_LIMIT_ERRORS = (YFRateLimitError,)
 
 INFO_KEYS = (
-    "longName", "shortName", "sector", "currency", "financialCurrency", "exchangeTimezoneName",
+    "longName", "shortName", "quoteType", "sector", "currency", "financialCurrency", "exchangeTimezoneName",
     "trailingPE", "trailingEps", "trailingPegRatio", "pegRatio", "marketCap", "enterpriseToEbitda", "operatingCashflow",
     "dividendYield", "dividendRate", "trailingAnnualDividendRate", "exDividendDate",
     "recommendationMean", "numberOfAnalystOpinions", "targetMeanPrice",
@@ -142,14 +142,19 @@ def download_search(query: str) -> list[dict]:
     return [{k: q.get(k) for k in SEARCH_FIELDS} for q in found.quotes]
 
 
+SEARCH_KINDS = {"EQUITY": "stock", "INDEX": "index"}
+
+
 def normalize_search(quotes: list[dict]) -> list[dict]:
-    """Actions cotées sur un marché réglementé, dans l'ordre de Yahoo, 8 au plus : `{ticker, name, exchange}`."""
+    """Actions et indices cotés sur un marché réglementé, dans l'ordre de Yahoo, 8 au plus :
+    `{ticker, name, exchange, kind}` ; ETF, fonds, devises et contrats à terme écartés."""
     out = []
     for q in quotes:
-        if q.get("quoteType") != "EQUITY" or q.get("exchange") in OTC_EXCHANGES or not q.get("symbol"):
+        kind = SEARCH_KINDS.get(q.get("quoteType"))
+        if kind is None or q.get("exchange") in OTC_EXCHANGES or not q.get("symbol"):
             continue
         out.append({"ticker": q["symbol"], "name": q.get("longname") or q.get("shortname") or q["symbol"],
-                     "exchange": q.get("exchDisp") or q.get("exchange")})
+                     "exchange": q.get("exchDisp") or q.get("exchange"), "kind": kind})
     return out[:SEARCH_LIMIT]
 
 

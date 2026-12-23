@@ -15,6 +15,7 @@ import numpy as np
 
 from app.basket import MAX_BASKET, MIN_COMMON_RETURNS, BasketAnalysis, StockInputs, analyze
 from app.cache import MACRO_KEY, UNIVERSE_KEY, Cache
+from app.macro import RATE_SERIES, SHORT_MONTHS
 from app.markets import Constituent, Universe
 from app.models import ApiModel, PricePoint, Provenance, ScreenerStock, StockDetailsRecord
 from app.refresh import utcnow
@@ -188,9 +189,12 @@ class BasketData:
         )
 
     def risk_free_rate(self, currency: str | None, maturity_months: int) -> RiskFreeRate:
-        """USD : Trésor américain le plus proche de la maturité ; EUR : taux de dépôt de la BCE ; sinon 3,0 %."""
+        """USD : Trésor américain le plus proche de la maturité ; EUR : taux de dépôt de la BCE ; dix autres devises :
+        taux mensuel de l'OCDE, libellé avec son mois ; sinon 3,0 % (spec product-structurer)."""
         markets, economy, _ = self.cache.read_macro()
         found: tuple[float | None, str] = (None, "")
+        # Le pence (GBp) prend le taux de la livre.
+        rate_def = next((d for d in RATE_SERIES if d.id == f"rate-{(currency or '').lower()}"), None)
         if currency == "USD":
             years = maturity_months / 12
             _, sid, label = min(TREASURIES, key=lambda t: abs(t[0] - years))
@@ -199,9 +203,14 @@ class BasketData:
         elif currency == "EUR":
             series = economy.get("ecb-deposit")
             found = (series.last if series else None, "Taux de dépôt de la BCE")
+        elif rate_def is not None:
+            series = economy.get(rate_def.id)
+            month = f", {SHORT_MONTHS[series.period.month - 1]} {series.period.year}" if series and series.period else ""
+            found = (series.last if series else None, rate_def.label + month)
         if found[0] is not None:
             return RiskFreeRate(currency=currency, rate=found[0], label=found[1])
-        reason = f"taux {found[1]} indisponible" if found[1] else f"pas de taux suivi pour la devise {currency or 'inconnue'}"
+        reason = (f"{found[1][0].lower()}{found[1][1:]} indisponible" if found[1]
+                  else f"pas de taux suivi pour la devise {currency or 'inconnue'}")
         return RiskFreeRate(currency=currency, rate=FALLBACK_RATE, label="Taux de repli",
                             note=f"Taux sans risque de repli à {FALLBACK_RATE:g} % : {reason}.")
 

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ApiError, fetchProductReport, type ProductConfig } from '../api'
+import { ApiError, fetchProductReport, type BacktestHorizon, type ProductConfig } from '../api'
 import { formatNumber } from '../format'
 import { productRequest, type ProductState } from '../product'
 import type { MonteCarloState } from '../useProduct'
@@ -17,7 +17,11 @@ function save(blob: Blob, fileName: string) {
 }
 
 /** Bouton « Rapport » en bas du sous-onglet Produit (spec product-report) : génère et télécharge le PDF du produit. */
-export function ReportButton({ state, config, mc }: { state: ProductState; config: ProductConfig; mc: MonteCarloState }) {
+export function ReportButton({ state, config, mc, horizon }: {
+  state: ProductState; config: ProductConfig; mc: MonteCarloState
+  /** Horizon choisi dans le sous-onglet Backtest : le rapport rejoue le produit dessus (spec product-backtest). */
+  horizon: BacktestHorizon
+}) {
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Sur le sous-onglet Produit lui-même, la raison ne renvoie pas ailleurs.
@@ -32,7 +36,7 @@ export function ReportButton({ state, config, mc }: { state: ProductState; confi
     const { tickers, params } = JSON.parse(key)
     setGenerating(true)
     setError(null)
-    fetchProductReport(tickers, params, mcPaths)
+    fetchProductReport(tickers, params, mcPaths, horizon)
       .then(({ blob, fileName }) => save(blob, fileName))
       .catch((e: Error) => setError(e instanceof ApiError ? e.message : 'Génération impossible.'))
       .finally(() => setGenerating(false))
@@ -45,7 +49,8 @@ export function ReportButton({ state, config, mc }: { state: ProductState; confi
           onClick={generate}>{generating ? 'Génération en cours…' : 'Rapport'}</button>
         <span className="micro">
           {gate ?? `PDF A4 du produit, mise en page provisoire${mcPaths != null
-            ? ` ; avec le Monte Carlo de ${formatNumber(mcPaths, 0)} trajectoires` : ''}`}
+            ? ` ; avec le Monte Carlo de ${formatNumber(mcPaths, 0)} trajectoires` : ''} ; backtest sur ${
+            horizon === 'max' ? 'tout l’historique' : `${horizon} ans`}`}
         </span>
       </div>
       {error && <p className="topbar-error" role="alert">PDF indisponible : {error}</p>}

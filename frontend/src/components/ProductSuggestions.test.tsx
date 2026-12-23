@@ -27,13 +27,14 @@ const product = (tickers: string[]): ProductState => ({
 
 const suggestion = (ticker: string, overrides: Partial<Suggestion> = {}): Suggestion => ({
   ticker, name: `${ticker} SA`, sector: 'Industrials', currency: 'EUR', correlation: 0.31, volPct: 27.4, peg: 1.4,
-  upsidePct: 12.5, ...overrides,
+  upsidePct: 12.5, kind: 'stock', ...overrides,
 })
 
 /** Ouvre le sous-onglet Produit ; le coupon au pair vaut 9,21 % pour le panier, 11,02 % avec une valeur en plus. Un
  * discount a un prix juste de 92 %, 89,50 % avec une valeur en plus. */
-function open(tickers: string[], extra = 0, discount = false, suggestionsOpen = true) {
+function open(tickers: string[], extra = 0, discount = false, suggestionsOpen = true, indices = false) {
   const stored = product(tickers)
+  if (indices) stored.underlyings = stored.underlyings.map((u) => ({ ...u, kind: 'index' as const }))
   if (suggestionsOpen) localStorage.setItem('fundamentals.suggestions.open', 'true')
   if (discount) stored.draft = { ...stored.draft, archetype: 'discount_certificate', values: { ...stored.draft.values, maturityMonths: '12', capPct: '100' } }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
@@ -52,6 +53,9 @@ function open(tickers: string[], extra = 0, discount = false, suggestionsOpen = 
       const body = JSON.parse(String(init!.body))
       sent.push(body)
       const more = Array.from({ length: extra }, (_, i) => suggestion(`S${i}.PA`))
+      if (indices) {
+        return { suggestions: [suggestion('^N225', { name: 'Nikkei 225', kind: 'index', currency: 'JPY', sector: null, peg: null, upsidePct: null })] }
+      }
       return { suggestions: [suggestion('HO.PA', { name: 'Thales' }), suggestion('AIR.PA', { volPct: null, peg: 3.1 }), ...more] }
     },
   })
@@ -185,5 +189,25 @@ describe('suggestions', () => {
     expect(last()).toHaveTextContent('HO.PA')
     expect(last()).toHaveClass('is-added')
     await vi.waitFor(() => expect(last()).not.toHaveClass('is-added'), { timeout: 3000 })
+  })
+
+  it('panier d’indices : tris par corrélation seuls, sans filtres ni PEG ; un indice ajouté porte la marque « Indice »', async () => {
+    // Scénarios « Contrôles d'un panier d'indices » et « Indice ajouté ».
+    const sent = open(['^STOXX50E', '^GSPC'], 0, false, true, true)
+    const region = await panel()
+    const nikkei = await within(region).findByRole('row', { name: /Nikkei 225/ })
+    expect(sent.at(-1)!.sort).toBe('correlation')
+    const sorts = within(region).getByRole('combobox', { name: 'Tri des suggestions' })
+    expect(within(sorts).getAllByRole('option').map((o) => o.textContent)).toEqual(['Corrélation la plus faible', 'Corrélation la plus élevée'])
+    expect(within(region).queryByRole('checkbox')).toBeNull()
+    expect(within(region).getByRole('columnheader', { name: 'Indice' })).toBeInTheDocument()
+    expect(within(region).queryByRole('columnheader', { name: 'PEG' })).toBeNull()
+    expect(within(nikkei).getAllByRole('cell').map((c) => plain(c.textContent)).slice(1, 4)).toEqual(['JPY', '0,31', '27,4 %'])
+
+    await userEvent.click(within(nikkei).getByRole('button', { name: 'Ajouter ^N225' }))
+    const last = within(screen.getByRole('region', { name: 'Sous-jacents' })).getAllByRole('row').filter((r) => !region.contains(r)).at(-1)!
+    expect(last).toHaveTextContent('^N225')
+    // Entré comme indice : la marque « Indice » de la ligne vient ensuite du calcul, qui lit le type de la fiche.
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).underlyings.at(-1)).toMatchObject({ ticker: '^N225', kind: 'index' })
   })
 })

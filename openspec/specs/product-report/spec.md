@@ -29,11 +29,11 @@ Le bouton « Rapport » SHALL demander le rapport au serveur, indiquer « Géné
 - **THEN** le sous-onglet Produit affiche que la génération du PDF est indisponible et comment l'installer
 
 ### Requirement: Sections du rapport
-Le PDF SHALL suivre la structure du rapport de référence du structureur, en quatre parties : page de garde ; paramètres et diagnostic ; détails par actif, corrélation et simulation ; avertissement. Les chiffres propres à l'application (coupon au pair, tableau du risque worst-of, résultats simulés, échéancier, profil de remboursement, distribution du Monte Carlo) complètent la partie où ils se rattachent.
+Le PDF SHALL suivre la structure du rapport de référence du structureur, en cinq parties : page de garde ; paramètres et diagnostic ; détails par actif, corrélation et simulation ; backtest historique ; avertissement. Les chiffres propres à l'application (coupon au pair, tableau du risque worst-of, résultats simulés, échéancier, profil de remboursement, distribution du Monte Carlo) complètent la partie où ils se rattachent.
 
 #### Scenario: Ordre d'un Phoenix worst-of
 - **WHEN** le rapport d'un Phoenix worst-of de trois valeurs est généré après un Monte Carlo
-- **THEN** le PDF donne, dans l'ordre : page de garde ; paramètres, profil de risque, indicateurs clés, risque worst-of ; détails par actif, corrélation, simulation Monte Carlo, résultats simulés, échéancier, profil de remboursement, distribution ; avertissement
+- **THEN** le PDF donne, dans l'ordre : page de garde ; paramètres, profil de risque, indicateurs clés, risque worst-of ; détails par actif, corrélation, simulation Monte Carlo, résultats simulés, échéancier, profil de remboursement, distribution ; backtest historique ; avertissement
 
 #### Scenario: Panier équipondéré sans Monte Carlo
 - **WHEN** le rapport d'une Athena équipondérée est généré sans simulation de Monte Carlo
@@ -51,7 +51,7 @@ La première page SHALL porter seule, de haut en bas : le nom de l'application �
 - **THEN** la ligne des termes est « 3 ans | Capital protégé à 100 % | Désactivation 130 % | Rebate 5 % »
 
 ### Requirement: Paramètres du rapport
-La partie Paramètres et diagnostic SHALL commencer par une grille de tous les paramètres du produit, dont la dégressivité et sa fréquence pour un autocall, puis la mesure de référence du mécanisme : le coupon (au pair, ou saisi avec le coupon au pair à côté), la participation au pair, ou le prix juste avec sa décote ou sa prime.
+La partie Paramètres et diagnostic SHALL commencer par une grille de tous les paramètres du produit, dont la dégressivité et sa fréquence pour un autocall, puis la mesure de référence du mécanisme : le coupon (au pair, ou saisi avec le coupon au pair à côté), la participation au pair, ou le prix juste avec sa décote ou sa prime. Quand un dividende a été saisi ou est inconnu, la grille le dit, sous-jacent par sous-jacent.
 
 #### Scenario: Coupon saisi
 - **WHEN** l'utilisateur a saisi un coupon de 8 % par an
@@ -60,6 +60,10 @@ La partie Paramètres et diagnostic SHALL commencer par une grille de tous les p
 #### Scenario: Prix juste d'un discount
 - **WHEN** le rapport d'un discount au prix juste de 92,00 % est généré
 - **THEN** la grille donne la maturité, le cap, puis le prix juste de 92,00 % et la décote de 8,00 %
+
+#### Scenario: Dividende saisi dans la grille
+- **WHEN** le rapport d'un produit sur ^STOXX50E avec un dividende saisi de 5 % est généré
+- **THEN** la grille donne « Dividende retenu · ^STOXX50E : 5,00 % (saisi) »
 
 ### Requirement: Profil de risque du rapport
 Le profil de risque SHALL donner le profil du Diagnostic (« Prudent », « Équilibré » ou « Agressif »), la volatilité 1 an et la corrélation moyennes, puis une alerte par facteur noté élevé et pour un stress récent, avec sa valeur.
@@ -73,11 +77,15 @@ Le profil de risque SHALL donner le profil du Diagnostic (« Prudent », « Équ
 - **THEN** le profil s'affiche en cartes : le verdict avec ses points en barre de score, puis chaque facteur noté avec sa valeur, sa note et une barre à trois zones aux seuils du profil, le point de la valeur dans la couleur de sa note
 
 ### Requirement: Indicateurs clés du rapport
-Les indicateurs clés SHALL donner les moyennes du panier : volatilité 1 an, corrélation, PEG (sur les valeurs dont il est connu), dividende et potentiel, et le nombre de secteurs.
+Les indicateurs clés SHALL donner les moyennes du panier : volatilité 1 an, corrélation, PEG (sur les valeurs dont il est connu), dividende retenu et potentiel, et le nombre de secteurs. Un indice ne compte pas dans le nombre de secteurs ; l'indicateur dit combien d'indices le panier contient.
 
 #### Scenario: PEG inconnu
 - **WHEN** une valeur sur trois n'a pas de PEG
 - **THEN** le PEG moyen est celui des deux autres, avec la mention « sur 2 valeurs »
+
+#### Scenario: Panier avec un indice
+- **WHEN** le rapport porte sur ^STOXX50E, ASML.AS et SAP.DE (Technology)
+- **THEN** l'indicateur des secteurs vaut 1, avec la mention « Technology · 1 indice », et le PEG moyen porte « sur 2 valeurs »
 
 ### Requirement: Mesures du risque worst-of
 Pour un worst-of de deux valeurs ou plus, le bloc Risque worst-of SHALL donner quatre mesures, définies dans le design (décision 6) : volatilité max (et sa valeur), dispersion, stress récent, ratio de danger. Puis le score de risque sur 100, son niveau sur 5, une phrase par alerte, et le tableau Sous la protection / La moins performante du Diagnostic.
@@ -91,7 +99,7 @@ Pour un worst-of de deux valeurs ou plus, le bloc Risque worst-of SHALL donner q
 - **THEN** le score vaut 100/100, niveau 5/5 « Très élevé »
 
 ### Requirement: Détails par actif
-Chaque sous-jacent SHALL avoir sa fiche : nom, ticker, dernier cours, secteur, place, devise ; fourchettes 52 semaines et 4 semaines (plus bas, cours, plus haut) ; moyennes mobiles 20 et 50 séances, marquées quand le cours est dessous ; volatilité 30 jours et 1 an, PEG, note des analystes (1 achat fort à 5 vente), potentiel, dividende.
+Chaque sous-jacent SHALL avoir sa fiche : nom, ticker, dernier cours, secteur, place, devise ; fourchettes 52 semaines et 4 semaines (plus bas, cours, plus haut) ; moyennes mobiles 20 et 50 séances, marquées quand le cours est dessous ; volatilité 30 jours et 1 an, PEG, note des analystes (1 achat fort à 5 vente), potentiel, dividende retenu avec sa source. La fiche d'un indice dit « Indice » à la place du secteur, et n'affiche ni PEG, ni note des analystes, ni potentiel.
 
 #### Scenario: Cours sous ses moyennes
 - **WHEN** le cours d'une valeur est sous ses moyennes mobiles 20 et 50 séances
@@ -100,6 +108,10 @@ Chaque sous-jacent SHALL avoir sa fiche : nom, ticker, dernier cours, secteur, p
 #### Scenario: Position dans la fourchette
 - **WHEN** le dernier cours est dans le tiers haut de sa fourchette 52 semaines
 - **THEN** la barre de la fourchette place le point du cours dans ce tiers, avec le plus bas, le cours et le plus haut écrits en chiffres
+
+#### Scenario: Fiche d'un indice
+- **WHEN** le rapport d'un Phoenix sur ^STOXX50E avec un dividende saisi de 5 % est généré
+- **THEN** la fiche de ^STOXX50E donne ses fourchettes, ses moyennes mobiles et ses volatilités, « Indice » à la place du secteur, un dividende de 5 % « saisi », et aucune ligne PEG, note des analystes ou potentiel
 
 ### Requirement: Corrélation du rapport
 La partie Corrélation SHALL donner la corrélation de chaque paire de sous-jacents en carte de chaleur (triangle inférieur, une case teintée par paire, lisible quel que soit le nombre de sous-jacents), notée « faible » (sous 0,3), « modérée » ou « forte » (0,6 et plus), puis la moyenne et sa lecture pour le produit. Pour un worst-of, une corrélation faible se lit comme un risque, jamais comme une diversification.
@@ -191,8 +203,23 @@ Le fichier SHALL s'appeler `<Mécanisme>_<tickers séparés par des tirets>_<dat
 - **THEN** le fichier s'appelle `SharkFin_TTE.PA_2026-12-17.pdf`
 
 ### Requirement: Endpoint du rapport
-`POST /api/products/report` SHALL recevoir le corps de `POST /api/products/price` et, en option, le nombre de trajectoires de la dernière simulation de Monte Carlo, et rendre le PDF (`application/pdf`) avec son nom de fichier. Erreurs : 422 pour un produit invalide, 503 si le rendu est indisponible.
+`POST /api/products/report` SHALL recevoir le corps de `POST /api/products/price` et, en option, le nombre de trajectoires de la dernière simulation de Monte Carlo et l'horizon du backtest (5, 10 ou 20 ans, ou max ; 10 ans par défaut), et rendre le PDF (`application/pdf`) avec son nom de fichier. Erreurs : 422 pour un produit invalide, 503 si le rendu est indisponible.
 
 #### Scenario: Produit invalide
 - **WHEN** la requête porte une maturité de 120 mois
 - **THEN** la réponse est une erreur 422, sans PDF
+
+#### Scenario: Horizon refusé
+- **WHEN** la requête porte un horizon de backtest de 7 ans
+- **THEN** la réponse est une erreur 422 sur le champ horizon
+
+### Requirement: Backtest du rapport
+Le rapport SHALL contenir, avant l'avertissement, la partie « Backtest historique » : le backtest roulé sur l'horizon choisi dans le sous-onglet Backtest (10 ans par défaut), avec les chiffres de l'écran, la courbe de valeur avec ses crises et ses fins de roll, la table des crises traversées et les avertissements du backtest, sans le commentaire IA. Un backtest refusé SHALL laisser la partie avec sa raison.
+
+#### Scenario: Backtest sur 20 ans
+- **WHEN** le structureur a choisi 20 ans dans le sous-onglet Backtest et génère le rapport
+- **THEN** la partie Backtest historique porte sur 20 ans, avec les mêmes chiffres que l'écran
+
+#### Scenario: Historique trop court
+- **WHEN** aucun roll n'arrive à son terme sur l'historique commun
+- **THEN** la partie dit « Backtest impossible » avec la raison, et le reste du rapport est inchangé

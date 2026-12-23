@@ -72,7 +72,7 @@ Partout où le diagnostic affiche la volatilité 1 an moyenne, la corrélation m
 - **THEN** elle s'affiche en Très défavorable, dans le profil comme dans la section Panier
 
 ### Requirement: Agrégats du panier
-La section Panier SHALL afficher, dans cet ordre : la volatilité 1 an moyenne, la corrélation moyenne des paires, le rendement du dividende moyen, le potentiel moyen d'après les analystes, et le nombre de secteurs avec leur liste. La corrélation suit la méthode de `basket-analytics` et affiche sa fenêtre.
+La section Panier SHALL afficher, dans cet ordre : la volatilité 1 an moyenne, la corrélation moyenne des paires, le rendement du dividende moyen, le potentiel moyen d'après les analystes, et le nombre de secteurs avec leur liste. La corrélation suit la méthode de `basket-analytics` et affiche sa fenêtre. Le dividende moyen porte sur les dividendes retenus (`product-builder`). Un indice ne compte pas dans le nombre de secteurs ; la section dit combien d'indices le panier contient.
 
 #### Scenario: Panier de trois valeurs
 - **WHEN** le panier compte ASML.AS (Technology), SAP.DE (Technology) et MC.PA (Consumer Cyclical)
@@ -82,6 +82,14 @@ La section Panier SHALL afficher, dans cet ordre : la volatilité 1 an moyenne, 
 - **WHEN** le produit porte sur une seule valeur
 - **THEN** la corrélation moyenne s'affiche « — » et le nombre de secteurs vaut 1
 
+#### Scenario: Panier avec un indice
+- **WHEN** le panier compte ^STOXX50E et ASML.AS (Technology)
+- **THEN** la section affiche « 1 secteur : Technology · 1 indice »
+
+#### Scenario: Indice seul
+- **WHEN** le produit porte sur ^GSPC seul
+- **THEN** la section affiche « 1 indice » à la place du nombre de secteurs, et le potentiel moyen « — »
+
 ### Requirement: Moyennes du panier
 Les moyennes SHALL être équipondérées. Un dividende absent compte pour 0 %. Un potentiel inconnu est écarté de la moyenne, qui indique alors sur combien de valeurs elle porte. Une volatilité inconnue rend le produit incalculable (`product-builder`).
 
@@ -90,11 +98,15 @@ Les moyennes SHALL être équipondérées. Un dividende absent compte pour 0 %. 
 - **THEN** le potentiel moyen porte sur trois valeurs et l'indique « sur 3 valeurs »
 
 ### Requirement: Lignes des sous-jacents du diagnostic
-Sous les agrégats, chaque sous-jacent SHALL avoir une ligne : nom, ticker, secteur, volatilité 1 an, PEG avec le cran de couleur du tableau des valeurs, rendement du dividende et potentiel.
+Sous les agrégats, chaque sous-jacent SHALL avoir une ligne : nom, ticker, secteur, volatilité 1 an, PEG avec le cran de couleur du tableau des valeurs, dividende retenu avec sa source, et potentiel. Un indice affiche « Indice » à la place du secteur, et « — » pour le PEG et le potentiel.
 
 #### Scenario: Ligne d'une valeur
 - **WHEN** le diagnostic d'un panier contenant AAPL est affiché
 - **THEN** la ligne d'AAPL montre son secteur, sa volatilité 1 an, son PEG coloré, son dividende et son potentiel
+
+#### Scenario: Ligne d'un indice
+- **WHEN** le diagnostic d'un panier contenant ^FCHI avec un dividende saisi de 3 % est affiché
+- **THEN** la ligne de ^FCHI montre « Indice », sa volatilité 1 an, « — » pour le PEG et le potentiel, et 3 % marqué « Saisi »
 
 ### Requirement: Risque de chaque valeur du worst-of
 Pour un panier worst-of, la section Risque worst-of SHALL donner, pour chaque valeur, la probabilité simulée que sa performance à l'échéance soit sous la barrière de protection, et la probabilité qu'elle soit la moins performante du panier à la fin de vie du produit (rappel ou échéance). Ces dernières totalisent 100 %.

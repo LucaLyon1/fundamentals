@@ -28,20 +28,21 @@ class BasketSummary(ApiModel):
     mean_dividend_yield: float  # en % ; un dividende absent compte pour 0 %
     mean_upside_pct: float | None = None  # sur les valeurs dont le potentiel est connu
     upside_count: int  # nombre de valeurs de la moyenne du potentiel
-    sectors: list[str]  # secteurs distincts, dans l'ordre du panier
+    sectors: list[str]  # secteurs distincts, dans l'ordre du panier ; un indice n'en a pas
+    index_count: int = 0  # indices du panier (spec product-builder)
 
 
 def basket_summary(sectors: Sequence[str | None], dividends: Sequence[float | None],
                    upsides: Sequence[float | None], aggregates: BasketAggregates,
-                   correlation: CorrelationMatrix) -> BasketSummary:
-    """Moyennes équipondérées du panier (spec product-diagnosis, « Moyennes du panier »)."""
+                   correlation: CorrelationMatrix, kinds: Sequence[str] = ()) -> BasketSummary:
+    """Moyennes équipondérées du panier (spec product-diagnosis, « Moyennes du panier ») ; dividendes retenus."""
     known = [u for u in upsides if u is not None]
     return BasketSummary(
         count=len(sectors), mean_vol252=aggregates.mean_vol252, mean_correlation=aggregates.mean_correlation,
         correlation_method=correlation.method, correlation_window=correlation.window,
         mean_dividend_yield=float(np.mean([d or 0.0 for d in dividends])) if dividends else 0.0,
         mean_upside_pct=float(np.mean(known)) if known else None, upside_count=len(known),
-        sectors=list(dict.fromkeys(s for s in sectors if s)))
+        sectors=list(dict.fromkeys(s for s in sectors if s)), index_count=sum(k == "index" for k in kinds))
 
 
 # --- Profil du produit ------------------------------------------------------------------------

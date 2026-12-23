@@ -281,6 +281,10 @@ export const MACRO_HELP: Record<string, Help> = {
     why: 'Le PER sur 10 ans de Robert Shiller : il lisse le cycle des bénéfices. Élevé, il a précédé des rendements faibles sur la décennie suivante, sans dater les retournements.',
     choices: `Cours du S&P 500 rapporté à la moyenne des bénéfices réels des 10 dernières années, mensuel, depuis 1881. Le centile compare la dernière valeur à tout l’historique. Sur la courbe, les quartiles (Q1, médiane, Q3) et les déciles D1 et D9 sont calculés sur tout l’historique depuis 1881 : un quart des mois passés est sous Q1, un dixième au-dessus de D9. ${SHILLER}`,
   },
+  'tobin-q': {
+    why: 'Valeur de marché des entreprises américaines rapportée au coût de remplacement de leurs actifs : au-dessus de sa moyenne, le marché paie le capital plus cher qu’il ne coûte à reconstruire.',
+    choices: `Capitalisation des sociétés non financières américaines divisée par leur valeur nette aux prix de remplacement (comptes financiers de la Fed, Z.1), trimestriel. Estimation : la dernière valeur peut être révisée. Le centile compare la dernière valeur à tout l’historique. ${FRED}`,
+  },
 }
 
 // --- Terminal : produit structuré (spec product-structurer) -----------------------------

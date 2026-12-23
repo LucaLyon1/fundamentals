@@ -19,8 +19,8 @@ from app.structurer import ProductParams, payoff, resolve_terms
 from tests.test_api_products import NOW, UNIVERSE, FakeHistory, FakeProfile, make_client
 
 THREE = ["ASML.AS", "SAP.DE", "MC.PA"]
-SECTIONS = ["garde", "caracteristiques", "diagnostic", "risque-worst-of", "details-par-actif", "monte-carlo", "resultats",
-            "echeancier", "profil-de-remboursement", "placements-simples", "distribution", "avertissement"]
+SECTIONS = ["garde", "details-par-actif", "caracteristiques", "diagnostic", "risque-worst-of", "monte-carlo", "resultats",
+            "echeancier", "profil-de-remboursement", "placements-simples", "distribution", "backtest", "avertissement"]
 
 
 def service_of(tmp_path) -> ProductService:
@@ -384,3 +384,90 @@ def test_discount_achete_au_prix_juste_dans_la_comparaison():
     bm = benchmark(terms, sim, cashflows(terms, sim, 0.0), market, 92.0)
     assert bm.product.p50 == pytest.approx((100 / 92 - 1) * 100)
     assert bm.value_pct == pytest.approx(100 / 92 * 100)
+
+
+def test_rapport_d_un_indice(tmp_path):
+    # Scénarios « Fiche d'un indice », « Panier avec un indice » et « Dividende saisi dans la grille ».
+    parts = service_of(tmp_path).report_parts(ProductPriceIn(
+        tickers=["^STOXX50E", "HO.PA"], params=ProductParams(dividends={"^STOXX50E": 5})))
+    secteurs = basket_cards(parts)[-1]
+    assert (secteurs["value"], secteurs["note"]) == ("1", "Industrials · 1 indice")
+    html = report_html(parts)
+    assert "Dividende retenu · ^STOXX50E" in html and "5,00\xa0% (saisi)" in html
+    assert "Dividende retenu · HO.PA" not in html  # dividende Yahoo : pas de ligne dans la grille
+    index_card, stock_card = re.findall(r'<article class="asset">(.*?)</article>', html, re.S)
+    assert '<span class="tag">Indice</span>' in index_card and "<dt>PEG</dt>" not in index_card
+    assert "<dt>Analystes</dt>" not in index_card and "<dt>Potentiel</dt>" not in index_card
+    assert "5,00\xa0%</strong> (saisi)" in index_card
+    assert "<dt>PEG</dt>" in stock_card and "1,20\xa0%</strong> (Yahoo)" in stock_card
+
+
+def test_backtest_du_rapport(tmp_path):
+    # Scénario « Backtest dans le rapport » : chiffres, courbe avec crises et fins de roll, table des crises.
+    from datetime import date
+    from app.product_analytics import rolled_backtest
+    from app.product_service import BacktestOut
+    from tests.test_product_analytics import business_days, terms
+    from tests.test_rolled_backtest import flat
+    dates = business_days(date(2019, 1, 1), date(2023, 12, 29))
+    closes = flat(dates)
+    closes[dates.index(date(2020, 2, 20)):dates.index(date(2020, 3, 23)) + 1] = 55.0
+    closes[dates.index(date(2020, 3, 24)):] = 90.0
+    t = terms(1, archetype="barrier_reverse_convertible", barrier_observation="american")
+    parts = service_of(tmp_path).report_parts(ProductPriceIn(tickers=THREE))
+    parts.backtest = BacktestOut(terms=t, result=rolled_backtest(t, dates, closes, 5.0, "max"), reference_source="fair")
+    html = report_html(parts)
+    section = html[html.index('id="backtest"'):html.index('id="avertissement"')]
+    assert "100 → 110,0" in section and "coupon appliqué : 5,00\u00a0% par an (au pair)" in section
+    assert "Pertes en crise</dt><dd>1 sur 2" in section and "1,0 an (12 mois)" in section
+    assert section.count('class="crisis"') == 2 and ">Covid</text>" in section
+    assert section.count('class="end end-loss"') == 1 and "Crises traversées" in section
+    assert "<td>Covid-19</td>" in section and "biais du survivant" in section
+
+
+def test_backtest_refuse_dans_le_rapport(tmp_path):
+    # Historique synthétique de trois ans : aucun roll terminé, la raison remplace les chiffres.
+    html = report_html(service_of(tmp_path).report_parts(ProductPriceIn(tickers=THREE)))
+    assert "Backtest impossible : historique commun trop court pour le backtest" in html
+
+
+def snapshot(**kw):
+    from app.models import StockSnapshot
+    return StockSnapshot(ticker="ASML.AS", name="ASML", indices=[], data_status="ok", **kw)
+
+
+def test_consensus_d_une_action_couverte():
+    # Scénario « Action couverte ».
+    from app.models import Breakdown
+    from app.product_report import consensus
+    c = consensus(snapshot(recommendation_score=1.8, analyst_count=32, target_price=820.0,
+                           recommendation_breakdown=Breakdown(strong_buy=10, buy=14, hold=6, sell=2, strong_sell=0)), 700.0)
+    assert c["opinion"] == ("Achat", "good") and c["count"] == 32
+    assert [(v["label"], v["n"], v["tone"]) for v in c["votes"]] == [("Achat", 24, "good"), ("Conserver", 6, "neutral"),
+                                                                    ("Vente", 2, "bad")]
+    assert c["upside"] == pytest.approx(17.142857) and c["upside_tone"] == "good"
+
+
+def test_consensus_incomplet():
+    # Scénarios « Sans couverture » et « Objectif manquant ».
+    from app.models import Breakdown
+    from app.product_report import consensus
+    assert consensus(snapshot(), 700.0) is None and consensus(None, 700.0) is None
+    c = consensus(snapshot(recommendation_score=2.6, recommendation_breakdown=Breakdown(
+        strong_buy=0, buy=3, hold=5, sell=0, strong_sell=0)), 700.0)
+    assert c["target"] is None and c["upside"] is None and [v["label"] for v in c["votes"]] == ["Achat", "Conserver"]
+
+
+def test_bloc_de_consensus_dans_les_fiches(tmp_path):
+    # Scénarios « Plus de note en ligne », « Source du consensus », et fiches juste après la page de garde.
+    from app.models import Breakdown
+    parts = service_of(tmp_path).report_parts(ProductPriceIn(tickers=THREE))
+    parts.snapshots = {"ASML.AS": snapshot(recommendation_score=1.8, analyst_count=32, target_price=820.0,
+                                           recommendation_breakdown=Breakdown(strong_buy=10, buy=14, hold=6, sell=2,
+                                                                              strong_sell=0))}
+    html = report_html(parts)
+    fiches = html[html.index('id="details-par-actif"'):html.index('id="caracteristiques"')]
+    assert fiches.count('class="consensus"') == 3 and fiches.count("Pas de couverture d’analystes") == 2
+    assert "Achat</strong> · 1,8 / 5 · 32 analystes" in fiches and ">24</span>" in fiches
+    assert "<dt>Analystes</dt>" not in fiches and "Consensus : Yahoo Finance, au " in fiches
+    assert sections(html)[:3] == ["garde", "details-par-actif", "caracteristiques"]

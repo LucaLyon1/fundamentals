@@ -34,6 +34,7 @@ def test_pdf_du_phoenix(tmp_path):
     assert f"Coupon au pair {f'{fair:.2f}'.replace('.', ',')} % par an" in " ".join(text)
     assert all(re.search(rf"Page {i} / {len(text)}", t) for i, t in enumerate(text, 1))
     assert "Monte Carlo" not in " ".join(text)
+    assert "Backtest historique" in text[-2] and "Avertissement" in text[-1]  # avant-dernière partie
 
 
 def test_monte_carlo_inclus(tmp_path):
@@ -56,6 +57,8 @@ def test_produit_invalide(tmp_path):
     detail = report(client, status=422, maturityMonths=120).json()["detail"]
     assert detail[0]["field"] == "maturityMonths"
     assert report(client, status=422, paths=1234).json()["detail"][0]["field"] == "paths"
+    bad = client.post("/api/products/report", json={"tickers": THREE, "params": {}, "horizon": 7})
+    assert bad.status_code == 422 and bad.json()["detail"][0]["field"] == "horizon"
     assert report(client, tickers=[], status=422).json()["detail"] == "Produit impossible à calculer : aucun sous-jacent"
 
 
@@ -66,3 +69,10 @@ def test_navigateur_absent(tmp_path, monkeypatch):
     detail = report(client, status=503).json()["detail"]
     assert detail.startswith("Génération du PDF indisponible : Chromium introuvable")
     assert "playwright install --only-shell chromium" in detail
+
+
+def test_pdf_d_un_phoenix_sur_un_indice(tmp_path):
+    # Scénario « Fiche d'un indice » : le PDF est généré, dividende saisi dans la grille.
+    client, _, _ = make_client(tmp_path)
+    text = " ".join(pages(report(client, ["^STOXX50E", "HO.PA"], dividends={"^STOXX50E": 5})))
+    assert "Dividende retenu · ^STOXX50E 5,00 % (saisi)" in text

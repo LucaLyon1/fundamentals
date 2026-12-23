@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
-import type { FxRates, Market, Match, MetricId, ScreenerResult, ScreenerSort, SortOrder } from '../api'
+import type { FxRates, Market, Match, MetricId, ScreenerAgentResult, ScreenerResult, ScreenerSort, SortOrder } from '../api'
 import type { CriterionDraft } from '../criteria'
 import { formatNumber } from '../format'
 import { CriteriaBuilder } from './CriteriaBuilder'
+import { ScreenerAgent } from './ScreenerAgent'
 import { LoadMore } from './LoadMore'
 import { ScreenerMap } from './ScreenerMap'
 import { ScreenerTable } from './ScreenerTable'
@@ -39,6 +40,8 @@ interface Props {
   /** Valeurs cochées pour structurer (spec stock-screener, « Sélection dans les résultats du Screener »). */
   selection?: Selection
   onStructure?: (picks: UnderlyingPick[]) => void
+  /** Agent du Screener (spec screener-agent) : requête d'actions traduite, appliquée comme un screen ouvert. */
+  onAgentQuery?: (query: NonNullable<ScreenerAgentResult['query']>) => void
 }
 
 /** Valeurs transmises au Terminal : ses outils comparent au plus cinq valeurs. */
@@ -91,6 +94,7 @@ export function ScreenerPage(props: Props) {
         )}
       </header>
 
+      {props.onAgentQuery && <ScreenerAgent onQuery={props.onAgentQuery} />}
       {props.currentScreen && (
         <p className="section-title screen-current">
           {props.currentScreen.name}

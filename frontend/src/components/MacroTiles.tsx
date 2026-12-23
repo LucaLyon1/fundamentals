@@ -1,11 +1,11 @@
 /** Cartes de l'onglet Macro (spec macro-dashboard) : série de marché (VIX, écart high yield) et valorisation. */
 import { useId, type ReactNode } from 'react'
-import type { MacroPoint, MarketSeries, ValuationSeries } from '../api'
+import type { EconomySeries, MacroPoint, MarketSeries, ValuationSeries } from '../api'
 import { stressTone, valuationTone, type Tone } from '../colorScale'
 import { ABSENT, formatDate } from '../format'
 import { MACRO_HELP } from '../help'
 import {
-  formatMarketChange, formatMarketLevel, formatPercentile, formatPeriod, formatQuartilePosition, formatValuation,
+  formatEconomyChange, formatEconomyValue, formatMarketChange, formatMarketLevel, formatPercentile, formatPeriod, formatQuartilePosition, formatValuation,
 } from '../macroFormat'
 import { useTooltip } from '../useTooltip'
 import { Sparkline, type Level } from './Sparkline'
@@ -55,6 +55,23 @@ function Curve({ state, points, label, height, reference, levels }: {
   if (state === 'loading') return <Skeleton className="tile-curve-skeleton" />
   if (state === 'empty') return <span className="tile-curve-empty" />
   return <Sparkline points={points} label={label} height={height} fluid reference={reference} levels={levels} />
+}
+
+/** Années sous une courbe d'historique long, au pas qui en garde sept au plus ; placées au point de leur date. */
+function TimeAxis({ points, gutter }: { points: MacroPoint[]; gutter: boolean }) {
+  const first = Number(points[0].date.slice(0, 4))
+  const last = Number(points[points.length - 1].date.slice(0, 4))
+  const step = [1, 2, 5, 10, 20, 25, 50].find((s) => (last - first) / s <= 7) ?? 50
+  const years: number[] = []
+  for (let y = Math.floor(first / step) * step + step; y <= last; y += step) years.push(y)
+  return (
+    <div className={`tile-axis micro num${gutter ? ' has-gutter' : ''}`} aria-hidden="true">
+      {years.map((y) => {
+        const i = points.findIndex((p) => p.date >= `${y}`)
+        return <span key={y} style={{ left: `${(i / (points.length - 1)) * 100}%` }}>{y}</span>
+      })}
+    </div>
+  )
 }
 
 /** Carte ; son ton (`data-tone`) colore le chiffre, la courbe et le liseré du haut. */
@@ -110,6 +127,35 @@ export function MarketTile({ s, refreshing }: { s: MarketSeries; refreshing: boo
   )
 }
 
+// --- Tuile d'économie (vue composée) ----------------------------------------------------------
+
+/** Dernière publication, sa période, l'historique et l'écart à la publication précédente ; sans ton. */
+export function EconomyTile({ s, refreshing }: { s: EconomySeries; refreshing: boolean }) {
+  const state = tileState(s, refreshing)
+  const value = (v: number) => formatEconomyValue(s, v)
+  const h = s.history
+  return (
+    <Tile seriesId={s.id} tone={null}>
+      {(labelId) => (
+        <>
+          <TileLabel id={labelId} label={s.label} seriesId={s.id} />
+          <div className="tile-main">
+            <span className="tile-value num"><Value state={state}>{s.last == null ? null : value(s.last)}</Value></span>
+            <span className="micro tile-side num"><Value state={state}>{s.period ? formatPeriod(s, s.period) : null}</Value></span>
+          </div>
+          <Curve state={state} points={h} height={32}
+            label={h.length > 1 ? `Historique : de ${value(h[0].value)} à ${value(h[h.length - 1].value)}` : ''} />
+          <div className="tile-foot">
+            <dl className="tile-pairs">
+              <Pair term="Écart"><Value state={state}>{s.change == null ? null : formatEconomyChange(s, s.change)}</Value></Pair>
+            </dl>
+          </div>
+        </>
+      )}
+    </Tile>
+  )
+}
+
 // --- Tuile de valorisation ------------------------------------------------------------------
 
 /** Jauge de 0 à 100 qui place le centile, avec un trait à 50, sur un dégradé du bon marché (vert) au cher (rouge). */
@@ -158,6 +204,7 @@ export function ValuationTile({ s, refreshing }: { s: ValuationSeries; refreshin
           {state === 'ready' && position && <p className="tile-position micro">{position}</p>}
           <Curve state={state} points={h} height={40} reference={levels ? null : s.median} levels={levels}
             label={h.length > 1 ? `Historique depuis ${since} : de ${value(h[0].value)} à ${value(h[h.length - 1].value)}, médiane ${value(s.median)}` : ''} />
+          {state === 'ready' && h.length > 1 && <TimeAxis points={h} gutter={levels != null} />}
         </>
       )}
     </Tile>

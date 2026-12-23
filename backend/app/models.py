@@ -493,7 +493,7 @@ class MarketSeriesOut(ApiModel):
 class EconomySeriesOut(ApiModel):
     id: str
     label: str
-    zone: Literal["us", "ea"]
+    zone: Literal["us", "ea", "intl"]  # intl : taux sans risque d'une autre devise, hors de l'onglet Macro
     source: MacroSource = "fred"
     frequency: Literal["monthly", "quarterly", "weekly", "policy"]
     unit: Literal["percent", "thousands", "points", "billions", "index"]
@@ -646,8 +646,9 @@ class TerminalStreamRequest(ApiModel):
 
 
 class SearchResultOut(ApiModel):
-    """Action trouvée par la recherche de valeurs (spec ticker-search)."""
+    """Action ou indice trouvé par la recherche de valeurs (spec ticker-search)."""
     ticker: str
     name: str
     exchange: str | None = None  # place de cotation, telle que Yahoo l'affiche (« Paris », « NASDAQ »)
+    kind: Literal["stock", "index"] = "stock"
     in_universe: bool  # la valeur appartient à un indice de l'application

@@ -7,7 +7,7 @@ import type { MonteCarloResult, ProductDiagnosis, ProductParams } from '../api'
 import App from '../App'
 import { STORAGE_KEY, type ProductState } from '../product'
 import {
-  MARKETS, mockApi, monteCarloResult, PRODUCT_CONFIG, productDiagnosis, productPrice, productStats,
+  MARKETS, mockApi, monteCarloResult, PRODUCT_CONFIG, productDiagnosis, productPrice, productStats, productUnderlying,
 } from '../test-utils'
 
 afterEach(() => {
@@ -20,7 +20,7 @@ afterEach(() => {
 const pick = (ticker: string) => ({ ticker, name: `${ticker} SA`, exchange: 'Paris' })
 const THREE = [pick('ASML.AS'), pick('SAP.DE'), pick('MC.PA')]
 
-interface Body { tickers: string[]; params: ProductParams; paths?: number }
+interface Body { tickers: string[]; params: ProductParams; paths?: number; horizon?: number | 'max' }
 
 /** Ouvre un sous-onglet de Structuration sur un produit enregistré. */
 function open(path: string, underlyings: ProductState['underlyings'], handlers: {
@@ -259,6 +259,24 @@ describe('sous-onglet Diagnostic', () => {
     expect(screen.queryByRole('region', { name: 'Risque worst-of' })).not.toBeInTheDocument()
   })
 
+  it('panier avec un indice : « 1 secteur : Technology · 1 indice », ligne de l\'indice', async () => {
+    // Scénarios « Panier avec un indice » et « Ligne d'un indice ».
+    open('/structuration/diagnostic', [pick('^STOXX50E'), pick('ASML.AS')], {
+      diagnosis: (b) => {
+        const d = productDiagnosis(b.tickers)
+        return {
+          ...d, basket: { ...d.basket!, sectors: ['Technology'], indexCount: 1 },
+          underlyings: [productUnderlying('^STOXX50E', { kind: 'index', sector: null, peg: null, upsidePct: null,
+            dividendYield: 3, dividendSource: 'override' }), productUnderlying('ASML.AS')],
+        }
+      },
+    })
+    const basket = await screen.findByRole('region', { name: 'Panier' })
+    expect(within(basket).getByText('1 secteur : Technology · 1 indice')).toBeInTheDocument()
+    const cells = within(within(basket).getAllByRole('row')[1]).getAllByRole('cell').map((c) => plain(c.textContent))
+    expect(cells).toEqual(['Indice', '28,4 %', '—', '3,0 %Saisi', '—'])
+  })
+
   it('une seule valeur : corrélation « — »', async () => {
     // Scénario « Un seul sous-jacent ».
     open('/structuration/diagnostic', [pick('TTE.PA')])
@@ -344,10 +362,11 @@ describe('bouton Rapport du sous-onglet Produit', () => {
     const sent = open('/structuration', THREE, { report: () => new Promise<Response>((r) => { finish = r }) })
     const saved = stubDownload()
     const button = await screen.findByRole('button', { name: 'Rapport' })
-    expect(screen.getByText('PDF A4 du produit, mise en page provisoire')).toBeInTheDocument()
+    expect(screen.getByText('PDF A4 du produit, mise en page provisoire ; backtest sur 10 ans')).toBeInTheDocument()
     await userEvent.click(button)
     expect(screen.getByRole('button', { name: 'Génération en cours…' })).toBeDisabled()
     expect(sent.find((s) => s.url === 'report')!.body.paths).toBeUndefined()
+    expect(sent.find((s) => s.url === 'report')!.body.horizon).toBe(10)  // horizon du sous-onglet Backtest
     finish(pdf())
     expect(await screen.findByRole('button', { name: 'Rapport' })).toBeEnabled()
     expect(saved).toEqual(['Phoenix_ASML.AS-SAP.DE-MC.PA_2026-12-11.pdf'])
@@ -361,7 +380,7 @@ describe('bouton Rapport du sous-onglet Produit', () => {
     await screen.findByRole('heading', { name: /trajectoires/ })
     await userEvent.click(screen.getByRole('link', { name: 'Produit' }))
     expect(plain(screen.getByText(/mise en page provisoire/).textContent))
-      .toBe('PDF A4 du produit, mise en page provisoire ; avec le Monte Carlo de 20 000 trajectoires')
+      .toBe('PDF A4 du produit, mise en page provisoire ; avec le Monte Carlo de 20 000 trajectoires ; backtest sur 10 ans')
     await userEvent.click(screen.getByRole('button', { name: 'Rapport' }))
     await waitFor(() => expect(sent.find((s) => s.url === 'report')?.body.paths).toBe(20000))
   })

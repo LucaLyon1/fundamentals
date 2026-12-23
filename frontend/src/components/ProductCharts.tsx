@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
-import type { MonteCarloFigures } from '../api'
+import type { MonteCarloFigures, Roll, RolledBacktest } from '../api'
 import { niceTicks } from '../chart'
-import { formatNumber, formatPercent } from '../format'
+import { formatDate, formatNumber, formatPercent } from '../format'
 import type { ObservationRow } from '../terminalTypes'
 
 /**
@@ -278,5 +278,75 @@ export function ScheduleChart({ rows, phoenix }: { rows: ObservationRow[]; phoen
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * Backtest roulé (spec product-backtest) : valeur du produit roulé en paliers aux dates de paiement, face au panier
+ * équipondéré détenu (ligne quotidienne), base 100 ; un point par fin de roll, coloré selon son issue.
+ */
+const V = { w: 880, h: 260, top: 16, right: 16, bottom: 26, left: 48 }
+
+/** Nom court d'une crise, au-dessus de sa bande. */
+const CRISIS_SHORT: Record<string, string> = {
+  'Crise financière': 'Crise 2008', 'Crise de la dette européenne': 'Dette euro', 'Covid-19': 'Covid',
+  'Inflation et hausse des taux': 'Taux 2022',
+}
+
+export function ValueChart({ product, basket, rolls, crises }: {
+  product: RolledBacktest['productCurve']; basket: RolledBacktest['basketCurve']; rolls: Roll[]
+  crises: RolledBacktest['crises']
+}) {
+  const time = (d: string) => Date.parse(d)
+  const t0 = time(basket[0].date)
+  const t1 = time(basket[basket.length - 1].date)
+  const values = [...product.map((p) => p.value), ...basket.map((p) => p.value), 100]
+  // Échelle logarithmique : sur 20 ans, le panier peut finir à 1 800 et le produit à 160 ; un écart en % se lit pareil
+  // à toute hauteur. Graduations 1-2-5 sur une large plage, linéaires sinon.
+  const lo = Math.min(...values) * 0.95
+  const hi = Math.max(...values) * 1.05
+  const ticks = (hi / lo < 4 ? niceTicks(lo, hi, 5)
+    : [1, 2, 5].flatMap((m) => Array.from({ length: 6 }, (_, k) => m * 10 ** k)).sort((a, b) => a - b))
+    .filter((t) => t >= lo && t <= hi)
+  const x = scale(t0, t1, V.left, V.w - V.right)
+  const logY = scale(Math.log(lo), Math.log(hi), V.h - V.bottom, V.top)
+  const y = (v: number) => logY(Math.log(v))
+  const steps = product.map((p, i) => `${i ? `H${x(time(p.date)).toFixed(1)}V` : `M${x(time(p.date)).toFixed(1)},`}${y(p.value).toFixed(1)}`).join('')
+  const line = basket.map((p, i) => `${i ? 'L' : 'M'}${x(time(p.date)).toFixed(1)},${y(p.value).toFixed(1)}`).join('')
+  const ends = rolls.filter((r): r is Roll & { end: string; value: number } => r.end != null && r.value != null)
+  const first = new Date(t0).getUTCFullYear()
+  const years = Array.from({ length: new Date(t1).getUTCFullYear() - first }, (_, i) => first + i + 1)
+  const every = Math.ceil(years.length / 10)
+  const last = product[product.length - 1]
+  return (
+    <svg viewBox={`0 0 ${V.w} ${V.h}`} className="term-chart-svg product-chart value-chart" role="img"
+      aria-label={`Valeur du produit roulé, ${formatNumber(last.value, 1)} à la fin, face au panier détenu, `
+        + `${formatNumber(basket[basket.length - 1].value, 1)} ; ${ends.length} rolls terminés`}>
+      {ticks.map((t) => (
+        <g key={t} className="grid">
+          <line x1={V.left} x2={V.w - V.right} y1={y(t)} y2={y(t)} />
+          <text x={V.left - 8} y={y(t)} dy="0.32em" textAnchor="end">{formatNumber(t, 0)}</text>
+        </g>
+      ))}
+      {years.filter((_, i) => (years.length - 1 - i) % every === 0).map((yr) => (
+        <text key={yr} className="category" x={x(Date.UTC(yr, 0, 1))} y={V.h - 8} textAnchor="middle">{yr}</text>
+      ))}
+      {crises.map((c) => (
+        <g key={c.name} className="crisis-band">
+          <rect x={x(time(c.start))} y={V.top} width={Math.max(x(time(c.end)) - x(time(c.start)), 2)} height={V.h - V.top - V.bottom}>
+            <title>{`${c.name}, du ${formatDate(c.start)} au ${formatDate(c.end)}`}</title>
+          </rect>
+          <text x={(x(time(c.start)) + x(time(c.end))) / 2} y={V.top - 4} textAnchor="middle">{CRISIS_SHORT[c.name] ?? c.name}</text>
+        </g>
+      ))}
+      <line className="payoff-nominal" x1={V.left} x2={V.w - V.right} y1={y(100)} y2={y(100)} />
+      <path className="line value-basket" d={line} />
+      <path className="line value-product" d={steps} />
+      {ends.map((r) => (
+        <circle key={r.launch} className={`value-end outcome-${r.outcome}`} cx={x(time(r.end))} cy={y(r.value)} r={3.5}>
+          <title>{`Lancé le ${formatDate(r.launch)}, fin le ${formatDate(r.end)} : ${pct(r.totalPct ?? 0, 1)}`}</title>
+        </circle>
+      ))}
+    </svg>
   )
 }

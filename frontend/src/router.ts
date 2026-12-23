@@ -16,11 +16,13 @@ export type TabRoute = Exclude<Route, { name: 'stock' }>
 export type IndexTabRoute = Exclude<
   TabRoute, { name: 'screener' } | { name: 'macro' } | { name: 'news' } | { name: 'structuring' }>
 
-/** Sous-onglets de Structuration (specs product-builder, product-diagnosis, product-monte-carlo), dans l'ordre. */
+/** Sous-onglets de Structuration (specs product-builder, product-diagnosis, product-monte-carlo, product-backtest), dans l'ordre. */
 export const STRUCTURING_TABS = [
   { id: 'product', path: '/structuration', label: 'Produit' },
+  { id: 'optimisation', path: '/structuration/optimisation', label: 'Optimisation' },
   { id: 'diagnosis', path: '/structuration/diagnostic', label: 'Diagnostic' },
   { id: 'monte-carlo', path: '/structuration/monte-carlo', label: 'Monte Carlo' },
+  { id: 'backtest', path: '/structuration/backtest', label: 'Backtest' },
   { id: 'comparison', path: '/structuration/comparaison', label: 'Comparaison' },
 ] as const
 export type StructuringTab = (typeof STRUCTURING_TABS)[number]['id']

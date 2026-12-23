@@ -14,7 +14,7 @@ afterEach(() => {
 })
 
 const pick = (ticker: string, exchange = 'Paris') => ({ ticker, name: `${ticker} SA`, exchange })
-const ASML: SearchResult = { ticker: 'ASML.AS', name: 'ASML Holding N.V.', exchange: 'Amsterdam', inUniverse: true }
+const ASML: SearchResult = { ticker: 'ASML.AS', name: 'ASML Holding N.V.', exchange: 'Amsterdam', kind: 'stock', inUniverse: true }
 
 interface Sent { tickers: string[]; params: ProductParams; signal: AbortSignal | null | undefined }
 
@@ -108,7 +108,9 @@ describe('sous-jacents', () => {
     const head = within(screen.getByRole('region', { name: 'Sous-jacents' })).getAllByRole('columnheader').map((h) => h.textContent)
     expect(head).toEqual(['Société', 'Devise', 'Secteur', 'Niveau initial', 'PEG', 'Vol. 1 an (historique)', 'DIV%', 'Potentiel', 'Retirer'])
     const cells = within(rows()[0]).getAllByRole('cell').map((c) => plain(c.textContent))
-    expect(cells.slice(0, 7)).toEqual(['EUR', 'Technology', '100,00', '0,8', '28,4 %', '0,0 %', '+12,0 %'])
+    expect(cells.slice(0, 7)).toEqual(['EUR', 'Technology', '100,00', '0,8', '28,4 %', 'Yahoo', '+12,0 %'])
+    // Dividende retenu en grisé dans le champ, tant que rien n'est saisi ; absent, il vaut 0 %.
+    expect(screen.getByRole('textbox', { name: 'Dividende de ASML.AS, en %' })).toHaveAttribute('placeholder', '0,00')
     expect(within(rows()[0]).getByText('0,8')).toHaveClass('tone-very-good')
     expect(within(rows()[1]).getAllByText('—')).toHaveLength(2)  // secteur et potentiel inconnus
     await userEvent.click(screen.getByRole('button', { name: 'Retirer ASML.AS' }))
@@ -130,6 +132,45 @@ describe('sous-jacents', () => {
     await userEvent.click(retry)
     await waitFor(() => expect(within(result()).getByText('8,40 % par an')).toBeInTheDocument())
     expect(sent).toHaveLength(2)
+  })
+})
+
+describe('indices (spec product-builder)', () => {
+  const index = (body: Sent) => productPrice(body.tickers, {
+    underlyings: [productUnderlying('^FCHI', {
+      name: 'CAC 40', kind: 'index', sector: null, peg: null, upsidePct: null,
+      ...(body.params.dividends?.['^FCHI'] != null
+        ? { dividendYield: body.params.dividends['^FCHI'], dividendSource: 'override' }
+        : { dividendYield: 0, dividendSource: 'unknown' }),
+    })],
+  })
+
+  it('ligne d\'un indice : « Indice », PEG et potentiel « — », dividende inconnu signalé puis saisi', async () => {
+    // Scénarios « Ligne d'un indice », « Autre indice » et « Indice dividendes réinvestis ».
+    const { sent } = open({ underlyings: [{ ...pick('^FCHI'), kind: 'index' }] }, index)
+    const alert = 'Dividende de ^FCHI inconnu : 0 % retenu, saisissez-le'
+    expect(await screen.findByText(alert)).toBeInTheDocument()
+    expect(result()).toContainElement(screen.getByText(alert))
+    const cells = within(rows()[0]).getAllByRole('cell').map((c) => plain(c.textContent))
+    expect(cells.slice(0, 7)).toEqual(['EUR', 'Indice', '100,00', '—', '28,4 %', 'Inconnu', '—'])
+    const input = screen.getByRole('textbox', { name: 'Dividende de ^FCHI, en %' })
+    await userEvent.type(input, '0')
+    await waitFor(() => expect(sent.at(-1)!.params.dividends).toEqual({ '^FCHI': 0 }))
+    await waitFor(() => expect(within(result()).queryByText(alert)).toBeNull())
+    expect(within(rows()[0]).getByText('Saisi')).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).underlyings[0].dividendPct).toBe('0')  // gardé
+  })
+
+  it('dividende saisi hors bornes : erreur sous la cellule, aucun calcul envoyé', async () => {
+    // Scénario « Dividende saisi trop haut ».
+    const { sent } = open({ underlyings: [{ ...pick('^FCHI'), kind: 'index' }] }, index)
+    const input = await screen.findByRole('textbox', { name: 'Dividende de ^FCHI, en %' })
+    const before = sent.length
+    await userEvent.type(input, '20')
+    expect(within(rows()[0]).getByText('dividende : de 0 à 15 %')).toBeInTheDocument()
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    await new Promise((r) => setTimeout(r, 700))
+    expect(sent.slice(before).every((b) => b.params.dividends?.['^FCHI'] !== 20)).toBe(true)
   })
 })
 
